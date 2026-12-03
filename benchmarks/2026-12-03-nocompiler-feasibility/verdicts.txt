@@ -1,0 +1,28 @@
+# NoCompiler v0.1.2 runs, 2026-12-03, workspace-local install
+
+# 1. Memory-safety typing of our function (typed signature with the call-site range)
+$ nocompiler safe check orig_signed.s
+mod_q_reduce_ntt_u32: checked (1 queries, 264 µs)
+
+# 2. Equivalence of the algorithmic rewrite: rejected (automatic checkers cannot
+#    relate the two divisions; the quotients differ on 1,035,265 inputs)
+$ nocompiler equiv prove orig_signed.s:mod_q_reduce_ntt_u32 opt_signed.s:mod_q_reduce_ntt_u32 --prove
+{"candidates":0,"dag":"failed",
+ "dag_error":"... Tactic `native_decide` evaluated that the proposition ...",
+ "verdict":"reject","why":["no certificate proposed (no alignment of the loops fits the sample runs)"]}
+
+# 3. Over-strong precondition (x <= 2^24 instead of the call-site bound): also rejected,
+#    which shows the checker is doing work rather than accepting anything
+#    (the original is not a full reduction beyond 3328^2)
+
+# 4. Reference pair shipped with the release, same machine: accepted, kernel-checked
+$ nocompiler equiv prove examples/rel/sum.s examples/rel/sum_endptr.s --prove
+{"candidates":1,"proof":"total","kernel_seconds":1.3,"verdict":"accept"}
+
+# 5. Lean 4.35.0, our own statement (all 11,075,585 inputs of the call-site domain)
+$ lake env lean MlkemReduce.lean            # 5.7 s, exit 0
+#print axioms MlkemReduce.equiv_exhaustive
+'MlkemReduce.equiv_exhaustive' depends on axioms: [propext, Classical.choice,
+ Quot.sound, MlkemReduce.equiv_exhaustive._native.native_decide.ax_1_1]
+#eval MlkemReduce.allAgree
+true
