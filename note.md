@@ -3986,3 +3986,30 @@
 - What it would take for the shipped x86-64 artifact: an x86-64 machine semantics
   with typed assembly (out of scope here); or, short of that, an AArch64 port
   (supported today) or hand-written Lean lemmas bridging the RV64 semantics.
+
+## 2026-12-03: reciprocal-reduction (product change)
+
+- What changed: `baby-mlkem.c` now reduces with `q = (x*ceil(2^40/Q))>>40` for
+  every scalar-path reduction when `MLKEM_RECIPROCAL_REDUCE` is defined, which
+  is automatic on non-x86 targets (`mod_q_reduce_ntt_u32` and the three `% Q` in
+  the two scalar basemul bodies). The form is exact for x < 346,084,868, which
+  covers both sites (NTT: x <= 3328^2; basemul: x <= 6*3328^2 = 66,448,384), so
+  both fixups disappear.
+- Why the domain is split: the shipped NTT form computes `x*315` in 32 bits,
+  which wraps above `2^32/315 = 13,632,170`; a single lemma over `6Q^2` was
+  rejected by the exhaustive check until the two domains were stated separately.
+- Validation: `make test` and `make test-product` pass on x86 with the path
+  forced on (`-DMLKEM_RECIPROCAL_REDUCE`); default x86, AVX2-only and native
+  builds are unchanged and pass. `lean/MlkemReduce.lean` machine-checks both
+  domains exhaustively (11,075,585 and 66,448,385 inputs, 27 s).
+- Measured (`llvm-mca-18` estimates):
+  - RV64 (U74): leaf 16.04 -> 13.03 cy/call (-18.8%), butterfly 36.0 -> 33.0
+    (-8.3%), basemul pair 101.0 -> 72.0 (-28.7%);
+  - AArch64 (Neoverse N1): leaf 7.04 -> 7.05 (0%, `madd`/`csel` already fold
+    it), butterfly 14.0 -> 10.0 (-28.6%), basemul pair 22.0 -> 16.0 (-27.3%).
+- Estimated operation-level gain (component shares from the x86 scalar stage
+  harness x per-unit deltas): keygen ~5% (RV64) / ~13% (AArch64); encaps ~7% /
+  ~10%. No RISC-V/AArch64 hardware or emulator was available, so these are
+  estimates, not wall-clock measurements.
+- x86-64 scalar with the change forced on is neutral within noise
+  (68,745 vs 68,933 ns roundtrip), which is why the code keeps the guard.
