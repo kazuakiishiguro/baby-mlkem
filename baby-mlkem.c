@@ -2135,35 +2135,10 @@ static inline int16_t mod_q_sub_i16(int16_t a, int16_t b) {
   return (int16_t)t;
 }
 
-/* Division by the constant Q is expensive on targets without a fast integer
-   divider.  q = (x * ceil(2^40/Q)) >> 40 is exactly x/Q for x < 346084868,
-   which covers every reduction on the scalar path (the largest input is
-   6*(Q-1)^2 = 66448384), so the result is already in [0,Q) and no fixup is
-   needed.  Left off x86, where the compiler already turns these reductions
-   into short multiply-shift sequences that llvm-mca ranks as highly as this
-   form. */
-#if !defined(MLKEM_NO_RECIPROCAL_REDUCE) && !defined(__x86_64__) && \
-    !defined(__i386__) && !defined(_M_X64) && !defined(_M_IX86)
-#define MLKEM_RECIPROCAL_REDUCE 1
-#endif
-
-#if defined(MLKEM_RECIPROCAL_REDUCE)
-static inline uint32_t mod_q_reduce_u32_recip(uint32_t x) {
-  const uint32_t q = (uint32_t)(((uint64_t)x * 330282857u) >> 40);
-  return x - q * Q;
-}
-#else
-static inline uint32_t mod_q_reduce_u32_recip(uint32_t x) { return x % Q; }
-#endif
-
 static inline int16_t mod_q_reduce_ntt_u32(uint32_t x) {
-#if defined(MLKEM_RECIPROCAL_REDUCE)
-  return (int16_t)mod_q_reduce_u32_recip(x);
-#else
   int32_t r = (int32_t)(x - (((x * 315u) >> 20) * Q));
   if (r < 0) r += Q;
   return (int16_t)r;
-#endif
 }
 
 
@@ -4996,11 +4971,11 @@ static void ntt_mul_acc3(const poly256 a0, const poly256 b0,
     uint32_t g = GAMMA[i];
     uint32_t c0_lo = x00 * y00 + x10 * y10 + x20 * y20;
     uint32_t c0_hi = x01 * y01 + x11 * y11 + x21 * y21;
-    uint32_t c0 = c0_lo + mod_q_reduce_u32_recip(c0_hi) * g;
+    uint32_t c0 = c0_lo + (c0_hi % Q) * g;
     uint32_t c1 = x00 * y01 + x01 * y00 + x10 * y11 + x11 * y10 +
                   x20 * y21 + x21 * y20;
-    out[idx0] = (int16_t)mod_q_reduce_u32_recip(c0);
-    out[idx1] = (int16_t)mod_q_reduce_u32_recip(c1);
+    out[idx0] = (int16_t)(c0 % Q);
+    out[idx1] = (int16_t)(c1 % Q);
   }
 }
 
@@ -6070,11 +6045,11 @@ static void ntt_mul_acc3_factored_gamma(const poly256 a0, const poly256 b0,
     uint32_t g = GAMMA[i];
     uint32_t c0_lo = x00 * y00 + x10 * y10 + x20 * y20;
     uint32_t c0_hi = x01 * y01 + x11 * y11 + x21 * y21;
-    uint32_t c0 = c0_lo + mod_q_reduce_u32_recip(c0_hi) * g;
+    uint32_t c0 = c0_lo + (c0_hi % Q) * g;
     uint32_t c1 = x00 * y01 + x01 * y00 + x10 * y11 + x11 * y10 +
                   x20 * y21 + x21 * y20;
-    out[idx0] = (int16_t)mod_q_reduce_u32_recip(c0);
-    out[idx1] = (int16_t)mod_q_reduce_u32_recip(c1);
+    out[idx0] = (int16_t)(c0 % Q);
+    out[idx1] = (int16_t)(c1 % Q);
   }
 }
 
