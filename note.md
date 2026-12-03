@@ -3940,3 +3940,49 @@
   `14,564-14,590 ns` and native `10,283-10,299 ns` roundtrip.
 - Verification: `make test` passes for clang native, clang AVX2-only, gcc native
   and the scalar profile; `make check-ntt-roots` passes.
+
+## 2026-12-03: nocompiler-feasibility
+
+- Question:
+  - Can we do what the Zenn article describes (AI rewrites the machine code
+    directly, correctness proved in Lean 4) with NoCompiler on this repository's
+    binaries?
+- Answer:
+  - Not for the shipped artifact: NoCompiler (v0.1.2) has typed assembly and
+    machine semantics for RISC-V (RV64) and AArch64 only; our product is x86-64
+    with AVX2/AVX-512, and nothing in its toolkit feeds a proof for x86-64.
+  - On the RISC-V port of the same scalar code the pipeline does work, and the
+    case study shows where it stops.
+- Case study: `mod_q_reduce_ntt_u32` (baby-mlkem.c:2138), lifted verbatim to
+  RV64 and compiled with clang 18 `-O3` (15 instructions).
+  - Rewrite: replace `(x*315)>>20` with `(x*ceil(2^40/Q))>>40`, which is exactly
+    `x/Q` on the call-site domain `x <= 3328^2`, so the sign fixup disappears
+    (9 instructions).
+  - `llvm-mca-18 -mcpu=sifive-u74`: `16.04 -> 13.03` cycles/call (-18.8%),
+    block RThroughput `7.5 -> 5.5`.
+  - `nocompiler safe check` accepts the typed RV64 function (264 µs).
+  - `nocompiler equiv prove` **rejects** the rewrite: the two quotients are not
+    equal (they differ on 1,035,265 of 11,075,585 inputs; the fixup repairs the
+    case where the 32-bit one is one too large), which is outside the algebraic
+    normal forms and the `--lemmas` rewrite language. The reference pair shipped
+    with the release proves on the same machine (`proof: total`), so this is a
+    limit of the tool, not of the setup.
+  - Lean 4.35.0 proof of the number-theoretic core:
+    `benchmarks/2026-12-03-nocompiler-feasibility/lean/MlkemReduce.lean` proves
+    `orig x = opt x` for all 11,075,585 inputs of the domain with
+    `native_decide` (5.7 s, core Lean only; `#print axioms` gives
+    propext/Classical.choice/Quot.sound plus the native_decide axiom, the same
+    trust level as NoCompiler's default `--prove`). The paper proof
+    (`315*Q = 2^20 + 59`, `M*Q = 2^40 + 3177`) is recorded there; formalising it
+    algebraically would need div/mod lemmas that a dependency-free Lean project
+    lacks (core `omega` hits its recursion limit on 40-bit numerals).
+- Environment notes (all reproducible):
+  - workspace-local `ELAN_HOME`/`NOCOMPILER_INSTALL_DIR`/`NOCOMPILER_HOME`
+    (the sandbox `$HOME` is read-only), `ld.lld` shimmed from rustup's
+    `rust-lld` (LLD 21.1.2), and a `systemd-run` shim because there is no user
+    systemd bus (the CLI wraps Lean in a memory-limited scope).
+  - The release binary has no `compile` subcommand (C frontend is on `main`);
+    the annotated assembly was written by hand.
+- What it would take for the shipped x86-64 artifact: an x86-64 machine semantics
+  with typed assembly (out of scope here); or, short of that, an AArch64 port
+  (supported today) or hand-written Lean lemmas bridging the RV64 semantics.

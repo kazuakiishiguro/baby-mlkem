@@ -1,0 +1,2 @@
+orig_one   Instructions:      1500 Total Cycles:      1604 Block RThroughput: 7.5 
+opt        Instructions:      1100 Total Cycles:      1303 Block RThroughput: 5.5 
