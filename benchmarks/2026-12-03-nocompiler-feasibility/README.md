@@ -31,6 +31,85 @@ Installation in this sandbox needed three accommodations, all reproducible:
 
 Environment: clang 18.1.3 (Ubuntu), Lean 4.35.0, `llvm-mca-18`.
 
+## 1b. Round 2: the optimization was carried into the product
+
+The reciprocal reduction is now in `baby-mlkem.c` behind
+`MLKEM_RECIPROCAL_REDUCE`, which is defined for every target **except x86**
+(x86 keeps the multiply-shift form it already had; measured neutral there, see
+below).  It replaces both scalar reduction sites:
+
+- `mod_q_reduce_ntt_u32()`, once per NTT butterfly (`x ≤ 3328²`);
+- the three `% Q` in `ntt_mul_acc3()` / `ntt_mul_acc3_factored_gamma()`
+  (`x ≤ 6·3328² = 66,448,384`).
+
+`q = (x·ceil(2^40/Q)) >> 40` is exactly `x/Q` for `x < 346,084,868`, so the
+result is in `[0,Q)` and both fixups disappear.
+
+**Correctness.** `make test` and `make test-product` pass on x86 with the
+reciprocal path *forced on* (`-DMLKEM_RECIPROCAL_REDUCE`), which exercises the
+new arithmetic end to end; the default x86 build, the AVX2-only build and the
+native build are unchanged and pass.  `lean/MlkemReduce.lean` machine-checks
+both domains exhaustively (11,075,585 and 66,448,385 inputs).
+
+**A domain subtlety the exhaustive check caught.** The shipped NTT form
+computes `x*315` in 32 bits, which wraps above `2^32/315 = 13,632,170`; a first
+attempt to state one lemma over the whole `6Q²` domain failed, because the
+basemul reductions use `% Q` (no wrap) while the NTT one does not.  The two
+domains are now separate statements, matching the code.
+
+### Measured cost per unit (`llvm-mca-18`, not silicon)
+
+| Target | Unit | before | after | delta |
+|---|---|---|---|---|
+| RV64 (SiFive U74) | `mod_q_reduce_ntt_u32` | 15 instr, 16.04 cy | 9 instr, 13.03 cy | **-18.8%** |
+| RV64 (U74) | NTT butterfly | 34 instr, 36.0 cy | 29 instr, 33.0 cy | **-8.3%** |
+| RV64 (U74) | basemul pair (3 reductions) | 90 instr, 101.0 cy | 66 instr, 72.0 cy | **-28.7%** |
+| AArch64 (Neoverse N1) | `mod_q_reduce_ntt_u32` | 9 instr, 7.04 cy | 7 instr, 7.05 cy | 0.0% |
+| AArch64 (N1) | NTT butterfly | 26 instr, 14.0 cy | 21 instr, 10.0 cy | **-28.6%** |
+| AArch64 (N1) | basemul pair | 49 instr, 22.0 cy | 36 instr, 16.0 cy | **-27.3%** |
+
+The leaf result on AArch64 is a useful negative: `madd` and `csel` already fold
+the multiply-subtract and the fixup, so the reciprocal form only trades one
+`mov` for one `cmp`/`csel` and is latency-bound at the same 7 cycles.  In the
+*loop* the picture changes, because the 40-bit reciprocal constant is hoisted
+and the per-iteration `cmp`/`csel` disappears: the butterfly drops 14.0 → 10.0
+cycles.
+
+x86-64 scalar profile with the same change forced on (`benchc` core columns,
+ns/op keygen/encaps/decaps/roundtrip): `21,647/21,880/25,035/68,745` against
+`21,342/21,837/24,975/68,933` and `21,418/21,800/25,061/68,028` against
+`21,918/21,812/25,002/68,445` — neutral within noise, hence the guard.
+
+### Estimated effect on an operation
+
+Component shares from the x86 scalar-profile stage harness, applied to the
+per-unit deltas above (NTT ≈ 896 butterflies, basemul ≈ 128 pairs; shares
+assumed to carry over to the other ISAs, which is the estimate's main
+assumption):
+
+| Profile | keygen NTT share | keygen basemul share | estimated keygen gain |
+|---|---:|---:|---:|
+| RV64 | 37.6% | 6.9% | **≈5%** |
+| AArch64 | 37.6% | 6.9% | **≈13%** |
+
+| Profile | encaps NTT share | encaps accumulate share | estimated encaps gain |
+|---|---:|---:|---:|
+| RV64 | 17.8% | 32.6% | **≈7%** |
+| AArch64 | 17.8% | 32.6% | **≈10%** |
+
+So: roughly 5-7% on RV64 and 10-13% on AArch64 for the scalar path, from a
+change that is a handful of lines and is exercised by the existing test suite.
+No RISC-V or AArch64 hardware (or emulator) was available, so these are
+`llvm-mca` estimates scaled by measured work shares, not wall-clock results.
+
+### Ports
+
+The core now cross-compiles cleanly for both targets with the new reduction
+(`clang --target=riscv64 -march=rv64gc` and `--target=aarch64 -march=armv8-a`,
+freestanding, minimal shim headers): zero errors.  The x86-64 production
+artifacts are byte-identical to before the change (native 51,171 B, AVX2-only
+43,966 B), since the guard keeps the x86 path untouched.
+
 ## 2. What works on this repository's code
 
 `mod_q_reduce_ntt_u32` (baby-mlkem.c:2138) reduces a product of two coefficients

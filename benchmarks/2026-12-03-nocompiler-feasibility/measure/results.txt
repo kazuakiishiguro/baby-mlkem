@@ -1,0 +1,38 @@
+# Machine-code optimization results, 2026-12-03
+# llvm-mca-18 estimates (not silicon). -iterations=1000 for the loop bodies.
+
+# leaf: mod_q_reduce_ntt_u32
+RV64    sifive-u74   orig 15 instr  16.04 cy/call
+RV64    sifive-u74   opt   9 instr  13.03 cy/call        -18.8%
+AArch64 neoverse-n1  orig  9 instr   7.04 cy/call
+AArch64 neoverse-n1  opt   7 instr   7.05 cy/call          0.0%  (latency chain)
+# (the shipped form on AArch64 is only 9 instructions because madd/csel fold the
+#  multiply-subtract and the fixup; the reciprocal form then trades one mov for
+#  nothing)
+
+# NTT butterfly (loop body: load, zeta multiply, reduce, add/sub, two stores)
+RV64    sifive-u74   orig 34 instr  36.0 cy/butterfly
+RV64    sifive-u74   opt  29 instr  33.0 cy/butterfly      -8.3%
+AArch64 neoverse-n1  orig 26 instr  14.0 cy/butterfly
+AArch64 neoverse-n1  opt  21 instr  10.0 cy/butterfly      -28.6%
+
+# basemul pair (3 reductions: c0_hi, c0, c1)
+RV64    sifive-u74   orig 90 instr 101.0 cy/pair
+RV64    sifive-u74   opt  66 instr  72.0 cy/pair           -28.7%
+AArch64 neoverse-n1  orig 49 instr  22.0 cy/pair
+AArch64 neoverse-n1  opt  36 instr  16.0 cy/pair           -27.3%
+
+# whole scalar functions compiled from the patched source (one straight-line
+# pass through the unrolled body, -iterations=10; not a per-call cost)
+RV64    probe_ntt   105 -> 98 instr, 1874 -> 1814 cy
+RV64    probe_acc3  126 -> 116 instr, 1284 -> 1164 cy
+AArch64 probe_ntt  4217 -> 4126 instr, 22214 -> 20655 cy   (NEON vectorised)
+AArch64 probe_acc3  201 -> 189 instr,  841 -> 781 cy
+
+# x86-64 scalar profile, same change forced on (benchc core columns, ns/op)
+x86 orig  21647 21880 25035 68745
+x86 recip 21342 21837 24975 68933
+x86 orig  21418 21800 25061 68028
+x86 recip 21918 21812 25002 68445
+# -> neutral within noise, which is why the change is compiled in only for
+#    non-x86 targets.
