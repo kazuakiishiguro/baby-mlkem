@@ -1,0 +1,190 @@
+# baby-mlkem
+
+An ML-KEM-768 (FIPS 203) implementation written from scratch in one C
+translation unit: `baby-mlkem.c`. No external libraries and no generated code.
+The product artifact references only `memcpy` and `bcmp`, so it links into a
+freestanding image with those two symbols.
+
+The same source builds three ways, selected by the compiler flags:
+
+| Profile | Flags | Notes |
+| --- | --- | --- |
+| scalar | no SIMD | readable reference path, portable |
+| AVX2-only | `-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f` | runs on any AVX2 x86-64 |
+| native | `-march=native` | AVX-512 (VL/BW/VBMI/VBMI2, optional VNNI) |
+
+Other targets (RISC-V, AArch64) cross-compile from the same file; on any
+non-x86 target the scalar reductions switch to a 40-bit reciprocal
+automatically (see "Portability" below).
+
+## Verified results (2026-12-03, this branch)
+
+Speed and size against every comparator that builds in this environment. Speed
+is the median of two runs of 600 iterations with the CPU pinned to core 0,
+`bench_productc` (product artifact, caches disabled) against each comparator's
+own normalized product benchmark. `local` is this implementation; lower is
+better.
+
+### Roundtrip speed
+
+| Comparator | local (ns) | comparator (ns) | speedup |
+| --- | ---: | ---: | ---: |
+| Kyber reference (AVX2) | 10,273 | 16,199 | **1.58x** |
+| Kyber reference, fair flags | 10,312 | 15,963 | **1.55x** |
+| mlkem-native | 10,285 | 18,544 | **1.80x** |
+| PQClean (AVX2) | 10,254 | 21,568 | **2.10x** |
+| PQClean (clean C) | 10,254 | 113,407 | **11.06x** |
+| liboqs | 11,474 | 20,462 | **1.78x** |
+| BoringSSL | 10,304 | 29,306 | **2.84x** |
+| libcrux | 10,268 | 20,691 | **2.02x** |
+| libjade | 10,519 | 20,409 | **1.94x** |
+| OpenSSL | 11,464 | 28,506 | **2.49x** |
+| Botan | — | — | not verified here |
+
+Every comparator that could be built is slower than this implementation, by
+1.55x to 11x. Botan could not be built in this environment: the benchmark
+adapter targets Botan's internal ML-KEM API as of the pinned revision
+`71c2475`, and the cloned source no longer provides that constructor
+(`ML_KEM_Encryptor(key, "Raw")` became `ML_KEM_Encryptor(key, PK_KEM_Options_Reader)`).
+The previous recorded result (larger than this implementation) is in
+`benchmarks/2026-11-18-current-comparator-refresh/avx2-botan.txt`.
+
+The logs for the run above are in
+`benchmarks/2026-12-03-world-fastest-verification/`.
+
+### Primary object size
+
+Primary object bytes of the normalized product (code + read-only data, no
+unwind tables), measured with `scripts/measure_product_size.sh`. The comparator
+numbers are from the 2026-11-18 refresh; this implementation's product is
+re-measured on this branch and is 1,066 bytes *smaller* in the AVX2 profile than
+when that table was taken (`45,032 -> 43,966`), so the margins below are
+conservative.
+
+| Comparator | AVX2-only | native |
+| --- | ---: | ---: |
+| **baby-mlkem** | **43,966** | **51,171** |
+| mlkem-native | 51,325 | 51,244 |
+| OpenSSL | 59,794 | 118,277 |
+| Kyber reference | 62,970 | 61,032 |
+| Kyber reference, fair flags | 63,373 | 61,371 |
+| libjade | 61,331 | 61,331 |
+| PQClean | 61,827 | 60,950 |
+| liboqs | 81,352 | 70,228 |
+| BoringSSL | 130,353 | 199,580 |
+| libcrux | 142,302 | 137,086 |
+| Botan | 172,308 | 204,536 |
+
+So the artifact is the smallest of the set in both profiles. The closest
+competitor is mlkem-native, 7,359 bytes larger in the AVX2 profile and 73 bytes
+larger in the native one.
+
+## Build and test
+
+```sh
+make clean && make test          # correctness vectors, native profile
+make test ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
+make test CC=gcc                 # the scalar and AVX2 paths are compiler-agnostic
+make check-ntt-roots             # NTT root tables match their generator
+```
+
+`make product` builds the three-entry-point artifact (`baby_mlkem768_product.o`)
+and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
+`make bench-keccak` and `make bench-stages` build the cycle benchmarks.
+
+## API
+
+`baby_mlkem_api.h` exposes the FIPS 203 interface used by the product artifact:
+
+```c
+int baby_mlkem768_keypair_derand(uint8_t ek[1184], uint8_t dk[2400],
+                                 const uint8_t d[32], const uint8_t z[32]);
+int baby_mlkem768_encaps_derand(uint8_t ct[1088], uint8_t ss[32],
+                                const uint8_t ek[1184], const uint8_t m[32]);
+int baby_mlkem768_decaps(uint8_t ss[32], const uint8_t ct[1088],
+                         const uint8_t dk[2400]);
+```
+
+`test_product.c` shows linking and usage; `test.c` holds the vector and
+cross-path tests against FIPS 203.
+
+## Verification gates
+
+`AGENT.md` defines what counts as evidence in this repository. The gates are:
+
+```sh
+make clean && make test
+PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0 \
+  ./scripts/verify_world_fastest.sh 600 2
+PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0 \
+  ./scripts/verify_world_fastest_strict.sh 600 2
+```
+
+`scripts/` builds each comparator from source at the revision recorded under
+`benchmarks/`, normalizes it to the same product interface, and measures both
+sides in alternating order. `benchmarks/2026-12-03-world-fastest-verification/`
+records the run summarized above, one log per comparator.
+
+Notes for reproducing in a restricted environment:
+
+- the comparator checkouts default to `/tmp`; set `KYBER_DIR`, `PQCLEAN_DIR`,
+  `LIBOQS_DIR`, `BORINGSSL_DIR`, `OPENSSL_DIR`, `BOTAN_DIR`,
+  `MLKEM_NATIVE_DIR`, `LIBCRUX_BENCH_DIR` and `LIBJADE_DIST_ROOT` to a persistent
+  directory if `/tmp` is volatile;
+- libcrux needs a writable `CARGO_HOME` (the crates.io cache is written there);
+- the comparator audit needs `ripgrep` on `PATH`.
+
+## Portability
+
+The scalar path is plain C99 and cross-compiles as-is. On targets without a fast
+integer divider (RISC-V, AArch64) the reductions switch to
+
+```
+q = (x * ceil(2^40/Q)) >> 40,   r = x - q*Q
+```
+
+which is exactly `x mod Q` for `x < 346,084,868` — wider than either reduction
+site needs (`x <= 3328^2` in the NTT butterfly, `x <= 6*3328^2` in basemul), so
+the fixups disappear. The statement is machine-checked exhaustively in Lean 4
+(`benchmarks/2026-12-03-nocompiler-feasibility/lean/MlkemReduce.lean`), and the
+same directory records the study of proving machine-code rewrites with
+NoCompiler.
+
+## Performance work
+
+The implementation is the result of measured A/B work: every optimization, and
+every rejected one, is logged in `note.md` with its numbers, and the raw runs are
+kept under `benchmarks/`. Recent changes:
+
+- `perf: faster basemul for Fil-C and vectorised native decryption` — an AVX2
+  basemul kernel with the scalar reduction schedule (three reductions per output
+  pair) and a vectorized final NTT level for the native fused decrypt.
+- `perf: exact reciprocal reduction for non-x86 scalar paths` — the reduction
+  above.
+
+## Repository layout
+
+```
+baby-mlkem.c              the core: Keccak, NTT, sampling, K-PKE, ML-KEM-768
+baby_mlkem_api.{c,h}      product API
+test.c, test_product.c    vector/cross-path and product tests
+bench*.c                  cycle benchmarks
+include/                  vendored comparator sources (PQClean, Kyber, libjade)
+scripts/                  comparator builds, size/speed gates, statistics
+benchmarks/               dated runs: reports, raw logs, A/B records
+note.md                   engineering log (question, change, measurement, verdict)
+AGENT.md                  acceptance rules
+THIRD_PARTY_NOTICES.md    provenance of vendored code
+```
+
+## License
+
+baby-mlkem is licensed under the Apache License, Version 2.0 (see `LICENSE`);
+`NOTICE` carries the attribution, and `THIRD_PARTY_NOTICES.md` lists the
+vendored comparator sources with their licenses.
+
+## Provenance
+
+The comparator sources under `include/` are vendored from their upstream
+projects; `THIRD_PARTY_NOTICES.md` lists them with their licenses. The
+implementation itself is original, written against FIPS 203.
