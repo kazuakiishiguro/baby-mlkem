@@ -8889,3 +8889,1084 @@ static void decompress_decode_poly(int d, const uint8_t *in, poly256 out) {
   decompress_poly(d, decoded, out);
 }
 
+/**
+ * =============================================================================
+ * 6) K-PKE (Keygen, Encrypt, Decrypt)
+ * =============================================================================
+ */
+static poly256 kpke_public_cache_that[K];
+static poly256 kpke_public_cache_ahat[K][K];
+static uint8_t kpke_public_cache_ek[K * 384 + 32];
+static int kpke_public_cache_valid = 0;
+static uint64_t kpke_public_cache_generation = 0;
+
+static poly256 kpke_secret_cache_shat[K];
+static uint8_t kpke_secret_cache_dk[K * 384];
+static int kpke_secret_cache_valid = 0;
+
+static uint8_t mlkem_ek_hash_cache_input[K * 384 + 32];
+static uint8_t mlkem_ek_hash_cache_output[32];
+static int mlkem_ek_hash_cache_valid = 0;
+static uint64_t mlkem_ek_hash_cache_generation = 0;
+static uint64_t mlkem_cache_generation_counter = 1;
+#if defined(BABY_MLKEM_DISABLE_INTERNAL_CACHES)
+#define MLKEM_INTERNAL_CACHES_ENABLED 0
+#else
+static int mlkem_internal_caches_enabled = 1;
+#define MLKEM_INTERNAL_CACHES_ENABLED mlkem_internal_caches_enabled
+#endif
+
+static void mlkem_clear_internal_caches(void) {
+#if !defined(BABY_MLKEM_DISABLE_INTERNAL_CACHES)
+  kpke_public_cache_valid = 0;
+  kpke_public_cache_generation = 0;
+  kpke_secret_cache_valid = 0;
+  mlkem_ek_hash_cache_valid = 0;
+  mlkem_ek_hash_cache_generation = 0;
+#endif
+}
+
+static void mlkem_set_internal_caches_enabled(int enabled) {
+#if defined(BABY_MLKEM_DISABLE_INTERNAL_CACHES)
+  (void)enabled;
+#else
+  mlkem_internal_caches_enabled = enabled != 0;
+  if (!MLKEM_INTERNAL_CACHES_ENABLED) {
+    mlkem_clear_internal_caches();
+  }
+#endif
+}
+
+static uint64_t mlkem_next_cache_generation(void) {
+  uint64_t generation = mlkem_cache_generation_counter++;
+  if (generation == 0) {
+    generation = mlkem_cache_generation_counter++;
+  }
+  return generation;
+}
+
+static void kpke_public_cache_store(const uint8_t *ek_pke,
+                                    const poly256 that[K],
+                                    const poly256 ahat[K][K],
+                                    uint64_t ek_generation) {
+  if (!MLKEM_INTERNAL_CACHES_ENABLED) return;
+  memcpy(kpke_public_cache_that, that, sizeof(kpke_public_cache_that));
+  memcpy(kpke_public_cache_ahat, ahat, sizeof(kpke_public_cache_ahat));
+  memcpy(kpke_public_cache_ek, ek_pke, sizeof(kpke_public_cache_ek));
+  kpke_public_cache_valid = 1;
+  kpke_public_cache_generation = ek_generation;
+}
+
+static void kpke_public_cache_finish_generated(const uint8_t *ek_pke,
+                                               uint64_t ek_generation) {
+  if (!MLKEM_INTERNAL_CACHES_ENABLED) return;
+  memcpy(kpke_public_cache_ek, ek_pke, sizeof(kpke_public_cache_ek));
+  kpke_public_cache_valid = 1;
+  kpke_public_cache_generation = ek_generation;
+}
+
+static void mlkem_ek_hash_cache_store(const uint8_t *ek,
+                                      const uint8_t h[32]) {
+  if (!MLKEM_INTERNAL_CACHES_ENABLED) return;
+  memcpy(mlkem_ek_hash_cache_input, ek, sizeof(mlkem_ek_hash_cache_input));
+  memcpy(mlkem_ek_hash_cache_output, h, sizeof(mlkem_ek_hash_cache_output));
+  mlkem_ek_hash_cache_valid = 1;
+  mlkem_ek_hash_cache_generation = mlkem_next_cache_generation();
+}
+
+#if defined(__clang__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+/* Share uncached public-key decode and matrix setup across encaps/decaps. */
+static MLKEM_NOINLINE __attribute__((minsize)) void
+kpke_prepare_public_hash_no_cache_shared_clang_avx512(
+    const uint8_t *ek_pke, const uint8_t *in0, const uint8_t *in1,
+    uint8_t *hash, int public_key_hash) {
+  const uint8_t *rho = ek_pke + K * 384;
+  for (int i = 0; i < K; i++) {
+    byte_decode_d12_avx2(ek_pke + i * 384, kpke_public_cache_that[i]);
+  }
+  sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
+                     kpke_public_cache_ahat[0][1],
+                     kpke_public_cache_ahat[0][2],
+                     kpke_public_cache_ahat[1][0],
+                     kpke_public_cache_ahat[1][1],
+                     kpke_public_cache_ahat[1][2],
+                     kpke_public_cache_ahat[2][0],
+                     kpke_public_cache_ahat[2][1]);
+  sha3_sample_ntt_tail_shared_clang_avx512(
+      in0, in1, rho, kpke_public_cache_ahat[2][2], hash, public_key_hash);
+}
+#endif
+
+/* Keep cold public-key preparation out of cache-hit encapsulation. */
+#if defined(__clang__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+static MLKEM_ALWAYS_INLINE void kpke_prepare_public_no_cache(
+    const uint8_t *ek_pke, uint8_t h[32]) {
+  kpke_prepare_public_hash_no_cache_shared_clang_avx512(
+      ek_pke, ek_pke, NULL, h, 1);
+}
+#else
+static MLKEM_NOINLINE void kpke_prepare_public_no_cache(
+    const uint8_t *ek_pke, uint8_t h[32]) {
+  const uint8_t *rho = ek_pke + K * 384;
+#if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
+  byte_decode_d12_x3_avx2(ek_pke, &kpke_public_cache_that);
+#else
+  for (int i = 0; i < K; i++) {
+    byte_decode(12, ek_pke + i * 384, kpke_public_cache_that[i]);
+  }
+#endif
+
+#if defined(__AVX2__)
+#if defined(__AVX512F__)
+  sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
+                     kpke_public_cache_ahat[0][1],
+                     kpke_public_cache_ahat[0][2],
+                     kpke_public_cache_ahat[1][0],
+                     kpke_public_cache_ahat[1][1],
+                     kpke_public_cache_ahat[1][2],
+                     kpke_public_cache_ahat[2][0],
+                     kpke_public_cache_ahat[2][1]);
+  sha3_256_sample_ntt_tail_avx2(
+      ek_pke, rho, kpke_public_cache_ahat[2][2], h);
+#else
+  sha3_256_sample_matrix_x3_avx2(
+      ek_pke, rho, kpke_public_cache_ahat, h);
+#endif
+#else
+  sha3_256(ek_pke, K * 384 + 32, h);
+  sample_matrix(rho, kpke_public_cache_ahat);
+#endif
+}
+#endif
+
+#if defined(__AVX2__)
+static void mlkem_keygen_matrix_noise_avx2(
+    const uint8_t sigma[32], const uint8_t rho[32],
+    poly256 ahat[K][K], poly256 shat[K], poly256 ehat[K]);
+#endif
+
+#if defined(__clang__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+static MLKEM_ALWAYS_INLINE void kpke_prepare_public_ghash_no_cache(
+    const uint8_t *ek_pke, const uint8_t *in0, const uint8_t *in1,
+    uint8_t ghash[64]) {
+  kpke_prepare_public_hash_no_cache_shared_clang_avx512(
+      ek_pke, in0, in1, ghash, 0);
+}
+#else
+static void kpke_prepare_public_ghash_no_cache(
+    const uint8_t *ek_pke, const uint8_t *in0, const uint8_t *in1,
+    uint8_t ghash[64]) {
+  const uint8_t *rho = ek_pke + K * 384;
+  for (int i = 0; i < K; i++) {
+    byte_decode(12, ek_pke + i * 384, kpke_public_cache_that[i]);
+  }
+
+#if defined(__AVX2__)
+#if defined(__AVX512F__)
+  sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
+                     kpke_public_cache_ahat[0][1],
+                     kpke_public_cache_ahat[0][2],
+                     kpke_public_cache_ahat[1][0],
+                     kpke_public_cache_ahat[1][1],
+                     kpke_public_cache_ahat[1][2],
+                     kpke_public_cache_ahat[2][0],
+                     kpke_public_cache_ahat[2][1]);
+#else
+  const uint8_t r0[4] = {0, 0, 0, 1};
+  const uint8_t c0[4] = {0, 1, 2, 0};
+  const uint8_t r1[4] = {1, 1, 2, 2};
+  const uint8_t c1[4] = {1, 2, 0, 1};
+  sample_ntt4(rho, r0, c0, kpke_public_cache_ahat[0][0],
+              kpke_public_cache_ahat[0][1], kpke_public_cache_ahat[0][2],
+              kpke_public_cache_ahat[1][0]);
+  sample_ntt4(rho, r1, c1, kpke_public_cache_ahat[1][1],
+              kpke_public_cache_ahat[1][2], kpke_public_cache_ahat[2][0],
+              kpke_public_cache_ahat[2][1]);
+#endif
+  sha3_512_sample_ntt_tail_avx2(in0, in1, rho, kpke_public_cache_ahat[2][2],
+                                ghash);
+#else
+  uint8_t inbuf[64];
+  memcpy(inbuf, in0, 32);
+  memcpy(inbuf + 32, in1, 32);
+  pq_sha3_512_mlkem(ghash, inbuf, 64);
+  sample_matrix(rho, kpke_public_cache_ahat);
+#endif
+}
+#endif
+
+#if defined(BABY_MLKEM_DISABLE_INTERNAL_CACHES) && defined(__clang__) && \
+    defined(__AVX512F__)
+/* Preserve the fast L1 set coloring after cache-only BSS is removed. */
+static uint8_t mlkem_no_cache_bss_pad[80] __attribute__((used, retain));
+#endif
+
+static void kpke_keygen(const uint8_t *seed, uint8_t *ek_pke, uint8_t *dk_pke) {
+  ensure_ntt_roots();
+  /* FIPS 203 K-PKE.KeyGen: (rho || sigma) = G(d || k). */
+  uint8_t domain_seed[33];
+  uint8_t ghash[64];
+  memcpy(domain_seed, seed, 32);
+  domain_seed[32] = (uint8_t)K;
+  pq_sha3_512_mlkem(ghash, domain_seed, sizeof(domain_seed));
+  const uint8_t *rho = ghash;
+  const uint8_t *sigma = ghash + 32;
+
+  /* s-hat, e-hat => each K polynomials => ntt(...) */
+  static poly256 shat[K], ehat[K];
+
+#if defined(__AVX2__) && defined(__AVX512F__)
+  sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
+                     kpke_public_cache_ahat[0][1],
+                     kpke_public_cache_ahat[0][2],
+                     kpke_public_cache_ahat[1][0],
+                     kpke_public_cache_ahat[1][1],
+                     kpke_public_cache_ahat[1][2],
+                     kpke_public_cache_ahat[2][0],
+                     kpke_public_cache_ahat[2][1]);
+  mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512(
+      sigma, rho, kpke_public_cache_ahat[2][2],
+      shat[0], shat[1], shat[2], ehat[0], ehat[1], ehat[2]);
+#if defined(__GNUC__) && defined(__AVX512BW__) && defined(__clang__)
+  keygen_ntt6_mixed_shared_clang_avx512(shat, ehat);
+#else
+  for (int i = 0; i < K; i++) {
+#if defined(__GNUC__) && defined(__AVX512BW__)
+    ntt_full_mont_lazy_raw_avx512(shat[i]);
+#else
+    ntt(shat[i], shat[i]);
+    byte_encode(12, shat[i], dk_pke + i * 384);
+#endif
+    ntt(ehat[i], ehat[i]);
+  }
+#endif
+#elif defined(__AVX2__)
+  mlkem_keygen_matrix_noise_avx2(sigma, rho, kpke_public_cache_ahat,
+                                 shat, ehat);
+  for (int i = 0; i < K; i++) {
+    ntt(shat[i], shat[i]);
+    byte_encode(12, shat[i], dk_pke + i * 384);
+    ntt(ehat[i], ehat[i]);
+  }
+#else
+  /* ahat => KxK polynomials */
+  sample_matrix(rho, kpke_public_cache_ahat);
+  for (int i = 0; i < K; i++) {
+    uint8_t prfout[64 * ETA1];
+    mlkem_prf(ETA1, sigma, 32, (uint8_t)i, prfout);
+    sample_poly_cbd(ETA1, prfout, shat[i]);
+    ntt(shat[i], shat[i]);
+    byte_encode(12, shat[i], dk_pke + i * 384);
+
+    mlkem_prf(ETA1, sigma, 32, (uint8_t)(i + K), prfout);
+    sample_poly_cbd(ETA1, prfout, ehat[i]);
+    ntt(ehat[i], ehat[i]);
+  }
+#endif
+
+  /* that[i] = sum_j(ahat[j][i] * shat[j]) + ehat[i], in NTT domain. */
+#if defined(__GNUC__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+#if defined(__clang__)
+  ntt_mul_acc3_cols3_fused_final_encode_add_madd512_avx512(
+      kpke_public_cache_ahat, shat, ehat, kpke_public_cache_that, dk_pke,
+      ek_pke);
+#else
+  ntt_mul_acc3_cols3_fused_final_encode_madd512_avx512(
+      kpke_public_cache_ahat, shat, kpke_public_cache_that, dk_pke);
+  for (int i = 0; i < K; i++) {
+    ntt_add(kpke_public_cache_that[i], ehat[i],
+            kpke_public_cache_that[i]);
+    byte_encode(12, kpke_public_cache_that[i], ek_pke + i * 384);
+  }
+#endif
+#else
+  for (int i = 0; i < K; i++) {
+    ntt_mul_acc3_factored_gamma(kpke_public_cache_ahat[0][i], shat[0],
+                                kpke_public_cache_ahat[1][i], shat[1],
+                                kpke_public_cache_ahat[2][i], shat[2],
+                                kpke_public_cache_that[i]);
+    ntt_add(kpke_public_cache_that[i], ehat[i], kpke_public_cache_that[i]);
+    byte_encode(12, kpke_public_cache_that[i], ek_pke + i * 384);
+  }
+#endif
+
+  /* ek_pke = encode(that[0..K-1], 12 bits each) + rho(32 bytes). */
+  memcpy(ek_pke + K * 384, rho, 32);
+
+  kpke_public_cache_finish_generated(ek_pke, 0);
+}
+
+#if defined(__AVX2__)
+static inline void mlkem_add_message_to_poly_vec_avx2(__m256i m,
+                                                       int16_t *out) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
+  __m256i x = _mm256_loadu_si256((const __m256i *)(const void *)out);
+  x = _mm256_add_epi16(x, m);
+  __m256i ge_q = _mm256_cmpgt_epi16(x, q_minus_1);
+  x = _mm256_sub_epi16(x, _mm256_and_si256(ge_q, q));
+  _mm256_storeu_si256((__m256i *)(void *)out, x);
+}
+#endif
+
+static inline void mlkem_add_message_to_poly(const uint8_t msg[32],
+                                             poly256 out) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  const __m512i q = _mm512_set1_epi16(Q);
+  const __m512i q_minus_1 = _mm512_set1_epi16(Q - 1);
+  const __m512i hqs = _mm512_set1_epi16((Q + 1) / 2);
+  for (int block = 0; block < 8; block++) {
+    __mmask32 bits = (__mmask32)load32_le(msg + 4 * block);
+    __m512i m = _mm512_maskz_mov_epi16(bits, hqs);
+    __m512i x = _mm512_loadu_si512((const void *)(out + 32 * block));
+    x = _mm512_add_epi16(x, m);
+    __mmask32 ge_q = _mm512_cmpgt_epi16_mask(x, q_minus_1);
+    x = _mm512_mask_sub_epi16(x, ge_q, x, q);
+    _mm512_storeu_si512((void *)(out + 32 * block), x);
+  }
+#elif defined(__AVX2__)
+  __m256i f, g0, g1, g2, g3, h0, h1, h2, h3;
+  const __m256i shift = _mm256_broadcastsi128_si256(_mm_set_epi32(0, 1, 2, 3));
+  const __m256i idx = _mm256_broadcastsi128_si256(
+      _mm_set_epi8(15, 14, 11, 10, 7, 6, 3, 2,
+                   13, 12, 9, 8, 5, 4, 1, 0));
+  const __m256i hqs = _mm256_set1_epi16((Q + 1) / 2);
+
+#define ADDMSG64(i)                                                            \
+  do {                                                                         \
+    g3 = _mm256_shuffle_epi32(f, 0x55 * (i));                                  \
+    g3 = _mm256_sllv_epi32(g3, shift);                                         \
+    g3 = _mm256_shuffle_epi8(g3, idx);                                         \
+    g0 = _mm256_slli_epi16(g3, 12);                                            \
+    g1 = _mm256_slli_epi16(g3, 8);                                             \
+    g2 = _mm256_slli_epi16(g3, 4);                                             \
+    g0 = _mm256_srai_epi16(g0, 15);                                            \
+    g1 = _mm256_srai_epi16(g1, 15);                                            \
+    g2 = _mm256_srai_epi16(g2, 15);                                            \
+    g3 = _mm256_srai_epi16(g3, 15);                                            \
+    g0 = _mm256_and_si256(g0, hqs);                                            \
+    g1 = _mm256_and_si256(g1, hqs);                                            \
+    g2 = _mm256_and_si256(g2, hqs);                                            \
+    g3 = _mm256_and_si256(g3, hqs);                                            \
+    h0 = _mm256_unpacklo_epi64(g0, g1);                                        \
+    h2 = _mm256_unpackhi_epi64(g0, g1);                                        \
+    h1 = _mm256_unpacklo_epi64(g2, g3);                                        \
+    h3 = _mm256_unpackhi_epi64(g2, g3);                                        \
+    g0 = _mm256_permute2x128_si256(h0, h1, 0x20);                              \
+    g2 = _mm256_permute2x128_si256(h0, h1, 0x31);                              \
+    g1 = _mm256_permute2x128_si256(h2, h3, 0x20);                              \
+    g3 = _mm256_permute2x128_si256(h2, h3, 0x31);                              \
+    mlkem_add_message_to_poly_vec_avx2(                                        \
+        g0, out + 16 * (0 + 2 * (i) + 0));                                     \
+    mlkem_add_message_to_poly_vec_avx2(                                        \
+        g1, out + 16 * (0 + 2 * (i) + 1));                                     \
+    mlkem_add_message_to_poly_vec_avx2(                                        \
+        g2, out + 16 * (8 + 2 * (i) + 0));                                     \
+    mlkem_add_message_to_poly_vec_avx2(                                        \
+        g3, out + 16 * (8 + 2 * (i) + 1));                                     \
+  } while (0)
+
+  f = _mm256_loadu_si256((const __m256i *)(const void *)msg);
+  ADDMSG64(0);
+  ADDMSG64(1);
+  ADDMSG64(2);
+  ADDMSG64(3);
+#undef ADDMSG64
+#else
+  for (int i = 0; i < 256; i++) {
+    int bit = (msg[i >> 3] >> (i & 7)) & 1;
+    if (bit) {
+      out[i] = mod_q_add_i16(out[i], (Q + 1) / 2);
+    }
+  }
+#endif
+}
+
+#if defined(__AVX2__) && !defined(__AVX512F__) && defined(__clang__)
+/* The final d4 output only needs a canonical value modulo Q. This bounded
+ * input is nonnegative and below 3Q, so two conditional subtractions replace
+ * the general signed Barrett reduction. */
+static MLKEM_ALWAYS_INLINE __m256i
+ntt_canonicalize_0_8321_i16x16_clang_avx2(__m256i v) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
+  __m256i ge_q = _mm256_cmpgt_epi16(v, q_minus_1);
+  v = _mm256_sub_epi16(v, _mm256_and_si256(ge_q, q));
+  ge_q = _mm256_cmpgt_epi16(v, q_minus_1);
+  return _mm256_sub_epi16(v, _mm256_and_si256(ge_q, q));
+}
+
+static MLKEM_ALWAYS_INLINE void
+ntt_inv_add_message_mont_final_block_clang_avx2(
+    const poly256 add, const uint8_t msg[32], const poly256 out, int k,
+    __m256i bit, __m256i hqs, __m256i zero,
+    __m256i *result0, __m256i *result1) {
+  uint16_t bits0, bits1;
+  memcpy(&bits0, msg + k / 8, sizeof(bits0));
+  memcpy(&bits1, msg + 16 + k / 8, sizeof(bits1));
+  __m256i mu0 = _mm256_and_si256(_mm256_set1_epi16((int16_t)bits0), bit);
+  __m256i mu1 = _mm256_and_si256(_mm256_set1_epi16((int16_t)bits1), bit);
+  mu0 = _mm256_andnot_si256(_mm256_cmpeq_epi16(mu0, zero), hqs);
+  mu1 = _mm256_andnot_si256(_mm256_cmpeq_epi16(mu1, zero), hqs);
+
+  __m256i a = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(out + k));
+  __m256i b = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(out + N / 2 + k));
+  __m256i scaled0, scaled1;
+  ntt_inv_mont_scale_pair_i16x16(a, b, &scaled0, &scaled1);
+  __m256i add0 = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(add + k));
+  __m256i add1 = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(add + N / 2 + k));
+  *result0 = ntt_canonicalize_0_8321_i16x16_clang_avx2(
+      _mm256_add_epi16(_mm256_add_epi16(scaled0, add0), mu0));
+  *result1 = ntt_canonicalize_0_8321_i16x16_clang_avx2(
+      _mm256_add_epi16(_mm256_add_epi16(scaled1, add1), mu1));
+}
+
+/* e2 and the final v coefficients are dead after ciphertext output. Fuse the
+ * message, inverse-final add, and d4 encode so v is not stored and reloaded.
+ * The largest pre-reduction sum is 2*(Q-1)+(Q+1)/2 = 8321. */
+static inline void ntt_inv_add_message_mont_final_encode_d4_clang_avx2(
+    const poly256 add, const uint8_t msg[32], poly256 out,
+    uint8_t encoded[N / 2]) {
+  const __m256i bit = _mm256_setr_epi16(
+      1, 2, 4, 8, 16, 32, 64, 128,
+      256, 512, 1024, 2048, 4096, 8192, 16384, INT16_MIN);
+  const __m256i hqs = _mm256_set1_epi16((Q + 1) / 2);
+  const __m256i zero = _mm256_setzero_si256();
+
+  ntt_inv_mont_before_final_avx2(out);
+#pragma clang loop unroll(disable)
+  for (int j = 0; j < N / 2; j += 32) {
+    __m256i lo0, hi0, lo1, hi1;
+    ntt_inv_add_message_mont_final_block_clang_avx2(
+        add, msg, out, j, bit, hqs, zero, &lo0, &hi0);
+    ntt_inv_add_message_mont_final_block_clang_avx2(
+        add, msg, out, j + 16, bit, hqs, zero, &lo1, &hi1);
+    compress_encode_poly_d4x2_clang_avx2(lo0, lo1, encoded + j / 2);
+    compress_encode_poly_d4x2_clang_avx2(
+        hi0, hi1, encoded + (N / 2 + j) / 2);
+  }
+}
+#endif
+
+#if defined(__AVX2__) && !defined(__AVX512F__)
+static MLKEM_ALWAYS_INLINE void
+mlkem_encrypt_noise3_matrix1_set_noise_avx2(
+    __m256i st[25], __m256i parity[5], const uint8_t seed[32],
+    uint8_t nonce) {
+  const __m256i matrix_lane = _mm256_set_epi64x(0, 0, 0, -1LL);
+
+  for (int word = 0; word < 25; word++) {
+    st[word] = _mm256_and_si256(st[word], matrix_lane);
+  }
+  for (int column = 0; column < 5; column++) {
+    parity[column] = _mm256_and_si256(parity[column], matrix_lane);
+  }
+  for (int word = 0; word < 4; word++) {
+    uint64_t seed_word = load64_le(seed + 8 * word);
+    st[word] = _mm256_or_si256(
+        st[word], _mm256_set_epi64x((long long)seed_word,
+                                    (long long)seed_word,
+                                    (long long)seed_word, 0));
+  }
+  st[4] = _mm256_or_si256(
+      st[4], _mm256_set_epi64x(
+                 (long long)((uint64_t)(nonce + 2) | (0x1FULL << 8)),
+                 (long long)((uint64_t)(nonce + 1) | (0x1FULL << 8)),
+                 (long long)((uint64_t)nonce | (0x1FULL << 8)), 0));
+  st[16] = _mm256_or_si256(
+      st[16], _mm256_set_epi64x((long long)(0x80ULL << 56),
+                                (long long)(0x80ULL << 56),
+                                (long long)(0x80ULL << 56), 0));
+
+  uint64_t seed0 = load64_le(seed + 0);
+  uint64_t seed1 = load64_le(seed + 8) ^ (0x80ULL << 56);
+  uint64_t seed2 = load64_le(seed + 16);
+  uint64_t seed3 = load64_le(seed + 24);
+  parity[0] = _mm256_or_si256(
+      parity[0], _mm256_set_epi64x((long long)seed0, (long long)seed0,
+                                   (long long)seed0, 0));
+  parity[1] = _mm256_or_si256(
+      parity[1], _mm256_set_epi64x((long long)seed1, (long long)seed1,
+                                   (long long)seed1, 0));
+  parity[2] = _mm256_or_si256(
+      parity[2], _mm256_set_epi64x((long long)seed2, (long long)seed2,
+                                   (long long)seed2, 0));
+  parity[3] = _mm256_or_si256(
+      parity[3], _mm256_set_epi64x((long long)seed3, (long long)seed3,
+                                   (long long)seed3, 0));
+  parity[4] = _mm256_or_si256(
+      parity[4], _mm256_set_epi64x(
+                     (long long)((uint64_t)(nonce + 2) | (0x1FULL << 8)),
+                     (long long)((uint64_t)(nonce + 1) | (0x1FULL << 8)),
+                     (long long)((uint64_t)nonce | (0x1FULL << 8)), 0));
+}
+
+static MLKEM_ALWAYS_INLINE void mlkem_encrypt_noise3_store_avx2(
+    const __m256i st[25], poly256 out0, poly256 out1, poly256 out2) {
+  for (int word = 0; word < 16; word++) {
+    __m128i lo = _mm256_castsi256_si128(st[word]);
+    __m128i hi = _mm256_extracti128_si256(st[word], 1);
+    sample_poly_cbd_eta2_store1_avx2(_mm_srli_si128(lo, 8),
+                                     out0 + 16 * word);
+    sample_poly_cbd_eta2_store2_avx2(hi, out1 + 16 * word,
+                                     out2 + 16 * word);
+  }
+}
+
+static MLKEM_ALWAYS_INLINE void mlkem_encrypt_noise1_store_lane1_avx2(
+    const __m256i st[25], poly256 out) {
+  for (int word = 0; word < 16; word++) {
+    sample_poly_cbd_eta2_store1_avx2(
+        _mm_srli_si128(_mm256_castsi256_si128(st[word]), 8),
+        out + 16 * word);
+  }
+}
+
+static MLKEM_ALWAYS_INLINE void mlkem_encrypt_tail_lane0_store_block_avx2(
+    uint64_t stream[63], int block, const __m256i st[25]) {
+  for (int word = 0; word < 21; word++) {
+    stream[(size_t)block * 21 + (size_t)word] =
+        keccak_lane0_u64(st[word]);
+  }
+}
+
+/* Complete the uncached matrix/noise schedule at its nine-x4 lower bound. */
+static MLKEM_NOINLINE void mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx2(
+    const uint8_t seed[32], const uint8_t rho[32], poly256 tail,
+    poly256 r0, poly256 r1, poly256 r2, poly256 e10,
+    poly256 e11, poly256 e12, poly256 e2);
+#endif
+
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+/* Shared with the uncached mixed matrix/noise producer below. */
+static poly256 rhat[K];
+static int8_t e1_i8[K][N];
+static int8_t e2_i8[N];
+#elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__clang__)
+/* Clang keeps canonical fallbacks and compact ML-KEM noise side by side. */
+static poly256 rhat[K];
+static poly256 e1[K];
+static poly256 e2;
+static int8_t e1_i8[K][N];
+static int8_t e2_i8[N];
+static int eta2_i8_prepared;
+#endif
+
+#if defined(__AVX2__) && !defined(__AVX512F__) && defined(__clang__)
+/* Clang otherwise duplicates this finish path in encapsulation and decapsulation. */
+static MLKEM_NOINLINE void kpke_encrypt_finish_avx2(
+    const uint8_t *restrict m, size_t mlen, uint8_t *restrict out_c,
+    int16_t (*restrict rhat_arg)[N], int16_t (*restrict e1_arg)[N],
+    int16_t *restrict e2_arg) {
+  static poly256 u[K];
+  static poly256 v;
+
+  for (int i = 0; i < K; i++) {
+    ntt_lazy_mul_input_avx2(rhat_arg[i], rhat_arg[i]);
+  }
+  ntt_mul_acc4_madd_avx2(kpke_public_cache_ahat, kpke_public_cache_that,
+                          rhat_arg, u, v);
+#pragma clang loop unroll(disable)
+  for (int i = 0; i < K; i++) {
+    ntt_inv_add_inplace(e1_arg[i], u[i]);
+  }
+
+  if (mlen == 32) {
+    ntt_inv_add_message_mont_final_encode_d4_clang_avx2(
+        e2_arg, m, v, out_c + K * ((N * DU) / 8));
+  } else {
+    ntt_inv_add_v_inplace(e2_arg, v);
+  }
+
+  uint8_t *p = out_c;
+  compress_encode_poly_d10x3_shared_clang_avx2(u, p);
+  p += K * ((N * DU) / 8);
+  if (mlen != 32) {
+    compress_encode_poly_d4_avx2(v, p);
+  }
+}
+#endif
+
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+static inline void kpke_encrypt_prepared_public_impl(
+    const uint8_t *m, size_t mlen, const uint8_t *r, size_t rlen,
+    uint8_t *out_c, int eta2_i8_prepared) {
+#else
+#if defined(__clang__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+#define MLKEM_PREPARED_ENCRYPT_MINSIZE __attribute__((minsize))
+#else
+#define MLKEM_PREPARED_ENCRYPT_MINSIZE
+#endif
+static inline MLKEM_PREPARED_ENCRYPT_MINSIZE void
+kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
+                                         const uint8_t *r, size_t rlen,
+                                         uint8_t *out_c) {
+#endif
+  ensure_ntt_roots();
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+  (void)eta2_i8_prepared;
+#elif !(defined(__AVX2__) && defined(__AVX512F__) && \
+        defined(__AVX512BW__) && defined(__clang__))
+  /* rhat => K polynomials => ntt(...) */
+  static poly256 rhat[K];
+#endif
+#if !(defined(__AVX2__) && defined(__AVX512F__) && \
+      defined(__AVX512BW__) && defined(__clang__))
+  /* e1 => K polynomials => sample_poly_cbd(ETA2, prf(r,i+K)) */
+  static poly256 e1[K];
+  /* e2 => 1 polynomial => sample_poly_cbd(ETA2, prf(r,2K)) */
+  static poly256 e2;
+#endif
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__)
+  int eta2_i8_noise = 0;
+#endif
+#if defined(__AVX2__)
+#if defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+  if (eta2_i8_prepared) {
+    eta2_i8_noise = 1;
+  } else
+#elif defined(__AVX512F__) && defined(__AVX512BW__) && defined(__clang__)
+  if (eta2_i8_prepared) {
+    eta2_i8_prepared = 0;
+    eta2_i8_noise = 1;
+  } else
+#endif
+  if (rlen == 32) {
+#if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
+    if (mlen == 32) {
+      const uint8_t nonce[8] = {0, 1, 2, 3, 4, 5, 6, 0};
+      mlkem_prf_cbd_eta2x3x4_i8_32(
+          r, nonce, rhat[0], rhat[1], rhat[2],
+          e1_i8[0], e1_i8[1], e1_i8[2], e2_i8);
+      eta2_i8_noise = 1;
+    } else
+#endif
+    {
+      mlkem_encrypt_prf_cbd_eta2_32(r, rhat[0], rhat[1], rhat[2], e1[0],
+                                    e1[1], e1[2], e2);
+    }
+  } else
+#endif
+  {
+    for (int i = 0; i < K; i++) {
+      uint8_t prfout[64 * ETA1];
+      mlkem_prf(ETA1, r, rlen, (uint8_t)i, prfout);
+      sample_poly_cbd(ETA1, prfout, rhat[i]);
+    }
+    for (int i = 0; i < K; i++) {
+      uint8_t prfout[64 * ETA2];
+      mlkem_prf(ETA2, r, rlen, (uint8_t)(i + K), prfout);
+      sample_poly_cbd(ETA2, prfout, e1[i]);
+    }
+    {
+      uint8_t prfout[64 * ETA2];
+      mlkem_prf(ETA2, r, rlen, (uint8_t)(2 * K), prfout);
+      sample_poly_cbd(ETA2, prfout, e2);
+    }
+  }
+#if defined(__AVX2__) && !defined(__AVX512F__) && defined(__clang__)
+  kpke_encrypt_finish_avx2(m, mlen, out_c, rhat, e1, e2);
+#else
+  /* u[i] = invntt( sum_j(ahat[i][j]*rhat[j]) ) + e1[i] */
+  static poly256 u[K];
+  /* v = invntt( sum_i(that[i]*rhat[i]) ) + e2 + mu */
+  static poly256 v;
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__AVX512VNNI__)
+  ntt3_mul_acc4_fused_final_lazy512_avx512(
+      kpke_public_cache_ahat, kpke_public_cache_that, rhat, u, v);
+#else
+  ntt3_mul_acc4_fused_final_madd512_avx512(
+      kpke_public_cache_ahat, kpke_public_cache_that, rhat, u, v);
+#endif
+#elif defined(__clang__)
+  ntt3_mul_acc4_fused_final_lazy512_clang_avx512(
+      kpke_public_cache_ahat, kpke_public_cache_that, rhat, u, v);
+#else
+  ntt3_mul_acc4_fused_final_avx512(
+      kpke_public_cache_ahat[0][0], kpke_public_cache_ahat[0][1],
+      kpke_public_cache_ahat[0][2], kpke_public_cache_ahat[1][0],
+      kpke_public_cache_ahat[1][1], kpke_public_cache_ahat[1][2],
+      kpke_public_cache_ahat[2][0], kpke_public_cache_ahat[2][1],
+      kpke_public_cache_ahat[2][2], kpke_public_cache_that[0],
+      kpke_public_cache_that[1], kpke_public_cache_that[2], rhat[0], rhat[1],
+      rhat[2], u[0], u[1], u[2], v);
+#endif
+#elif defined(__AVX2__)
+  for (int i = 0; i < K; i++) {
+    ntt_lazy_mul_input_avx2(rhat[i], rhat[i]);
+  }
+  ntt_mul_acc4_madd_avx2(kpke_public_cache_ahat, kpke_public_cache_that,
+                          rhat, u, v);
+  for (int i = 0; i < K; i++) {
+    ntt_inv_add_inplace(e1[i], u[i]);
+  }
+#else
+  for (int i = 0; i < K; i++) {
+    ntt(rhat[i], rhat[i]);
+  }
+  for (int i = 0; i < K; i++) {
+    ntt_mul_acc3(kpke_public_cache_ahat[i][0], rhat[0],
+                 kpke_public_cache_ahat[i][1], rhat[1],
+                 kpke_public_cache_ahat[i][2], rhat[2], u[i]);
+    ntt_inv_add_inplace(e1[i], u[i]);
+  }
+  ntt_mul_acc3(kpke_public_cache_that[0], rhat[0],
+               kpke_public_cache_that[1], rhat[1],
+               kpke_public_cache_that[2], rhat[2], v);
+#endif
+
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+#if defined(__GNUC__)
+  if (eta2_i8_noise) {
+    ntt_inv_add4_eta2_i8_mont_final_shared_avx512(
+        e1_i8[0], e1_i8[1], e1_i8[2], e2_i8, m,
+        u[0], u[1], u[2], v);
+  } else
+#endif
+  {
+    /* Fold mu directly into e2; e2 is not needed after v is formed. */
+    if (mlen == 32) {
+      mlkem_add_message_to_poly(m, e2);
+    }
+    ntt_inv_add4_mont_final_shared_avx512(
+        e1[0], e1[1], e1[2], e2, u[0], u[1], u[2], v);
+  }
+#else
+  /* Fold mu directly into e2; e2 is not needed after v is formed. */
+  if (mlen == 32) {
+    mlkem_add_message_to_poly(m, e2);
+  }
+  ntt_inv_add_v_inplace(e2, v);
+#endif
+
+  /* c1 => compress(u[i], DU), c2 => compress(v, DV) => encode bits. */
+  uint8_t *p = out_c;
+#if defined(__AVX2__)
+#if defined(__clang__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  compress_encode_poly_d10x3_shared_clang_avx512(u, p);
+  p += K * ((N * DU) / 8);
+#else
+  for (int i = 0; i < K; i++) {
+    compress_encode_poly_d10_avx2(u[i], p);
+    p += (N * DU) / 8;
+  }
+#endif
+  compress_encode_poly_d4_avx2(v, p);
+#else
+  for (int i = 0; i < K; i++) {
+    uint16_t cbuf[N];
+    compress_poly(DU, u[i], cbuf);
+    byte_encode_u16(DU, cbuf, p);
+    p += (N * DU) / 8;
+  }
+  {
+    uint16_t cbuf[N];
+    compress_poly(DV, v, cbuf);
+    byte_encode_u16(DV, cbuf, p);
+  }
+#endif
+#endif
+}
+
+#undef MLKEM_PREPARED_ENCRYPT_MINSIZE
+
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+static inline void kpke_encrypt_prepared_public(
+    const uint8_t *m, size_t mlen, const uint8_t *r, size_t rlen,
+    uint8_t *out_c) {
+  kpke_encrypt_prepared_public_impl(m, mlen, r, rlen, out_c, 0);
+}
+#endif
+
+#if defined(__AVX2__) && !defined(__AVX512F__)
+static inline void kpke_encrypt_prepared_public_with_noise_avx2(
+    const uint8_t *m, size_t mlen, uint8_t *out_c, poly256 rhat_in[K],
+    poly256 e1_in[K], poly256 e2_in) {
+  ensure_ntt_roots();
+#if defined(__clang__)
+  kpke_encrypt_finish_avx2(m, mlen, out_c, rhat_in, e1_in, e2_in);
+#else
+  static poly256 u[K];
+  static poly256 v;
+
+  for (int i = 0; i < K; i++) {
+    ntt_lazy_mul_input_avx2(rhat_in[i], rhat_in[i]);
+  }
+  ntt_mul_acc4_madd_avx2(kpke_public_cache_ahat, kpke_public_cache_that,
+                          rhat_in, u, v);
+  for (int i = 0; i < K; i++) {
+    ntt_inv_add_inplace(e1_in[i], u[i]);
+  }
+
+  if (mlen == 32) {
+    mlkem_add_message_to_poly(m, e2_in);
+  }
+  ntt_inv_add_v_inplace(e2_in, v);
+
+  uint8_t *p = out_c;
+  for (int i = 0; i < K; i++) {
+    compress_encode_poly_d10_avx2(u[i], p);
+    p += (N * DU) / 8;
+  }
+  compress_encode_poly_d4_avx2(v, p);
+#endif
+}
+#endif
+
+
+static void kpke_encrypt(const uint8_t *ek_pke, const uint8_t *m, size_t mlen,
+                         const uint8_t *r, size_t rlen, uint8_t *out_c,
+                         int ek_cache_verified) {
+  /* parse ek_pke => that[K], rho (cached for repeated use with same key) */
+  int public_cache_hit = MLKEM_INTERNAL_CACHES_ENABLED &&
+                         kpke_public_cache_valid && ek_cache_verified &&
+                         kpke_public_cache_generation != 0 &&
+                         kpke_public_cache_generation ==
+                             mlkem_ek_hash_cache_generation;
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+  int eta2_i8_prepared = 0;
+#endif
+#if defined(__AVX2__) && !defined(__AVX512F__)
+  static poly256 prepared_rhat[K];
+  static poly256 prepared_e1[K];
+  static poly256 prepared_e2;
+  int noise_prepared = 0;
+#endif
+
+  if (!public_cache_hit) {
+    if (!kpke_public_cache_valid ||
+        memcmp(kpke_public_cache_ek, ek_pke, sizeof(kpke_public_cache_ek)) != 0) {
+      const uint8_t *rho = ek_pke + K * 384;
+      for (int i = 0; i < K; i++) {
+        byte_decode(12, ek_pke + i * 384, kpke_public_cache_that[i]);
+      }
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+      if (rlen == 32 && mlen == 32) {
+        sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
+                           kpke_public_cache_ahat[0][1],
+                           kpke_public_cache_ahat[0][2],
+                           kpke_public_cache_ahat[1][0],
+                           kpke_public_cache_ahat[1][1],
+                           kpke_public_cache_ahat[1][2],
+                           kpke_public_cache_ahat[2][0],
+                           kpke_public_cache_ahat[2][1]);
+        mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx512(
+            r, rho, kpke_public_cache_ahat[2][2],
+            rhat[0], rhat[1], rhat[2], e1_i8[0], e1_i8[1], e1_i8[2],
+            e2_i8);
+        eta2_i8_prepared = 1;
+      } else
+#elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__clang__)
+      if (rlen == 32 && mlen == 32) {
+        sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
+                           kpke_public_cache_ahat[0][1],
+                           kpke_public_cache_ahat[0][2],
+                           kpke_public_cache_ahat[1][0],
+                           kpke_public_cache_ahat[1][1],
+                           kpke_public_cache_ahat[1][2],
+                           kpke_public_cache_ahat[2][0],
+                           kpke_public_cache_ahat[2][1]);
+        mlkem_encrypt_prf_cbd_eta2_32_sample_tail_clang_avx512(
+            r, rho, kpke_public_cache_ahat[2][2],
+            rhat[0], rhat[1], rhat[2], e1_i8[0], e1_i8[1], e1_i8[2],
+            e2_i8);
+        eta2_i8_prepared = 1;
+      } else
+#elif defined(__AVX2__) && !defined(__AVX512F__)
+      if (rlen == 32) {
+        const uint8_t r0[4] = {0, 0, 0, 1};
+        const uint8_t c0[4] = {0, 1, 2, 0};
+        const uint8_t r1[4] = {1, 1, 2, 2};
+        const uint8_t c1[4] = {1, 2, 0, 1};
+        sample_ntt4(rho, r0, c0, kpke_public_cache_ahat[0][0],
+                    kpke_public_cache_ahat[0][1],
+                    kpke_public_cache_ahat[0][2],
+                    kpke_public_cache_ahat[1][0]);
+        sample_ntt4(rho, r1, c1, kpke_public_cache_ahat[1][1],
+                    kpke_public_cache_ahat[1][2],
+                    kpke_public_cache_ahat[2][0],
+                    kpke_public_cache_ahat[2][1]);
+        mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx2(
+            r, rho, kpke_public_cache_ahat[2][2], prepared_rhat[0],
+            prepared_rhat[1], prepared_rhat[2], prepared_e1[0],
+            prepared_e1[1], prepared_e1[2], prepared_e2);
+        noise_prepared = 1;
+      } else
+#endif
+      {
+        sample_matrix(rho, kpke_public_cache_ahat);
+      }
+      kpke_public_cache_store(ek_pke, kpke_public_cache_that,
+                              kpke_public_cache_ahat,
+                              ek_cache_verified
+                                  ? mlkem_ek_hash_cache_generation
+                                  : 0);
+    } else if (ek_cache_verified) {
+      kpke_public_cache_generation = mlkem_ek_hash_cache_generation;
+    }
+  }
+
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__) && !defined(__clang__)
+  if (eta2_i8_prepared) {
+    kpke_encrypt_prepared_public_impl(m, mlen, r, rlen, out_c, 1);
+    return;
+  }
+#endif
+#if defined(__AVX2__) && !defined(__AVX512F__)
+  if (noise_prepared) {
+    kpke_encrypt_prepared_public_with_noise_avx2(
+        m, mlen, out_c, prepared_rhat, prepared_e1, prepared_e2);
+    return;
+  }
+#endif
+  kpke_encrypt_prepared_public(m, mlen, r, rlen, out_c);
+}
+
+static void mlkem_recover_message(const poly256 w, uint8_t out[32]) {
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  const __m512i half_q = _mm512_set1_epi16((Q + 1) / 2);
+  const __m512i quarter_q = _mm512_set1_epi16((Q + 1) / 4);
+  for (int block = 0; block < 8; block++) {
+    __m512i v = _mm512_loadu_si512((const void *)(w + 32 * block));
+    __m512i diff = _mm512_abs_epi16(_mm512_sub_epi16(v, half_q));
+    uint32_t bits = (uint32_t)_mm512_cmpgt_epi16_mask(quarter_q, diff);
+    memcpy(out + 4 * block, &bits, sizeof(bits));
+  }
+#elif defined(__AVX2__)
+  const __m256i half_q = _mm256_set1_epi16((Q + 1) / 2);
+  const __m256i quarter_q = _mm256_set1_epi16((Q + 1) / 4);
+  const __m256i zero = _mm256_setzero_si256();
+  for (int block = 0; block < 16; block++) {
+    __m256i v = _mm256_loadu_si256((const __m256i *)(w + 16 * block));
+    __m256i diff = _mm256_abs_epi16(_mm256_sub_epi16(v, half_q));
+    __m256i is_one = _mm256_cmpgt_epi16(quarter_q, diff);
+    __m256i packed = _mm256_packs_epi16(is_one, zero);
+    uint32_t mask = (uint32_t)_mm256_movemask_epi8(packed);
+    uint32_t bits = (mask & 0x000000ffu) | ((mask >> 8) & 0x0000ff00u);
+    out[2 * block + 0] = (uint8_t)bits;
+    out[2 * block + 1] = (uint8_t)(bits >> 8);
+  }
+#else
+  const int32_t half_q = (Q + 1) / 2;
+  const int32_t quarter_q = (Q + 1) / 4;
+  for (int byte = 0; byte < 32; byte++) {
+    uint8_t packed = 0;
+    for (int bit_idx = 0; bit_idx < 8; bit_idx++) {
+      int i = 8 * byte + bit_idx;
+      int32_t diff = (int32_t)w[i] - half_q;
+      if (diff < 0) diff = -diff;
+      int bit = (diff < quarter_q) ? 1 : 0;
+      packed |= (uint8_t)(bit << bit_idx);
+    }
+    out[byte] = packed;
+  }
+#endif
+}
+
+static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
+                         uint8_t *out_m, size_t *out_mlen) {
+  ensure_ntt_roots();
+  /* parse c => c1 => K polynomials, c2 => 1 polynomial */
+  size_t c1_len = K * ((N * DU) / 8);
+  size_t c2_len = (N * DV) / 8;
+  if (clen < c1_len + c2_len) {
+    *out_mlen = 0;
+    return;
+  }
+
+  static poly256 u[K], v;
+  const uint8_t *p = c;
+#if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
+  decompress_decode_poly_d10_ct_x3_avx2(p, &u);
+  p += K * ((N * DU) / 8);
+#else
+  for (int i = 0; i < K; i++) {
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+    decompress_decode_poly_d10_ct_avx2(p, u[i]);
+#else
+    decompress_decode_poly(DU, p, u[i]);
+#endif
+    p += (N * DU) / 8;
+  }
+#endif
+  {
+    decompress_decode_poly(DV, p, v);
+    p += (N * DV) / 8;
+  }
+
+  /* parse dk_pke => s-hat[K] (cached for repeated use with same key) */
+  if (!MLKEM_INTERNAL_CACHES_ENABLED || !kpke_secret_cache_valid ||
+      memcmp(kpke_secret_cache_dk, dk_pke,
+             sizeof(kpke_secret_cache_dk)) != 0) {
+#if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
+    byte_decode_d12_x3_avx2(dk_pke, &kpke_secret_cache_shat);
+#else
+    for (int i = 0; i < K; i++) {
+      byte_decode(12, dk_pke + i * 384, kpke_secret_cache_shat[i]);
+    }
+#endif
+    if (MLKEM_INTERNAL_CACHES_ENABLED) {
+      memcpy(kpke_secret_cache_dk, dk_pke, sizeof(kpke_secret_cache_dk));
+      kpke_secret_cache_valid = 1;
+    }
+  }
+
+  /* w = v - invntt( sum_i(s-hat[i]*ntt(u[i])) ) */
+  static poly256 w;
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt3_mul_acc3_fused_final_avx512(
+      kpke_secret_cache_shat[0], u[0], kpke_secret_cache_shat[1], u[1],
+      kpke_secret_cache_shat[2], u[2], w);
+#else
+  for (int i = 0; i < K; i++) {
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+    ntt_lazy_mul_input_avx2(u[i], u[i]);
+#else
+    ntt(u[i], u[i]);
+#endif
+  }
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+  ntt_mul_acc3_gamma_avx2(kpke_secret_cache_shat[0], u[0],
+                          kpke_secret_cache_shat[1], u[1],
+                          kpke_secret_cache_shat[2], u[2], w);
+#else
+  ntt_mul_acc3(kpke_secret_cache_shat[0], u[0],
+               kpke_secret_cache_shat[1], u[1],
+               kpke_secret_cache_shat[2], u[2], w);
+#endif
+#endif
+
+  /* Recover message bits by nearest value to 0 or (Q+1)/2. */
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_sub_recover_from_inplace_avx512(v, w, out_m);
+#elif defined(__AVX2__)
+  ntt_inv_sub_recover_from_inplace_avx2(v, w, out_m);
+#else
+  ntt_inv_sub_from_inplace(v, w);
+  mlkem_recover_message(w, out_m);
+#endif
+  *out_mlen = 32;
+}
+
