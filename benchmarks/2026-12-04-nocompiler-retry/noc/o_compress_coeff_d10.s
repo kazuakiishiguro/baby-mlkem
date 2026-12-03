@@ -1,0 +1,16 @@
+	.option	norvc
+	.text
+	.globl	compress_coeff_d10
+compress_coeff_d10:
+# %bb.0:
+	lui	a1, 161271
+	slli	a1, a1, 14
+	slli	a0, a0, 48
+	mulhu	a0, a0, a1
+	lui	a1, 65516
+	addiw	a1, a1, 1408
+	add	a0, a0, a1
+	slli	a0, a0, 25
+	srli	a0, a0, 54
+	ret
+	.size	compress_coeff_d10, .-compress_coeff_d10
