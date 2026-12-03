@@ -1,0 +1,90 @@
+[1/4] Building local benchmark
+local_AVX2_BACKEND=core (Makefile default)
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+pin_cpu=0
+c_compiler=clang
+update_repos=1
+libjade_release_tag=90ba5dc4d9da2b6950589c58a52282caa1dbfdfd
+libjade_dist_url=https://github.com/formosa-crypto/formosa-libjade.git
+libjade_dist_root=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libjade-dist
+libjade_kem_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libjade-dist/asm/mlkem/avx2
+libjade_product_profile=native
+libjade_semantics=FIPS-203-ML-KEM-768
+libjade_harness_cflags=-D_GNU_SOURCE -O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -std=c99
+skip_local_build=0
+[2/4] Building normalized libjade ML-KEM-768 product
+note: libjade upstream tag mldsa-avx2-hash-boundary differs from the pinned 90ba5dc4d9da2b6950589c58a52282caa1dbfdfd; measuring the pin
+libjade_product_profile=native
+libjade_product_compiler=clang
+libjade_product_compiler_version=Ubuntu clang version 18.1.3 (1ubuntu1)
+libjade_product_libjade_semantics=FIPS-203-ML-KEM-768
+libjade_product_libjade_fixed_isa=avx2-bmi2-popcnt
+libjade_product_libjade_repo_url=https://github.com/formosa-crypto/formosa-libjade.git
+libjade_product_libjade_release_tag=90ba5dc4d9da2b6950589c58a52282caa1dbfdfd
+libjade_product_libjade_dist_url=https://github.com/formosa-crypto/formosa-libjade.git
+libjade_product_libjade_source_origin=git-checkout
+libjade_product_libjade_assembly_sha256=13ef94bf0deb36cfc2418c5885ac3adade0c3858098e7af75711e5be9ec80605
+libjade_product_libjade_header_sha256=80ed6a45310c3e6b6e5a8fded50c8470ce9641d2adadf8c44b879f1f9b764681
+libjade_product_libjade_jazz_sha256=be5b05bfc31a13f82d5d34b0949579c768d505c53b2a7aeacd721cbca80cd51f
+libjade_product_libjade_archive_sha256=90ba5dc4d9da2b6950589c58a52282caa1dbfdfd
+libjade_product_comparator_update=pass
+libjade_product_latest_release_tag=mldsa-avx2-hash-boundary
+libjade_product_latest_release_audit=pinned-behind-upstream
+libjade_product_libjade_adapter_cflags=-D_GNU_SOURCE -O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -std=c99
+libjade_product_normalization_cflags=-ffunction-sections -fdata-sections -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -Wa,--noexecstack
+libjade_product_assembly_random_call_count=0
+libjade_product_assembly_constant_reference_count=152
+libjade_product_assembly_nonsection_identity_audit=pass
+libjade_product_constant_direct_store_audit=pass
+libjade_product_constant_rodata_audit=pass
+libjade_product_random_wrapper_gc_audit=pass
+libjade_product_api_count=3
+libjade_product_undefined_symbol_count=0
+libjade_product_cache_audit=pass
+libjade_product_reachable_entropy_audit=pass
+libjade_product_noexec_stack_audit=pass
+libjade_product_avx2_evidence_audit=pass
+libjade_product_avx512_audit=pass
+libjade_product_correctness_smoke=pass
+libjade_product_artifact=/tmp/baby-mlkem-libjade.q3k0pI/libjade_product.o
+libjade_product_artifact_sha256=748074cdb3ac9c5568159278384642b0d33d17d35fd5f99c48c4bc17cc2dba26
+libjade_product_artifact_file_bytes=72448
+libjade_product_required_symbols=goal_mlkem768_keypair_derand goal_mlkem768_encaps_derand goal_mlkem768_decaps
+libjade_product_undefined_symbol_count=0
+libjade_product_code_bytes=55413
+libjade_product_readonly_data_bytes=5918
+libjade_product_unwind_bytes=0
+libjade_product_exception_table_bytes=0
+libjade_product_primary_bytes=61331
+libjade_product_initialized_writable_bytes=0
+libjade_product_zero_fill_bytes=0
+libjade_product_writable_bytes=0
+libjade_product_max_stack_bytes=unmeasured
+[3/4] Building normalized libjade benchmark harness
+bench_pair_order=local-first
+[4/4] Results
+--- local (baby-mlkem) ---
+mlkem_bench_iterations=600
+mlkem_keygen_ns_per_op=4030.69
+mlkem_keygen_ops_per_s=248096.27
+mlkem_encaps_ns_per_op=3628.57
+mlkem_encaps_ops_per_s=275590.79
+mlkem_decaps_ns_per_op=2735.53
+mlkem_decaps_ops_per_s=365559.43
+mlkem_roundtrip_ns_per_op=10518.70
+mlkem_roundtrip_ops_per_s=95068.77
+mlkem_keygen_core_ns_per_op=4030.69
+mlkem_keygen_core_ops_per_s=248096.27
+mlkem_encaps_core_ns_per_op=3628.57
+mlkem_encaps_core_ops_per_s=275590.79
+mlkem_decaps_core_ns_per_op=2735.53
+mlkem_decaps_core_ops_per_s=365559.43
+mlkem_roundtrip_core_ns_per_op=10518.70
+mlkem_roundtrip_core_ops_per_s=95068.77
+--- libjade ML-KEM-768 AVX2 (normalized product) ---
+libjade_mlkem768_avx2_iterations=600
+libjade_mlkem768_avx2_keygen_ns_per_op=6077.96
+libjade_mlkem768_avx2_encaps_ns_per_op=6181.60
+libjade_mlkem768_avx2_decaps_ns_per_op=8051.45
+libjade_mlkem768_avx2_roundtrip_ns_per_op=20408.98
+local_vs_libjade_speedup=1.940x

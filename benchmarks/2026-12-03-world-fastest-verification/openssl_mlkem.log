@@ -1,0 +1,45 @@
+Cloning into '/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/openssl'...
+[1/4] Building local benchmark
+local_AVX2_BACKEND=core (Makefile default)
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+pin_cpu=0
+c_compiler=clang
+update_repos=1
+openssl_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/openssl
+openssl_fallback_clone_on_update_fail=1
+openssl_config_target=linux-x86_64
+openssl_config_opts=no-shared no-tests
+bench_isa_profile=native
+openssl_cflags=-O3 -fno-semantic-interposition -march=native -mavx2 -mbmi2 -mpopcnt
+openssl_harness_cflags=-O3 -march=native
+openssl_ia32cap=<unset>
+skip_local_build=0
+[2/4] Building OpenSSL (libcrypto)
+[3/4] Building OpenSSL benchmark harness
+bench_pair_order=local-first
+[4/4] Results
+--- local (baby-mlkem) ---
+mlkem_bench_iterations=600
+mlkem_keygen_ns_per_op=4362.86
+mlkem_keygen_ops_per_s=229207.45
+mlkem_encaps_ns_per_op=3879.16
+mlkem_encaps_ops_per_s=257787.88
+mlkem_decaps_ns_per_op=3035.85
+mlkem_decaps_ops_per_s=329397.22
+mlkem_roundtrip_ns_per_op=11463.67
+mlkem_roundtrip_ops_per_s=87232.09
+mlkem_keygen_core_ns_per_op=4362.86
+mlkem_keygen_core_ops_per_s=229207.45
+mlkem_encaps_core_ns_per_op=3879.16
+mlkem_encaps_core_ops_per_s=257787.88
+mlkem_decaps_core_ns_per_op=3035.85
+mlkem_decaps_core_ops_per_s=329397.22
+mlkem_roundtrip_core_ns_per_op=11463.67
+mlkem_roundtrip_core_ops_per_s=87232.09
+--- openssl ml-kem-768 ---
+openssl_mlkem768_iterations=600
+openssl_mlkem768_keygen_ns_per_op=16459.92
+openssl_mlkem768_encaps_ns_per_op=4240.12
+openssl_mlkem768_decaps_ns_per_op=7812.58
+openssl_mlkem768_roundtrip_ns_per_op=28506.26
+local_vs_openssl_speedup=2.487x

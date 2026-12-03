@@ -1,0 +1,35 @@
+# World-fastest check, 2026-12-03, branch feat/mlkem-single-file-core
+# bench_productc (product artifact, caches disabled) vs each comparator's
+# normalized product benchmark. clang 18.1.3, native profile, CPU pinned to 0,
+# 600 iterations x 2 runs, alternating order, median.
+
+# comparator                 local_rt_ns   competitor_rt_ns   speedup
+kyber_upstream_avx2            10273.04         16198.94       1.577x
+kyber_upstream_avx2_fair       10311.80         15962.5        1.549x
+mlkem_native                   10284.66         18544.40       1.803x
+pqclean_avx2                   10254.14         21567.63       2.103x
+pqclean_clean                  10254.14        113407.24      11.060x
+liboqs                         11474.34         20462.48       1.783x
+boringssl                      10304.25         29306.40       2.844x
+libcrux                        10267.63         20690.70       2.015x
+libjade                        10518.70         20408.98       1.940x
+openssl_mlkem                  11463.67         28506.26       2.487x
+botan                             -                -             not verified
+
+# Primary object bytes (product artifact, code + rodata, no unwind):
+# baby-mlkem AVX2-only 43,966   native 51,171
+# (the 2026-11-18 table measured 45,032 for the AVX2 artifact; the artifact
+#  shrank by 1,066 bytes since, so the recorded margins are conservative)
+
+# Not verified: Botan. The benchmark adapter uses Botan's internal ML-KEM API at
+# the pinned revision 71c2475 (ML_KEM_Encryptor(key, "Raw")); the cloned source
+# no longer exposes that constructor (PK_KEM_Options_Reader replaced the string
+# argument). The previous recorded result is in
+# benchmarks/2026-11-18-current-comparator-refresh/avx2-botan.txt.
+
+# Environment accommodations (not related to the implementation):
+#  - comparator checkouts placed under .verify-work/comparators because /tmp is
+#    volatile in this sandbox;
+#  - CARGO_HOME set to a writable directory for the libcrux build ($HOME/.cargo
+#    is read-only here);
+#  - ripgrep taken from .verify-work/tools/bin.
