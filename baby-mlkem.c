@@ -8204,3 +8204,688 @@ static void sample_matrix(const uint8_t *seed, poly256 out[K][K]) {
 #endif
 }
 
+/**
+ * =============================================================================
+ * 5) Byte/Bit encode/decode, compress, etc.
+ * =============================================================================
+ */
+#if defined(__AVX2__)
+static inline void store_i8x12(uint8_t *out, __m128i v) {
+  _mm_storel_epi64((__m128i *)(void *)out, v);
+  _mm_storeu_si32((void *)(out + 8), _mm_srli_si128(v, 8));
+}
+
+static void byte_encode_d12_avx2(const poly256 f, uint8_t *out) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  const __m256i mask = _mm256_set1_epi16(0x0fff);
+#endif
+  const __m256i pack = _mm256_set1_epi32((4096 << 16) | 1);
+  const __m256i shuf = _mm256_setr_epi8(
+      0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1,
+      0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1);
+
+  for (int i = 0; i < N; i += 16) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+    __m256i v = _mm256_and_si256(
+        _mm256_loadu_si256((const __m256i *)(const void *)(f + i)), mask);
+#else
+    __m256i v = _mm256_loadu_si256((const __m256i *)(const void *)(f + i));
+#endif
+    __m256i words = _mm256_madd_epi16(v, pack);
+    __m256i bytes = _mm256_shuffle_epi8(words, shuf);
+    uint8_t *p = out + (size_t)(i / 16) * 24;
+    store_i8x12(p, _mm256_castsi256_si128(bytes));
+    store_i8x12(p + 12, _mm256_extracti128_si256(bytes, 1));
+  }
+}
+#endif
+
+static void byte_encode(int d, const poly256 f, uint8_t *out) {
+  if (d == 12) {
+#if defined(__AVX2__)
+    byte_encode_d12_avx2(f, out);
+#else
+    for (int i = 0; i < N / 2; i++) {
+      uint16_t v0 = (uint16_t)f[2 * i] & 0x0FFFu;
+      uint16_t v1 = (uint16_t)f[2 * i + 1] & 0x0FFFu;
+      out[3 * i + 0] = (uint8_t)(v0 & 0xFFu);
+      out[3 * i + 1] = (uint8_t)((v0 >> 8) | ((v1 & 0x0Fu) << 4));
+      out[3 * i + 2] = (uint8_t)(v1 >> 4);
+    }
+#endif
+    return;
+  }
+
+  if (d == 10) {
+    for (int i = 0; i < N / 4; i++) {
+      uint16_t v0 = (uint16_t)f[4 * i + 0] & 0x03FFu;
+      uint16_t v1 = (uint16_t)f[4 * i + 1] & 0x03FFu;
+      uint16_t v2 = (uint16_t)f[4 * i + 2] & 0x03FFu;
+      uint16_t v3 = (uint16_t)f[4 * i + 3] & 0x03FFu;
+      out[5 * i + 0] = (uint8_t)(v0 & 0xFFu);
+      out[5 * i + 1] = (uint8_t)((v0 >> 8) | ((v1 & 0x003Fu) << 2));
+      out[5 * i + 2] = (uint8_t)((v1 >> 6) | ((v2 & 0x000Fu) << 4));
+      out[5 * i + 3] = (uint8_t)((v2 >> 4) | ((v3 & 0x0003u) << 6));
+      out[5 * i + 4] = (uint8_t)(v3 >> 2);
+    }
+    return;
+  }
+
+  if (d == 4) {
+    for (int i = 0; i < N / 2; i++) {
+      uint8_t v0 = (uint8_t)f[2 * i] & 0x0Fu;
+      uint8_t v1 = (uint8_t)f[2 * i + 1] & 0x0Fu;
+      out[i] = (uint8_t)(v0 | (v1 << 4));
+    }
+    return;
+  }
+
+  // store 256*d bits => 256*d/8 bytes
+  size_t bytelen = (size_t)(N * d) / 8;
+  memset(out, 0, bytelen);
+  uint32_t bitpos = 0;
+  for (int i = 0; i < N; i++) {
+    uint16_t val = (uint16_t)(f[i] & ((1 << d) - 1));
+    for (int j = 0; j < d; j++) {
+      int bit = (val >> j) & 1;
+      out[bitpos >> 3] |= bit << (bitpos & 7);
+      bitpos++;
+    }
+  }
+}
+
+/* Overload for compress result (which is also up to 12 bits). */
+static void byte_encode_u16(int d, const uint16_t *vals, uint8_t *out) {
+  if (d == 12) {
+    for (int i = 0; i < N / 2; i++) {
+      uint16_t v0 = vals[2 * i] & 0x0FFFu;
+      uint16_t v1 = vals[2 * i + 1] & 0x0FFFu;
+      out[3 * i + 0] = (uint8_t)(v0 & 0xFFu);
+      out[3 * i + 1] = (uint8_t)((v0 >> 8) | ((v1 & 0x0Fu) << 4));
+      out[3 * i + 2] = (uint8_t)(v1 >> 4);
+    }
+    return;
+  }
+
+  if (d == 10) {
+    for (int i = 0; i < N / 4; i++) {
+      uint16_t v0 = vals[4 * i + 0] & 0x03FFu;
+      uint16_t v1 = vals[4 * i + 1] & 0x03FFu;
+      uint16_t v2 = vals[4 * i + 2] & 0x03FFu;
+      uint16_t v3 = vals[4 * i + 3] & 0x03FFu;
+      out[5 * i + 0] = (uint8_t)(v0 & 0xFFu);
+      out[5 * i + 1] = (uint8_t)((v0 >> 8) | ((v1 & 0x003Fu) << 2));
+      out[5 * i + 2] = (uint8_t)((v1 >> 6) | ((v2 & 0x000Fu) << 4));
+      out[5 * i + 3] = (uint8_t)((v2 >> 4) | ((v3 & 0x0003u) << 6));
+      out[5 * i + 4] = (uint8_t)(v3 >> 2);
+    }
+    return;
+  }
+
+  if (d == 4) {
+    for (int i = 0; i < N / 2; i++) {
+      uint8_t v0 = (uint8_t)vals[2 * i] & 0x0Fu;
+      uint8_t v1 = (uint8_t)vals[2 * i + 1] & 0x0Fu;
+      out[i] = (uint8_t)(v0 | (v1 << 4));
+    }
+    return;
+  }
+
+  /* same logic, but reading from 16-bit array. */
+  size_t bytelen = (size_t)(N * d) / 8;
+  memset(out, 0, bytelen);
+  uint32_t bitpos = 0;
+  for (int i = 0; i < N; i++) {
+    uint16_t val = (uint16_t)(vals[i] & ((1 << d) - 1));
+    for (int b = 0; b < d; b++) {
+      int bit = (val >> b) & 1;
+      out[bitpos >> 3] |= bit << (bitpos & 7);
+      bitpos++;
+    }
+  }
+}
+
+#if defined(__AVX2__)
+static void byte_decode_d12_avx2(const uint8_t *in, poly256 out) {
+  const __m256i idx8 = _mm256_set_epi8(
+      15, 14, 14, 13, 12, 11, 11, 10,
+       9,  8,  8,  7,  6,  5,  5,  4,
+      11, 10, 10,  9,  8,  7,  7,  6,
+       5,  4,  4,  3,  2,  1,  1,  0);
+  const __m256i mask = _mm256_set1_epi16(0x0fff);
+
+  for (int block = 0; block < 15; block++) {
+    __m256i f = _mm256_loadu_si256(
+        (const __m256i *)(in + (size_t)block * 24));
+    f = _mm256_permute4x64_epi64(f, 0x94);
+    f = _mm256_shuffle_epi8(f, idx8);
+    __m256i hi = _mm256_srli_epi16(f, 4);
+    f = _mm256_and_si256(_mm256_blend_epi16(f, hi, 0xaa), mask);
+    _mm256_storeu_si256((__m256i *)(out + (size_t)block * 16), f);
+  }
+
+#if defined(__AVX512F__)
+  __m256i f = _mm256_castsi128_si256(
+      _mm_loadu_si128((const __m128i *)(const void *)(in + 360)));
+  f = _mm256_inserti128_si256(
+      f, _mm_loadl_epi64((const __m128i *)(const void *)(in + 376)), 1);
+#else
+  const __m256i tail_mask = _mm256_setr_epi32(-1, -1, -1, -1, -1, -1, 0, 0);
+  __m256i f = _mm256_maskload_epi32((const int *)(const void *)(in + 360),
+                                    tail_mask);
+#endif
+  f = _mm256_permute4x64_epi64(f, 0x94);
+  f = _mm256_shuffle_epi8(f, idx8);
+  __m256i hi = _mm256_srli_epi16(f, 4);
+  f = _mm256_and_si256(_mm256_blend_epi16(f, hi, 0xaa), mask);
+  _mm256_storeu_si256((__m256i *)(out + 240), f);
+}
+
+#if defined(__clang__) && !defined(__AVX512F__)
+/* Decode a contiguous K-polynomial d12 object with one loop instead of
+ * letting Clang retain a separate loop and tail for each polynomial. */
+static MLKEM_ALWAYS_INLINE void byte_decode_d12_x3_avx2(
+    const uint8_t *in, poly256 (*out)[K]) {
+  const __m256i idx8 = _mm256_set_epi8(
+      15, 14, 14, 13, 12, 11, 11, 10,
+       9,  8,  8,  7,  6,  5,  5,  4,
+      11, 10, 10,  9,  8,  7,  7,  6,
+       5,  4,  4,  3,  2,  1,  1,  0);
+  const __m256i mask = _mm256_set1_epi16(0x0fff);
+  uint8_t *out_bytes = (uint8_t *)(void *)out;
+
+  for (int block = 0; block < (K * N) / 16 - 1; block++) {
+    __m256i f = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(in + (size_t)block * 24));
+    f = _mm256_permute4x64_epi64(f, 0x94);
+    f = _mm256_shuffle_epi8(f, idx8);
+    __m256i hi = _mm256_srli_epi16(f, 4);
+    f = _mm256_and_si256(_mm256_blend_epi16(f, hi, 0xaa), mask);
+    _mm256_storeu_si256(
+        (__m256i *)(void *)(out_bytes + (size_t)block * 32), f);
+  }
+
+  {
+    const int block = (K * N) / 16 - 1;
+    const __m256i tail_mask =
+        _mm256_setr_epi32(-1, -1, -1, -1, -1, -1, 0, 0);
+    __m256i f = _mm256_maskload_epi32(
+        (const int *)(const void *)(in + (size_t)block * 24), tail_mask);
+    f = _mm256_permute4x64_epi64(f, 0x94);
+    f = _mm256_shuffle_epi8(f, idx8);
+    __m256i hi = _mm256_srli_epi16(f, 4);
+    f = _mm256_and_si256(_mm256_blend_epi16(f, hi, 0xaa), mask);
+    _mm256_storeu_si256(
+        (__m256i *)(void *)(out_bytes + (size_t)block * 32), f);
+  }
+}
+#endif
+#endif
+
+static void byte_decode(int d, const uint8_t *in, poly256 out) {
+  if (d == 12) {
+#if defined(__AVX2__)
+    byte_decode_d12_avx2(in, out);
+    return;
+#endif
+    for (int i = 0; i < N / 2; i++) {
+      uint16_t b0 = in[3 * i + 0];
+      uint16_t b1 = in[3 * i + 1];
+      uint16_t b2 = in[3 * i + 2];
+      out[2 * i + 0] = (int16_t)(b0 | ((b1 & 0x0Fu) << 8));
+      out[2 * i + 1] = (int16_t)((b1 >> 4) | (b2 << 4));
+    }
+    return;
+  }
+
+  if (d == 10) {
+    for (int i = 0; i < N / 4; i++) {
+      uint16_t b0 = in[5 * i + 0];
+      uint16_t b1 = in[5 * i + 1];
+      uint16_t b2 = in[5 * i + 2];
+      uint16_t b3 = in[5 * i + 3];
+      uint16_t b4 = in[5 * i + 4];
+      out[4 * i + 0] = (int16_t)(b0 | ((b1 & 0x03u) << 8));
+      out[4 * i + 1] = (int16_t)((b1 >> 2) | ((b2 & 0x0Fu) << 6));
+      out[4 * i + 2] = (int16_t)((b2 >> 4) | ((b3 & 0x3Fu) << 4));
+      out[4 * i + 3] = (int16_t)((b3 >> 6) | (b4 << 2));
+    }
+    return;
+  }
+
+  if (d == 4) {
+    for (int i = 0; i < N / 2; i++) {
+      uint8_t byte = in[i];
+      out[2 * i + 0] = (int16_t)(byte & 0x0Fu);
+      out[2 * i + 1] = (int16_t)(byte >> 4);
+    }
+    return;
+  }
+
+  memset(out, 0, sizeof(poly256));
+  uint32_t bitpos = 0;
+  for (int i = 0; i < N; i++) {
+    uint16_t val = 0;
+    for (int j = 0; j < d; j++) {
+      int bit = (in[bitpos >> 3] >> (bitpos & 7)) & 1;
+      val |= (bit << j);
+      bitpos++;
+    }
+    out[i] = (int16_t)val;
+  }
+}
+
+static inline uint16_t compress_coeff_d10(int16_t x) {
+  uint32_t n = (uint32_t)(uint16_t)x * 1024u + (Q / 2);
+  return (uint16_t)((((uint64_t)n * 161271u) >> 29) & 0x03FFu);
+}
+
+static inline uint16_t compress_coeff_d4(int16_t x) {
+  uint32_t n = (uint32_t)(uint16_t)x * 16u + (Q / 2);
+  return (uint16_t)((((uint32_t)n * 315u) >> 20) & 0x000Fu);
+}
+
+/* AVX2 fused compression/encoding avoids scalar bit packing in ciphertext output. */
+#if defined(__AVX2__)
+static inline void compress_poly_d10_avx2(const poly256 x, uint16_t *out) {
+  const __m256i v = MLKEM_AVX2_SET1_BARRETT_I16();
+  const __m256i v8 = _mm256_slli_epi16(v, 3);
+  const __m256i off = _mm256_set1_epi16(15);
+  const __m256i shift = _mm256_set1_epi16(1 << 12);
+  const __m256i mask = _mm256_set1_epi16(1023);
+  const __m256i sign = _mm256_set1_epi16((int16_t)-32768);
+  for (int i = 0; i < N; i += 16) {
+    __m256i f0 = _mm256_loadu_si256((const __m256i *)(x + i));
+    __m256i f1 = _mm256_mullo_epi16(f0, v8);
+    __m256i f2 = _mm256_add_epi16(f0, off);
+    f0 = _mm256_slli_epi16(f0, 3);
+    f0 = _mm256_mulhi_epi16(f0, v);
+    f1 = _mm256_cmpgt_epi16(_mm256_xor_si256(f2, sign),
+                            _mm256_xor_si256(f1, sign));
+    f1 = _mm256_srli_epi16(f1, 15);
+    f0 = _mm256_sub_epi16(f0, f1);
+    f0 = _mm256_mulhrs_epi16(f0, shift);
+    f0 = _mm256_and_si256(f0, mask);
+    _mm256_storeu_si256((__m256i *)(out + i), f0);
+  }
+}
+
+static inline void compress_poly_d4_avx2(const poly256 x, uint16_t *out) {
+  const __m256i v = MLKEM_AVX2_SET1_BARRETT_I16();
+  const __m256i shift = _mm256_set1_epi16(1 << 9);
+  const __m256i mask = _mm256_set1_epi16(15);
+  for (int i = 0; i < N; i += 16) {
+    __m256i f = _mm256_loadu_si256((const __m256i *)(x + i));
+    f = _mm256_mulhi_epi16(f, v);
+    f = _mm256_mulhrs_epi16(f, shift);
+    f = _mm256_and_si256(f, mask);
+    _mm256_storeu_si256((__m256i *)(out + i), f);
+  }
+}
+
+static inline __m256i compress_poly_d10_vec_avx2(__m256i f0) {
+  const __m256i v = MLKEM_AVX2_SET1_BARRETT_I16();
+  const __m256i v8 = _mm256_slli_epi16(v, 3);
+  const __m256i off = _mm256_set1_epi16(15);
+  const __m256i shift = _mm256_set1_epi16(1 << 12);
+  const __m256i mask = _mm256_set1_epi16(1023);
+  const __m256i sign = _mm256_set1_epi16((int16_t)-32768);
+  __m256i f1 = _mm256_mullo_epi16(f0, v8);
+  __m256i f2 = _mm256_add_epi16(f0, off);
+  f0 = _mm256_slli_epi16(f0, 3);
+  f0 = _mm256_mulhi_epi16(f0, v);
+  f1 = _mm256_cmpgt_epi16(_mm256_xor_si256(f2, sign),
+                          _mm256_xor_si256(f1, sign));
+  f1 = _mm256_srli_epi16(f1, 15);
+  f0 = _mm256_sub_epi16(f0, f1);
+  f0 = _mm256_mulhrs_epi16(f0, shift);
+  return _mm256_and_si256(f0, mask);
+}
+
+static inline __m256i compress_poly_d4_vec_avx2(__m256i f) {
+  const __m256i v = MLKEM_AVX2_SET1_BARRETT_I16();
+  const __m256i shift = _mm256_set1_epi16(1 << 9);
+  const __m256i mask = _mm256_set1_epi16(15);
+  f = _mm256_mulhi_epi16(f, v);
+  f = _mm256_mulhrs_epi16(f, shift);
+  return _mm256_and_si256(f, mask);
+}
+
+#if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
+static inline void compress_encode_poly_d4x2_clang_avx2(
+    __m256i f0, __m256i f1, uint8_t out[16]) {
+  const __m256i shift2 = _mm256_set1_epi16((16 << 8) + 1);
+  f0 = compress_poly_d4_vec_avx2(f0);
+  f1 = compress_poly_d4_vec_avx2(f1);
+  f0 = _mm256_packus_epi16(f0, f1);
+  f0 = _mm256_maddubs_epi16(f0, shift2);
+  f0 = _mm256_permute4x64_epi64(f0, 0xd8);
+  __m128i lo = _mm256_castsi256_si128(f0);
+  __m128i hi = _mm256_extracti128_si256(f0, 1);
+  lo = _mm_packus_epi16(lo, hi);
+  _mm_storeu_si128((__m128i *)(void *)out, lo);
+}
+#endif
+
+static void compress_encode_poly_d10_avx2(const poly256 x, uint8_t *out) {
+  const __m256i shift2 = _mm256_set1_epi64x(
+      (1024LL << 48) + (1LL << 32) + (1024LL << 16) + 1);
+  const __m256i sllvdidx = _mm256_set1_epi64x(12);
+  const __m256i shufbidx = _mm256_set_epi8(
+       8,  4,  3,  2,  1,  0, -1, -1,
+      -1, -1, -1, -1, 12, 11, 10,  9,
+      -1, -1, -1, -1, -1, -1, 12, 11,
+      10,  9,  8,  4,  3,  2,  1,  0);
+
+  for (int i = 0; i < N; i += 16) {
+    __m256i f = _mm256_loadu_si256((const __m256i *)(x + i));
+    f = compress_poly_d10_vec_avx2(f);
+    f = _mm256_madd_epi16(f, shift2);
+    f = _mm256_sllv_epi32(f, sllvdidx);
+    f = _mm256_srli_epi64(f, 12);
+    f = _mm256_shuffle_epi8(f, shufbidx);
+    __m128i t0 = _mm256_castsi256_si128(f);
+    __m128i t1 = _mm256_extracti128_si256(f, 1);
+    t0 = _mm_blend_epi16(t0, t1, 0xE0);
+    uint8_t *p = out + (size_t)(i / 16) * 20;
+    _mm_storeu_si128((__m128i *)(void *)p, t0);
+    _mm_storeu_si32((void *)(p + 16), t1);
+  }
+}
+
+#if defined(__clang__) && defined(__AVX512F__) && defined(__AVX512BW__)
+/* Keep Clang from expanding the same fixed d10 encoder three times. */
+static MLKEM_NOINLINE __attribute__((minsize)) void
+compress_encode_poly_d10x3_shared_clang_avx512(const poly256 x[K],
+                                                uint8_t *out) {
+#pragma clang loop unroll(disable)
+  for (int i = 0; i < K; i++) {
+    compress_encode_poly_d10_avx2(x[i], out + i * ((N * DU) / 8));
+  }
+}
+#endif
+
+#if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
+/* Keep the shared AVX2 encryption finish compact for the same fixed batch. */
+static MLKEM_NOINLINE __attribute__((minsize)) void
+compress_encode_poly_d10x3_shared_clang_avx2(const poly256 x[K],
+                                              uint8_t *out) {
+#pragma clang loop unroll(disable)
+  for (int i = 0; i < K; i++) {
+    compress_encode_poly_d10_avx2(x[i], out + i * ((N * DU) / 8));
+  }
+}
+#endif
+
+static void compress_encode_poly_d4_avx2(const poly256 x, uint8_t *out) {
+  const __m256i shift2 = _mm256_set1_epi16((16 << 8) + 1);
+  const __m256i permdidx = _mm256_set_epi32(7, 3, 6, 2, 5, 1, 4, 0);
+
+  for (int i = 0; i < N; i += 64) {
+    __m256i f0 = compress_poly_d4_vec_avx2(
+        _mm256_loadu_si256((const __m256i *)(x + i + 0)));
+    __m256i f1 = compress_poly_d4_vec_avx2(
+        _mm256_loadu_si256((const __m256i *)(x + i + 16)));
+    __m256i f2 = compress_poly_d4_vec_avx2(
+        _mm256_loadu_si256((const __m256i *)(x + i + 32)));
+    __m256i f3 = compress_poly_d4_vec_avx2(
+        _mm256_loadu_si256((const __m256i *)(x + i + 48)));
+    f0 = _mm256_packus_epi16(f0, f1);
+    f2 = _mm256_packus_epi16(f2, f3);
+    f0 = _mm256_maddubs_epi16(f0, shift2);
+    f2 = _mm256_maddubs_epi16(f2, shift2);
+    f0 = _mm256_packus_epi16(f0, f2);
+    f0 = _mm256_permutevar8x32_epi32(f0, permdidx);
+    _mm256_storeu_si256((__m256i *)(void *)(out + (size_t)(i / 64) * 32), f0);
+  }
+}
+#endif
+
+static void compress_poly(int d, const poly256 x, uint16_t *out) {
+  if (d == 10) {
+#if defined(__AVX2__) && defined(__AVX512F__)
+    compress_poly_d10_avx2(x, out);
+#else
+    for (int i = 0; i < N; i++) {
+      out[i] = compress_coeff_d10(x[i]);
+    }
+#endif
+    return;
+  }
+
+  if (d == 4) {
+#if defined(__AVX2__) && defined(__AVX512F__)
+    compress_poly_d4_avx2(x, out);
+#else
+    for (int i = 0; i < N; i++) {
+      out[i] = compress_coeff_d4(x[i]);
+    }
+#endif
+    return;
+  }
+
+  for (int i = 0; i < N; i++) {
+    int32_t tmp = x[i];
+    int64_t big = ((int64_t)tmp * (1 << d) + Q / 2) / Q;
+    out[i] = (uint16_t)(big & ((1 << d) - 1));
+  }
+}
+
+#if defined(__AVX2__)
+static inline __m256i decompress_d10_vec_avx2(__m256i v) {
+  /* Exact: (3329*v + 512) >> 10 = 3*v + ((257*v + 512) >> 10). */
+  const __m256i mul = _mm256_set1_epi16(8224);
+  __m256i q3 = _mm256_add_epi16(v, _mm256_slli_epi16(v, 1));
+  return _mm256_add_epi16(q3, _mm256_mulhrs_epi16(v, mul));
+}
+
+#if defined(__clang__) && defined(__AVX512F__) && defined(__AVX512BW__)
+static MLKEM_NOINLINE void
+#else
+static void
+#endif
+decompress_decode_poly_d10_avx2(const uint8_t *in, poly256 out) {
+  const __m256i shuf = _mm256_setr_epi8(
+      0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9,
+      0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9);
+  const __m256i mask = _mm256_set1_epi16(0x03ff);
+
+  for (int i = 0; i < N - 16; i += 16) {
+    const uint8_t *p = in + (size_t)(i / 4) * 5;
+    __m256i bytes = _mm256_castsi128_si256(
+        _mm_loadu_si128((const __m128i *)(const void *)p));
+    bytes = _mm256_inserti128_si256(
+        bytes, _mm_loadu_si128((const __m128i *)(const void *)(p + 10)), 1);
+
+    __m256i v = _mm256_shuffle_epi8(bytes, shuf);
+    __m256i v2 = _mm256_srli_epi16(v, 2);
+    __m256i v4 = _mm256_srli_epi16(v, 4);
+    __m256i v6 = _mm256_srli_epi16(v, 6);
+    v = _mm256_blend_epi16(v, v2, 0x22);
+    v = _mm256_blend_epi16(v, v4, 0x44);
+    v = _mm256_blend_epi16(v, v6, 0x88);
+    v = _mm256_and_si256(v, mask);
+
+    _mm256_storeu_si256((__m256i *)(out + i), decompress_d10_vec_avx2(v));
+  }
+
+  /* Build the final two 10-byte groups without reading past the buffer. */
+  {
+    const uint8_t *p = in + (size_t)((N - 16) / 4) * 5;
+    __m128i hi = _mm_loadl_epi64((const __m128i *)(const void *)(p + 10));
+    hi = _mm_insert_epi16(
+        hi, (int)((uint16_t)p[18] | ((uint16_t)p[19] << 8)), 4);
+    __m256i bytes = _mm256_castsi128_si256(
+        _mm_loadu_si128((const __m128i *)(const void *)p));
+    bytes = _mm256_inserti128_si256(bytes, hi, 1);
+
+    __m256i v = _mm256_shuffle_epi8(bytes, shuf);
+    __m256i v2 = _mm256_srli_epi16(v, 2);
+    __m256i v4 = _mm256_srli_epi16(v, 4);
+    __m256i v6 = _mm256_srli_epi16(v, 6);
+    v = _mm256_blend_epi16(v, v2, 0x22);
+    v = _mm256_blend_epi16(v, v4, 0x44);
+    v = _mm256_blend_epi16(v, v6, 0x88);
+    v = _mm256_and_si256(v, mask);
+
+    _mm256_storeu_si256((__m256i *)(out + N - 16), decompress_d10_vec_avx2(v));
+  }
+}
+
+/* Internal ciphertext decoder: kpke_decrypt() has already checked the full
+ * ciphertext length, so the final d10 block may read into the following c2
+ * bytes. Keep decompress_decode_poly_d10_avx2() as the exact-buffer-safe form. */
+static void decompress_decode_poly_d10_ct_avx2(const uint8_t *in,
+                                                poly256 out) {
+  const __m256i shuf = _mm256_setr_epi8(
+      0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9,
+      0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9);
+  const __m256i mask = _mm256_set1_epi16(0x03ff);
+
+  for (int i = 0; i < N; i += 16) {
+    const uint8_t *p = in + (size_t)(i / 4) * 5;
+    __m256i bytes = _mm256_castsi128_si256(
+        _mm_loadu_si128((const __m128i *)(const void *)p));
+    bytes = _mm256_inserti128_si256(
+        bytes, _mm_loadu_si128((const __m128i *)(const void *)(p + 10)), 1);
+
+    __m256i v = _mm256_shuffle_epi8(bytes, shuf);
+    __m256i v2 = _mm256_srli_epi16(v, 2);
+    __m256i v4 = _mm256_srli_epi16(v, 4);
+    __m256i v6 = _mm256_srli_epi16(v, 6);
+    v = _mm256_blend_epi16(v, v2, 0x22);
+    v = _mm256_blend_epi16(v, v4, 0x44);
+    v = _mm256_blend_epi16(v, v6, 0x88);
+    v = _mm256_and_si256(v, mask);
+
+    _mm256_storeu_si256((__m256i *)(out + i), decompress_d10_vec_avx2(v));
+  }
+}
+
+#if defined(__clang__) && !defined(__AVX512F__)
+/* Name the enclosing K-polynomial object so one byte-wise loop can replace
+ * Clang's three expanded decoder copies without crossing a subarray pointer. */
+static MLKEM_CLANG_AVX2_NOINLINE_MINSIZE void
+decompress_decode_poly_d10_ct_x3_avx2(const uint8_t *in,
+                                      poly256 (*out)[K]) {
+  const __m256i shuf = _mm256_setr_epi8(
+      0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9,
+      0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9);
+  const __m256i mask = _mm256_set1_epi16(0x03ff);
+  uint8_t *out_bytes = (uint8_t *)(void *)out;
+
+  for (int i = 0; i < K * N; i += 16) {
+    const uint8_t *p = in + (size_t)(i / 4) * 5;
+    __m256i bytes = _mm256_castsi128_si256(
+        _mm_loadu_si128((const __m128i *)(const void *)p));
+    bytes = _mm256_inserti128_si256(
+        bytes, _mm_loadu_si128((const __m128i *)(const void *)(p + 10)), 1);
+
+    __m256i v = _mm256_shuffle_epi8(bytes, shuf);
+    __m256i v2 = _mm256_srli_epi16(v, 2);
+    __m256i v4 = _mm256_srli_epi16(v, 4);
+    __m256i v6 = _mm256_srli_epi16(v, 6);
+    v = _mm256_blend_epi16(v, v2, 0x22);
+    v = _mm256_blend_epi16(v, v4, 0x44);
+    v = _mm256_blend_epi16(v, v6, 0x88);
+    v = _mm256_and_si256(v, mask);
+
+    _mm256_storeu_si256((__m256i *)(void *)(out_bytes + 2 * i),
+                        decompress_d10_vec_avx2(v));
+  }
+}
+#endif
+
+static inline __m256i decompress_d4_vec_avx2(__m256i v) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i half = _mm256_set1_epi16(8);
+  v = _mm256_mullo_epi16(v, q);
+  v = _mm256_add_epi16(v, half);
+  return _mm256_srli_epi16(v, 4);
+}
+
+static void decompress_decode_poly_d4_avx2(const uint8_t *in, poly256 out) {
+  const __m256i mask = _mm256_set1_epi16(0x0f);
+  for (int i = 0; i < N; i += 32) {
+    __m256i bytes = _mm256_cvtepu8_epi16(
+        _mm_loadu_si128((const __m128i *)(const void *)(in + i / 2)));
+    __m256i lo = _mm256_and_si256(bytes, mask);
+    __m256i hi = _mm256_srli_epi16(bytes, 4);
+    __m256i unpack0 = _mm256_unpacklo_epi16(lo, hi);
+    __m256i unpack1 = _mm256_unpackhi_epi16(lo, hi);
+    __m256i out0 = _mm256_permute2x128_si256(unpack0, unpack1, 0x20);
+    __m256i out1 = _mm256_permute2x128_si256(unpack0, unpack1, 0x31);
+    out0 = decompress_d4_vec_avx2(out0);
+    out1 = decompress_d4_vec_avx2(out1);
+    _mm256_storeu_si256((__m256i *)(out + i), out0);
+    _mm256_storeu_si256((__m256i *)(out + i + 16), out1);
+  }
+}
+#endif
+
+static void decompress_poly(int d, const uint16_t *in, poly256 out) {
+  if (d == 10) {
+    for (int i = 0; i < N; i++) {
+      out[i] = (int16_t)(((uint32_t)in[i] * Q + 512u) >> 10);
+    }
+    return;
+  }
+
+  if (d == 4) {
+    for (int i = 0; i < N; i++) {
+      out[i] = (int16_t)(((uint32_t)in[i] * Q + 8u) >> 4);
+    }
+    return;
+  }
+
+  for (int i = 0; i < N; i++) {
+    int64_t val = in[i];
+    int64_t big = (val * Q + (1 << (d - 1))) >> d;
+    out[i] = (int16_t)(big % Q);
+  }
+}
+
+static void decompress_decode_poly(int d, const uint8_t *in, poly256 out) {
+  if (d == 10) {
+#if defined(__AVX2__)
+    decompress_decode_poly_d10_avx2(in, out);
+#else
+    for (int i = 0; i < N / 4; i++) {
+      uint16_t b0 = in[5 * i + 0];
+      uint16_t b1 = in[5 * i + 1];
+      uint16_t b2 = in[5 * i + 2];
+      uint16_t b3 = in[5 * i + 3];
+      uint16_t b4 = in[5 * i + 4];
+      uint16_t v0 = (uint16_t)(b0 | ((b1 & 0x03u) << 8));
+      uint16_t v1 = (uint16_t)((b1 >> 2) | ((b2 & 0x0Fu) << 6));
+      uint16_t v2 = (uint16_t)((b2 >> 4) | ((b3 & 0x3Fu) << 4));
+      uint16_t v3 = (uint16_t)((b3 >> 6) | (b4 << 2));
+      out[4 * i + 0] = (int16_t)(((uint32_t)v0 * Q + 512u) >> 10);
+      out[4 * i + 1] = (int16_t)(((uint32_t)v1 * Q + 512u) >> 10);
+      out[4 * i + 2] = (int16_t)(((uint32_t)v2 * Q + 512u) >> 10);
+      out[4 * i + 3] = (int16_t)(((uint32_t)v3 * Q + 512u) >> 10);
+    }
+#endif
+    return;
+  }
+
+  if (d == 4) {
+#if defined(__AVX2__)
+    decompress_decode_poly_d4_avx2(in, out);
+#else
+    for (int i = 0; i < N / 2; i++) {
+      uint8_t byte = in[i];
+      uint16_t v0 = (uint16_t)(byte & 0x0Fu);
+      uint16_t v1 = (uint16_t)(byte >> 4);
+      out[2 * i + 0] = (int16_t)(((uint32_t)v0 * Q + 8u) >> 4);
+      out[2 * i + 1] = (int16_t)(((uint32_t)v1 * Q + 8u) >> 4);
+    }
+#endif
+    return;
+  }
+
+  uint16_t decoded[N];
+  byte_decode(d, in, (int16_t *)decoded);
+  decompress_poly(d, decoded, out);
+}
+
