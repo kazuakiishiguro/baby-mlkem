@@ -1860,3 +1860,4221 @@ static void shake256_32_suffix1(const uint8_t *in, uint8_t suffix,
   }
 }
 
+/**
+ * =============================================================================
+ * 3) ML-KEM parameters, NTT polynomials, etc.
+ * =============================================================================
+ */
+#define N 256
+#define Q 3329
+
+#if defined(__AVX2__) && defined(MLKEM_AVX2_EXTERNAL_SHARED_CONSTANTS)
+#define MLKEM_AVX2_SET1_Q_I16() MLKEM_AVX2_Q_I16
+#define MLKEM_AVX2_SET1_Q_MINUS_1_I16() MLKEM_AVX2_Q_MINUS_1_I16
+#define MLKEM_AVX2_SET1_BARRETT_I16() MLKEM_AVX2_BARRETT_I16
+#else
+#define MLKEM_AVX2_SET1_Q_I16() _mm256_set1_epi16(Q)
+#define MLKEM_AVX2_SET1_Q_MINUS_1_I16() _mm256_set1_epi16(Q - 1)
+#define MLKEM_AVX2_SET1_BARRETT_I16() _mm256_set1_epi16(20159)
+#endif
+#define K 3
+#define ETA1 2
+#define ETA2 2
+#define DU 10
+#define DV 4
+#ifndef SAMPLE_NTT_STREAM_CHUNK
+#define SAMPLE_NTT_STREAM_CHUNK 504
+#endif
+
+#if defined(__clang__)
+/* Clang is smaller and faster with immutable, generated root tables. */
+#include "ntt_roots_generated.h"
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+/* Rebuild repeated inverse factors from their compact source lanes. */
+static const __m512i MLKEM_INV_COMPACT_MASK_L0 = {
+    0x0000000000000000LL, 0x0001000100010001LL,
+    0x0002000200020002LL, 0x0003000300030003LL,
+    0x0004000400040004LL, 0x0005000500050005LL,
+    0x0006000600060006LL, 0x0007000700070007LL};
+static const __m512i MLKEM_INV_COMPACT_MASK_L1 = {
+    0x0000000000000000LL, 0x0000000000000000LL,
+    0x0002000200020002LL, 0x0002000200020002LL,
+    0x0004000400040004LL, 0x0004000400040004LL,
+    0x0006000600060006LL, 0x0006000600060006LL};
+static const __m512i MLKEM_INV_COMPACT_MASK_L2 = {
+    0x0000000000000000LL, 0x0000000000000000LL,
+    0x0000000000000000LL, 0x0000000000000000LL,
+    0x0004000400040004LL, 0x0004000400040004LL,
+    0x0004000400040004LL, 0x0004000400040004LL};
+
+static MLKEM_ALWAYS_INLINE __m512i mlkem_inv_mont_dense_compact_l0(
+    const int16_t factor[8]) {
+  return _mm512_permutexvar_epi16(
+      MLKEM_INV_COMPACT_MASK_L0,
+      _mm512_broadcast_i32x4(
+          _mm_loadu_si128((const __m128i *)(const void *)factor)));
+}
+
+static MLKEM_ALWAYS_INLINE __m512i mlkem_inv_mont_dense_compact_l1(
+    const int16_t factor[8]) {
+  return _mm512_permutexvar_epi16(
+      MLKEM_INV_COMPACT_MASK_L1,
+      _mm512_broadcast_i32x4(
+          _mm_loadu_si128((const __m128i *)(const void *)factor)));
+}
+
+static MLKEM_ALWAYS_INLINE __m512i mlkem_inv_mont_dense_compact_l2(
+    const int16_t factor[8]) {
+  return _mm512_permutexvar_epi16(
+      MLKEM_INV_COMPACT_MASK_L2,
+      _mm512_broadcast_i32x4(
+          _mm_loadu_si128((const __m128i *)(const void *)factor)));
+}
+#endif
+#else
+/* GCC LTO keeps the one-time expansion smaller than pre-expanded constants. */
+static uint16_t ZETA[128];
+static uint16_t GAMMA[128];
+#if defined(__AVX2__)
+static __m256i ZETA_NTT_TAIL_L3[16];
+static __m256i ZETA_NTT_TAIL_L2[16];
+static __m256i ZETA_NTT_TAIL_L1[16];
+static __m256i ZETA_NTT_INV_HEAD_L3[16];
+static __m256i ZETA_NTT_INV_HEAD_L2[16];
+static __m256i ZETA_NTT_INV_HEAD_L1[16];
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+static __m256i ZETA_NTT_HEAD_MONT_LO[15];
+static __m256i ZETA_NTT_HEAD_MONT_HI[15];
+#endif
+static __m256i ZETA_NTT_TAIL_MONT_LO[3][8];
+static __m256i ZETA_NTT_TAIL_MONT_HI[3][8];
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+static __m256i ZETA_NTT_INV_MONT_LO[6][8];
+static __m256i ZETA_NTT_INV_MONT_HI[6][8];
+static __m256i ZETA_NTT_INV_MONT_SCALE_LO;
+static __m256i ZETA_NTT_INV_MONT_SCALE_HI;
+static __m256i ZETA_NTT_INV_MONT_ZETA_SCALE_LO;
+static __m256i ZETA_NTT_INV_MONT_ZETA_SCALE_HI;
+#endif
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+static __m512i ZETA_NTT_HEAD_MONT_LO_AVX512[15];
+static __m512i ZETA_NTT_HEAD_MONT_HI_AVX512[15];
+static __m512i ZETA_NTT_TAIL_MONT_LO_AVX512[3][8];
+static __m512i ZETA_NTT_TAIL_MONT_HI_AVX512[3][8];
+static __m512i ZETA_NTT_INV_MONT_LO_AVX512[6][8];
+static __m512i ZETA_NTT_INV_MONT_HI_AVX512[6][8];
+static __m512i ZETA_NTT_INV_MONT_SCALE_LO_AVX512;
+static __m512i ZETA_NTT_INV_MONT_SCALE_HI_AVX512;
+static __m512i ZETA_NTT_INV_MONT_ZETA_SCALE_LO_AVX512;
+static __m512i ZETA_NTT_INV_MONT_ZETA_SCALE_HI_AVX512;
+static __m512i ZETA_NTT_INV_TAIL_AVX512[15];
+static __m512i ZETA_NTT_TAIL_L3X2[8];
+static __m512i ZETA_NTT_TAIL_L2X2[8];
+/* GCC reconstructs low factors from this centered Montgomery-high table. */
+static int16_t GAMMA_MONT_HI_GCC_AVX512[128];
+#endif
+#endif
+static int NTT_ROOTS_READY = 0;
+#endif
+
+#if defined(__AVX2__)
+#if defined(__clang__)
+#if defined(MLKEM_AVX2_EXTERNAL_INV_MONT)
+/* Forward levels 0..2 are the inverse dense factors in global reverse order.
+ * Reverse the gathered coefficient lanes so both transforms share one table. */
+#define MLKEM_AVX2_REUSE_INV_FORWARD_TAIL 1
+#define MLKEM_NTT_TAIL_MONT_REUSE(table, level, index) \
+  ((table)[23 - 8 * (level) - (index)])
+#define MLKEM_NTT_TAIL_MONT_LO(level, index) \
+  MLKEM_NTT_TAIL_MONT_REUSE(ZETA_NTT_INV_MONT_LO, level, index)
+#define MLKEM_NTT_TAIL_MONT_HI(level, index) \
+  MLKEM_NTT_TAIL_MONT_REUSE(ZETA_NTT_INV_MONT_HI, level, index)
+#else
+#define MLKEM_NTT_TAIL_MONT_LO(level, index) \
+  ((level) == 0 ? ZETA_NTT_TAIL_MONT_LO_L0[index] \
+                : ZETA_NTT_TAIL_MONT_LO_L12[(level) - 1][index])
+#define MLKEM_NTT_TAIL_MONT_HI(level, index) \
+  ((level) == 0 ? ZETA_NTT_TAIL_MONT_HI_L0[index] \
+                : ZETA_NTT_TAIL_MONT_HI_L12[(level) - 1][index])
+#endif
+#define MLKEM_INV_MONT_INDEX(level, index) \
+  ((level) < 4 ? 8 * (level) + (index) : 4 * (level) + 16 + (index))
+#if defined(MLKEM_AVX2_EXTERNAL_INV_MONT)
+#define MLKEM_INV_MONT_LO(level, index) \
+  ((level) < 3 \
+       ? ZETA_NTT_INV_MONT_LO[8 * (level) + (index)] \
+       : _mm256_set1_epi16(ZETA_NTT_INV_MONT_LO_SCALAR[ \
+             MLKEM_INV_MONT_INDEX(level, index) - 24]))
+#define MLKEM_INV_MONT_HI(level, index) \
+  ((level) < 3 \
+       ? ZETA_NTT_INV_MONT_HI[8 * (level) + (index)] \
+       : _mm256_set1_epi16(ZETA_NTT_INV_MONT_HI_SCALAR[ \
+             MLKEM_INV_MONT_INDEX(level, index) - 24]))
+#else
+#define MLKEM_INV_MONT_LO(level, index) \
+  ZETA_NTT_INV_MONT_LO[MLKEM_INV_MONT_INDEX(level, index)]
+#define MLKEM_INV_MONT_HI(level, index) \
+  ZETA_NTT_INV_MONT_HI[MLKEM_INV_MONT_INDEX(level, index)]
+#endif
+/* Levels 4..5 need only six splats; keep their factors scalar in
+ * read-only data. */
+#define MLKEM_INV_MONT_AVX512_SCALAR_INDEX(level, index) \
+  (MLKEM_INV_MONT_INDEX(level, index) - 32)
+#define MLKEM_HEAD_MONT_AVX512_SCALAR_INDEX 6
+/* Shared add4 needs the YMM splat; Clang's single-output inverse uses the
+ * scalar mirrors below. A common level-3 representation regresses one path. */
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+#define MLKEM_INV_MONT_DENSE_LO_AVX512(level, index) \
+  ((level) < 3 \
+       ? ((level) == 0 \
+             ? mlkem_inv_mont_dense_compact_l0( \
+                   ZETA_NTT_INV_MONT_LO_AVX512_COMPACT[8 * (level) + (index)]) \
+             : (level) == 1 \
+                 ? mlkem_inv_mont_dense_compact_l1( \
+                       ZETA_NTT_INV_MONT_LO_AVX512_COMPACT[8 * (level) + (index)]) \
+                 : mlkem_inv_mont_dense_compact_l2( \
+                       ZETA_NTT_INV_MONT_LO_AVX512_COMPACT[8 * (level) + (index)])) \
+       : _mm512_set1_epi16( \
+             ZETA_NTT_INV_MONT_LO_AVX512_L3_SCALAR[index]))
+#define MLKEM_INV_MONT_DENSE_HI_AVX512(level, index) \
+  ((level) < 3 \
+       ? ((level) == 0 \
+             ? mlkem_inv_mont_dense_compact_l0( \
+                   ZETA_NTT_INV_MONT_HI_AVX512_COMPACT[8 * (level) + (index)]) \
+             : (level) == 1 \
+                 ? mlkem_inv_mont_dense_compact_l1( \
+                       ZETA_NTT_INV_MONT_HI_AVX512_COMPACT[8 * (level) + (index)]) \
+                 : mlkem_inv_mont_dense_compact_l2( \
+                       ZETA_NTT_INV_MONT_HI_AVX512_COMPACT[8 * (level) + (index)])) \
+       : _mm512_set1_epi16( \
+             ZETA_NTT_INV_MONT_HI_AVX512_L3_SCALAR[index]))
+#else
+#define MLKEM_INV_MONT_DENSE_LO_AVX512(level, index) \
+  ZETA_NTT_INV_MONT_LO_AVX512_DENSE[8 * (level) + (index)]
+#define MLKEM_INV_MONT_DENSE_HI_AVX512(level, index) \
+  ZETA_NTT_INV_MONT_HI_AVX512_DENSE[8 * (level) + (index)]
+#endif
+#define MLKEM_INV_MONT_SCALAR_LO_AVX512(level, index) \
+  _mm512_set1_epi16(ZETA_MONT_LO_AVX512_SCALAR[ \
+      MLKEM_INV_MONT_AVX512_SCALAR_INDEX(level, index)])
+#define MLKEM_INV_MONT_SCALAR_HI_AVX512(level, index) \
+  _mm512_set1_epi16(ZETA_MONT_HI_AVX512_SCALAR[ \
+      MLKEM_INV_MONT_AVX512_SCALAR_INDEX(level, index)])
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+/* Rebuild 32-lane factors from the 2/4/8 distinct lanes per NTT level. */
+#define MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(level, index) \
+  ((level) == 0 ? 2 * (index) \
+                : (level) == 1 ? 16 + 4 * (index) : 48 + 8 * (index))
+#define MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(level, index) \
+  ntt_expand_tail_mont_i16x32_avx512( \
+      ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT + \
+          MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(level, index), level)
+#define MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(level, index) \
+  ntt_expand_tail_mont_i16x32_avx512( \
+      ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT + \
+          MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(level, index), level)
+#endif
+#else
+#define MLKEM_NTT_TAIL_MONT_LO(level, index) \
+  ZETA_NTT_TAIL_MONT_LO[level][index]
+#define MLKEM_NTT_TAIL_MONT_HI(level, index) \
+  ZETA_NTT_TAIL_MONT_HI[level][index]
+#define MLKEM_INV_MONT_LO(level, index) \
+  ZETA_NTT_INV_MONT_LO[level][index]
+#define MLKEM_INV_MONT_HI(level, index) \
+  ZETA_NTT_INV_MONT_HI[level][index]
+#define MLKEM_INV_MONT_DENSE_LO_AVX512(level, index) \
+  ZETA_NTT_INV_MONT_LO_AVX512[level][index]
+#define MLKEM_INV_MONT_DENSE_HI_AVX512(level, index) \
+  ZETA_NTT_INV_MONT_HI_AVX512[level][index]
+#define MLKEM_INV_MONT_SCALAR_LO_AVX512(level, index) \
+  ZETA_NTT_INV_MONT_LO_AVX512[level][index]
+#define MLKEM_INV_MONT_SCALAR_HI_AVX512(level, index) \
+  ZETA_NTT_INV_MONT_HI_AVX512[level][index]
+#endif
+#endif
+
+typedef int16_t poly256[N];
+
+#if defined(__clang__) && defined(__AVX512F__) && defined(__AVX512BW__)
+typedef struct {
+  __m512i scale;
+  __m512i zeta_scale_lo;
+  __m512i zeta_scale_hi;
+} ntt_inv_mont_final_factors_avx512;
+
+static MLKEM_ALWAYS_INLINE int16_t
+ntt_inv_mont_load_final_factor_clang(const volatile int16_t *factor) {
+  return *factor;
+}
+
+static MLKEM_ALWAYS_INLINE ntt_inv_mont_final_factors_avx512
+ntt_inv_mont_load_final_factors_clang_avx512(void) {
+  ntt_inv_mont_final_factors_avx512 factors;
+  factors.scale = _mm512_set1_epi16(ntt_inv_mont_load_final_factor_clang(
+      &ZETA_NTT_INV_MONT_FINAL_AVX512_SCALAR[0]));
+  factors.zeta_scale_lo =
+      _mm512_set1_epi16(ntt_inv_mont_load_final_factor_clang(
+          &ZETA_NTT_INV_MONT_FINAL_AVX512_SCALAR[1]));
+  factors.zeta_scale_hi =
+      _mm512_set1_epi16(ntt_inv_mont_load_final_factor_clang(
+          &ZETA_NTT_INV_MONT_FINAL_AVX512_SCALAR[2]));
+  return factors;
+}
+#endif
+
+static inline int16_t mod_q_add_i16(int16_t a, int16_t b) {
+  int32_t t = (int32_t)a + (int32_t)b;
+  if (t >= Q) t -= Q;
+  return (int16_t)t;
+}
+
+static inline int16_t mod_q_sub_i16(int16_t a, int16_t b) {
+  int32_t t = (int32_t)a - (int32_t)b;
+  if (t < 0) t += Q;
+  return (int16_t)t;
+}
+
+/* Division by the constant Q is expensive on targets without a fast integer
+   divider.  q = (x * ceil(2^40/Q)) >> 40 is exactly x/Q for x < 346084868,
+   which covers every reduction on the scalar path (the largest input is
+   6*(Q-1)^2 = 66448384), so the result is already in [0,Q) and no fixup is
+   needed.  Left off x86, where the compiler already turns these reductions
+   into short multiply-shift sequences that llvm-mca ranks as highly as this
+   form. */
+#if !defined(MLKEM_NO_RECIPROCAL_REDUCE) && !defined(__x86_64__) && \
+    !defined(__i386__) && !defined(_M_X64) && !defined(_M_IX86)
+#define MLKEM_RECIPROCAL_REDUCE 1
+#endif
+
+#if defined(MLKEM_RECIPROCAL_REDUCE)
+static inline uint32_t mod_q_reduce_u32_recip(uint32_t x) {
+  const uint32_t q = (uint32_t)(((uint64_t)x * 330282857u) >> 40);
+  return x - q * Q;
+}
+#else
+static inline uint32_t mod_q_reduce_u32_recip(uint32_t x) { return x % Q; }
+#endif
+
+static inline int16_t mod_q_reduce_ntt_u32(uint32_t x) {
+#if defined(MLKEM_RECIPROCAL_REDUCE)
+  return (int16_t)mod_q_reduce_u32_recip(x);
+#else
+  int32_t r = (int32_t)(x - (((x * 315u) >> 20) * Q));
+  if (r < 0) r += Q;
+  return (int16_t)r;
+#endif
+}
+
+
+#if defined(__AVX2__)
+static inline __m256i mod_q_reduce_ntt_u32x8(__m256i x) {
+  const __m256i mul = _mm256_set1_epi32(315);
+  const __m256i q = _mm256_set1_epi32(Q);
+  __m256i quot = _mm256_srli_epi32(_mm256_mullo_epi32(x, mul), 20);
+  __m256i r = _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
+  __m256i neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), r);
+  return _mm256_add_epi32(r, _mm256_and_si256(neg, q));
+}
+
+static inline __m256i mod_q_add_i32x8(__m256i a, __m256i b) {
+  const __m256i q = _mm256_set1_epi32(Q);
+  const __m256i q_minus_1 = _mm256_set1_epi32(Q - 1);
+  __m256i s = _mm256_add_epi32(a, b);
+  __m256i ge_q = _mm256_cmpgt_epi32(s, q_minus_1);
+  return _mm256_sub_epi32(s, _mm256_and_si256(ge_q, q));
+}
+
+static inline __m256i mod_q_sub_i32x8(__m256i a, __m256i b) {
+  const __m256i q = _mm256_set1_epi32(Q);
+  __m256i d = _mm256_sub_epi32(a, b);
+  __m256i neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), d);
+  return _mm256_add_epi32(d, _mm256_and_si256(neg, q));
+}
+
+static inline __m128i pack_i32x8_to_i16x8(__m256i v) {
+  __m128i lo = _mm256_castsi256_si128(v);
+  __m128i hi = _mm256_extracti128_si256(v, 1);
+  return _mm_packus_epi32(lo, hi);
+}
+
+static inline __m256i load_i16x8_pair(const int16_t *a0,
+                                      const int16_t *a1) {
+  __m256i v = _mm256_castsi128_si256(_mm_loadu_si128((const __m128i *)a0));
+  return _mm256_inserti128_si256(v, _mm_loadu_si128((const __m128i *)a1), 1);
+}
+
+static inline void store_i16x8_pair(int16_t *a0, int16_t *a1, __m256i v) {
+  _mm_storeu_si128((__m128i *)a0, _mm256_castsi256_si128(v));
+  _mm_storeu_si128((__m128i *)a1, _mm256_extracti128_si256(v, 1));
+}
+
+static void ntt_inv_head_avx2(poly256 f);
+
+/* zeta_lo = zeta_hi * QINV mod 2^16 makes the correction one mulhi. */
+static inline __m256i ntt_mont_mul_precomp_i16x16(
+    __m256i b, __m256i zeta_lo, __m256i zeta_hi) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  __m256i lo = _mm256_mullo_epi16(b, zeta_lo);
+  __m256i hi = _mm256_mulhi_epi16(b, zeta_hi);
+  return _mm256_sub_epi16(hi, _mm256_mulhi_epi16(lo, q));
+}
+
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+static inline __m512i mod_q_reduce_ntt_u32x16(__m512i x) {
+  const __m512i mul = _mm512_set1_epi32(315);
+  const __m512i q = _mm512_set1_epi32(Q);
+  __m512i quot = _mm512_srli_epi32(_mm512_mullo_epi32(x, mul), 20);
+  __m512i r = _mm512_sub_epi32(x, _mm512_mullo_epi32(quot, q));
+  __mmask16 neg = _mm512_cmpgt_epi32_mask(_mm512_setzero_si512(), r);
+  return _mm512_mask_add_epi32(r, neg, r, q);
+}
+
+static inline __m512i mod_q_add_i32x16(__m512i a, __m512i b) {
+  const __m512i q = _mm512_set1_epi32(Q);
+  const __m512i q_minus_1 = _mm512_set1_epi32(Q - 1);
+  __m512i s = _mm512_add_epi32(a, b);
+  __mmask16 ge_q = _mm512_cmpgt_epi32_mask(s, q_minus_1);
+  return _mm512_mask_sub_epi32(s, ge_q, s, q);
+}
+
+static inline __m512i mod_q_sub_i32x16(__m512i a, __m512i b) {
+  const __m512i q = _mm512_set1_epi32(Q);
+  __m512i d = _mm512_sub_epi32(a, b);
+  __mmask16 neg = _mm512_cmpgt_epi32_mask(_mm512_setzero_si512(), d);
+  return _mm512_mask_add_epi32(d, neg, d, q);
+}
+
+static inline void ntt_butterfly16_avx512(int16_t *a_ptr, int16_t *b_ptr,
+                                          __m512i zeta) {
+  __m256i a16 = _mm256_loadu_si256((const __m256i *)a_ptr);
+  __m256i b16 = _mm256_loadu_si256((const __m256i *)b_ptr);
+  __m512i a = _mm512_cvtepu16_epi32(a16);
+  __m512i b = _mm512_cvtepu16_epi32(b16);
+  __m512i t = mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(b, zeta));
+  _mm256_storeu_si256((__m256i *)a_ptr,
+                      _mm512_cvtusepi32_epi16(mod_q_add_i32x16(a, t)));
+  _mm256_storeu_si256((__m256i *)b_ptr,
+                      _mm512_cvtusepi32_epi16(mod_q_sub_i32x16(a, t)));
+}
+
+static inline void ntt_butterfly8x2_avx512(int16_t *a0, int16_t *b0,
+                                           int16_t *a1, int16_t *b1,
+                                           __m512i zeta) {
+  __m512i a = _mm512_cvtepu16_epi32(load_i16x8_pair(a0, a1));
+  __m512i b = _mm512_cvtepu16_epi32(load_i16x8_pair(b0, b1));
+  __m512i t = mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(b, zeta));
+  store_i16x8_pair(a0, a1,
+                   _mm512_cvtusepi32_epi16(mod_q_add_i32x16(a, t)));
+  store_i16x8_pair(b0, b1,
+                   _mm512_cvtusepi32_epi16(mod_q_sub_i32x16(a, t)));
+}
+
+/* zeta_lo = zeta_hi * QINV mod 2^16 makes the correction one mulhi. */
+static inline __m512i ntt_mont_mul_precomp_i16x32_avx512(
+    __m512i b, __m512i zeta_lo, __m512i zeta_hi) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  __m512i lo = _mm512_mullo_epi16(b, zeta_lo);
+  __m512i hi = _mm512_mulhi_epi16(b, zeta_hi);
+  return _mm512_sub_epi16(hi, _mm512_mulhi_epi16(lo, q));
+}
+
+#if !defined(__clang__)
+static inline __m512i ntt_dup_mont_factor_i16x16_avx512(__m256i factor) {
+  __m512i expanded = _mm512_cvtepu16_epi32(factor);
+  return _mm512_or_si512(expanded, _mm512_slli_epi32(expanded, 16));
+}
+#endif
+
+#if defined(__clang__)
+static const __m512i MLKEM_NTT_TAIL_EXPAND_INDEX_L0 = {
+    0x0020002000200020LL, 0x0020002000200020LL,
+    0x0020002000200020LL, 0x0020002000200020LL,
+    0x0021002100210021LL, 0x0021002100210021LL,
+    0x0021002100210021LL, 0x0021002100210021LL};
+static const __m512i MLKEM_NTT_TAIL_EXPAND_INDEX_L1 = {
+    0x0020002000200020LL, 0x0020002000200020LL,
+    0x0021002100210021LL, 0x0021002100210021LL,
+    0x0022002200220022LL, 0x0022002200220022LL,
+    0x0023002300230023LL, 0x0023002300230023LL};
+static const __m512i MLKEM_NTT_TAIL_EXPAND_INDEX_L2 = {
+    0x0020002000200020LL, 0x0021002100210021LL,
+    0x0022002200220022LL, 0x0023002300230023LL,
+    0x0024002400240024LL, 0x0025002500250025LL,
+    0x0026002600260026LL, 0x0027002700270027LL};
+
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_expand_tail_mont_i16x32_avx512(const int16_t *factor, int level) {
+  __m512i index =
+      level == 0 ? MLKEM_NTT_TAIL_EXPAND_INDEX_L0
+                 : level == 1 ? MLKEM_NTT_TAIL_EXPAND_INDEX_L1
+                               : MLKEM_NTT_TAIL_EXPAND_INDEX_L2;
+  return _mm512_permutex2var_epi16(
+      index, index, _mm512_loadu_si512((const void *)factor));
+}
+#endif
+
+static void ntt_canonicalize_signed_avx512(poly256 f) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  const __m512i barrett = _mm512_set1_epi16(20159);
+  for (int i = 0; i < N; i += 32) {
+    __m512i v = _mm512_loadu_si512((const void *)(f + i));
+    __m512i quot = _mm512_srai_epi16(_mm512_mulhi_epi16(v, barrett), 10);
+    v = _mm512_sub_epi16(v, _mm512_mullo_epi16(quot, q));
+    v = _mm512_add_epi16(v,
+                         _mm512_and_si512(_mm512_srai_epi16(v, 15), q));
+    __m512i reduced = _mm512_sub_epi16(v, q);
+    v = _mm512_add_epi16(
+        reduced, _mm512_and_si512(_mm512_srai_epi16(reduced, 15), q));
+    _mm512_storeu_si512((void *)(f + i), v);
+  }
+}
+
+static inline __m512i ntt_barrett_reduce_i16x32_avx512(__m512i v) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  const __m512i barrett = _mm512_set1_epi16(20159);
+  __m512i quot = _mm512_srai_epi16(_mm512_mulhi_epi16(v, barrett), 10);
+  return _mm512_sub_epi16(v, _mm512_mullo_epi16(quot, q));
+}
+
+static inline __m512i ntt_canonicalize_i16x32_avx512(__m512i v) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  v = ntt_barrett_reduce_i16x32_avx512(v);
+  v = _mm512_add_epi16(v,
+                       _mm512_and_si512(_mm512_srai_epi16(v, 15), q));
+  __m512i reduced = _mm512_sub_epi16(v, q);
+  return _mm512_add_epi16(
+      reduced, _mm512_and_si512(_mm512_srai_epi16(reduced, 15), q));
+}
+
+/*
+ * Exact for [-1896,3587]: add Q to negatives, then subtract Q from
+ * [Q,3587], leaving [0,Q).
+ */
+static inline __m512i ntt_canonicalize_bounded_i16x32_avx512(__m512i v) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  const __m512i q_minus_1 = _mm512_set1_epi16(Q - 1);
+  v = _mm512_mask_add_epi16(v, _mm512_movepi16_mask(v), v, q);
+  return _mm512_mask_sub_epi16(
+      v, _mm512_cmpgt_epi16_mask(v, q_minus_1), v, q);
+}
+
+static inline __m512i ntt_inv_mont_level_i16x32_avx512(
+    __m512i x, __m512i partner, __m512i zeta_lo, __m512i zeta_hi,
+    __mmask32 product_mask) {
+  __m512i sum =
+      ntt_barrett_reduce_i16x32_avx512(_mm512_add_epi16(x, partner));
+  __m512i product = ntt_mont_mul_precomp_i16x32_avx512(
+      _mm512_sub_epi16(x, partner), zeta_lo, zeta_hi);
+  return _mm512_mask_mov_epi16(sum, product_mask, product);
+}
+
+static inline __m512i ntt_inv_mont_level_lazy_i16x32_avx512(
+    __m512i x, __m512i partner, __m512i zeta_lo, __m512i zeta_hi,
+    __mmask32 product_mask) {
+  __m512i sum = _mm512_add_epi16(x, partner);
+  __m512i product = ntt_mont_mul_precomp_i16x32_avx512(
+      _mm512_sub_epi16(x, partner), zeta_lo, zeta_hi);
+  return _mm512_mask_mov_epi16(sum, product_mask, product);
+}
+
+#if defined(__clang__)
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_inv_mont_level_l3_scalar_i16x32_avx512(
+    __m512i x, __m512i partner, int16_t zeta_lo, int16_t zeta_hi,
+    __mmask32 product_mask) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  __m512i sum =
+      ntt_barrett_reduce_i16x32_avx512(_mm512_add_epi16(x, partner));
+  __m512i difference = _mm512_sub_epi16(x, partner);
+  __m512i low = _mm512_mullo_epi16(
+      difference, _mm512_set1_epi16(zeta_lo));
+  __m512i high = _mm512_mulhi_epi16(
+      difference, _mm512_set1_epi16(zeta_hi));
+  __m512i product =
+      _mm512_sub_epi16(high, _mm512_mulhi_epi16(low, q));
+  return _mm512_mask_mov_epi16(sum, product_mask, product);
+}
+#endif
+
+static inline void ntt_inv_mont_pair_i16x32_avx512(
+    __m512i a, __m512i b, __m512i zeta_lo, __m512i zeta_hi,
+    __m512i *sum, __m512i *product) {
+  *sum = ntt_barrett_reduce_i16x32_avx512(_mm512_add_epi16(a, b));
+  *product = ntt_mont_mul_precomp_i16x32_avx512(
+      _mm512_sub_epi16(b, a), zeta_lo, zeta_hi);
+}
+
+static inline void ntt_inv_mont_pair_lazy_i16x32_avx512(
+    __m512i a, __m512i b, __m512i zeta_lo, __m512i zeta_hi,
+    __m512i *sum, __m512i *product) {
+  *sum = _mm512_add_epi16(a, b);
+  *product = ntt_mont_mul_precomp_i16x32_avx512(
+      _mm512_sub_epi16(b, a), zeta_lo, zeta_hi);
+}
+
+#if defined(__clang__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+/* Keep the native inverse prefix shared instead of cloning it into each final. */
+static MLKEM_NOINLINE __attribute__((minsize)) void
+#else
+static void
+#endif
+ntt_inv_mont_before_final_avx512(poly256 f) {
+  const __m512i swap_qword_pairs =
+      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
+  const __m512i swap_qword_quads =
+      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
+  const __m512i swap_halves =
+      _mm512_setr_epi64(4, 5, 6, 7, 0, 1, 2, 3);
+
+  /* Keep each 32-coefficient block in registers through lengths 2..16. */
+  for (int block = 0; block < 8; block++) {
+    __m512i x = _mm512_loadu_si512((const void *)(f + 32 * block));
+    __m512i partner = _mm512_rol_epi64(x, 32);
+    x = ntt_inv_mont_level_i16x32_avx512(
+        x, partner, MLKEM_INV_MONT_DENSE_LO_AVX512(0, block),
+        MLKEM_INV_MONT_DENSE_HI_AVX512(0, block),
+        (__mmask32)0xccccccccu);
+
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x);
+    x = ntt_inv_mont_level_i16x32_avx512(
+        x, partner, MLKEM_INV_MONT_DENSE_LO_AVX512(1, block),
+        MLKEM_INV_MONT_DENSE_HI_AVX512(1, block),
+        (__mmask32)0xf0f0f0f0u);
+
+    partner = _mm512_permutexvar_epi64(swap_qword_quads, x);
+    x = ntt_inv_mont_level_i16x32_avx512(
+        x, partner, MLKEM_INV_MONT_DENSE_LO_AVX512(2, block),
+        MLKEM_INV_MONT_DENSE_HI_AVX512(2, block),
+        (__mmask32)0xff00ff00u);
+
+    partner = _mm512_permutexvar_epi64(swap_halves, x);
+#if defined(__clang__)
+    x = ntt_inv_mont_level_l3_scalar_i16x32_avx512(
+        x, partner, ZETA_NTT_INV_MONT_LO_AVX512_L3_SCALAR[block],
+        ZETA_NTT_INV_MONT_HI_AVX512_L3_SCALAR[block],
+        (__mmask32)0xffff0000u);
+#else
+    x = ntt_inv_mont_level_i16x32_avx512(
+        x, partner, MLKEM_INV_MONT_DENSE_LO_AVX512(3, block),
+        MLKEM_INV_MONT_DENSE_HI_AVX512(3, block),
+        (__mmask32)0xffff0000u);
+#endif
+    _mm512_storeu_si512((void *)(f + 32 * block), x);
+  }
+
+  for (int level = 4, length = 32; level < 6; level++, length <<= 1) {
+    int i = 0;
+    for (int start = 0; start < N; start += 2 * length, i++) {
+      __m512i zeta_lo = MLKEM_INV_MONT_SCALAR_LO_AVX512(level, i);
+      __m512i zeta_hi = MLKEM_INV_MONT_SCALAR_HI_AVX512(level, i);
+      for (int j = 0; j < length; j += 32) {
+        __m512i a = _mm512_loadu_si512((const void *)(f + start + j));
+        __m512i b =
+            _mm512_loadu_si512((const void *)(f + start + length + j));
+        __m512i sum, product;
+        ntt_inv_mont_pair_i16x32_avx512(
+            a, b, zeta_lo, zeta_hi, &sum, &product);
+        _mm512_storeu_si512((void *)(f + start + j), sum);
+        _mm512_storeu_si512((void *)(f + start + length + j), product);
+      }
+    }
+  }
+}
+
+static inline void ntt_inv_mont_scale_pair_i16x32_avx512(
+    __m512i a, __m512i b, __m512i *scaled0, __m512i *scaled1) {
+  *scaled0 = ntt_canonicalize_i16x32_avx512(
+      ntt_mont_mul_precomp_i16x32_avx512(
+          _mm512_add_epi16(a, b), ZETA_NTT_INV_MONT_SCALE_LO_AVX512,
+          ZETA_NTT_INV_MONT_SCALE_HI_AVX512));
+  *scaled1 = ntt_canonicalize_i16x32_avx512(
+      ntt_mont_mul_precomp_i16x32_avx512(
+          _mm512_sub_epi16(b, a),
+          ZETA_NTT_INV_MONT_ZETA_SCALE_LO_AVX512,
+          ZETA_NTT_INV_MONT_ZETA_SCALE_HI_AVX512));
+}
+
+#if defined(__clang__)
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_inv_mont_scale_clang_i16x32_avx512(__m512i x, __m512i scale) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  __m512i lo = _mm512_slli_epi16(x, 9);
+  __m512i hi = _mm512_mulhi_epi16(x, scale);
+  return _mm512_sub_epi16(hi, _mm512_mulhi_epi16(lo, q));
+}
+
+#endif
+
+static inline __m512i ntt_add_mod_q_i16x32_avx512(
+    __m512i a, __m512i b) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  __m512i reduced = _mm512_sub_epi16(_mm512_add_epi16(a, b), q);
+  return _mm512_add_epi16(
+      reduced, _mm512_and_si512(_mm512_srai_epi16(reduced, 15), q));
+}
+
+static inline __m512i ntt_sub_mod_q_i16x32_avx512(
+    __m512i a, __m512i b) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  __m512i diff = _mm512_sub_epi16(a, b);
+  return _mm512_add_epi16(
+      diff, _mm512_and_si512(_mm512_srai_epi16(diff, 15), q));
+}
+
+static void ntt_inv_mont_final_avx512(poly256 out) {
+  ntt_inv_mont_before_final_avx512(out);
+  for (int j = 0; j < N / 2; j += 32) {
+    __m512i a = _mm512_loadu_si512((const void *)(out + j));
+    __m512i b = _mm512_loadu_si512((const void *)(out + N / 2 + j));
+    __m512i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x32_avx512(a, b, &scaled0, &scaled1);
+    _mm512_storeu_si512((void *)(out + j), scaled0);
+    _mm512_storeu_si512((void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+static void ntt_inv_add_mont_final_avx512(
+    const poly256 add, poly256 out) {
+  ntt_inv_mont_before_final_avx512(out);
+  for (int j = 0; j < N / 2; j += 32) {
+    __m512i a = _mm512_loadu_si512((const void *)(out + j));
+    __m512i b = _mm512_loadu_si512((const void *)(out + N / 2 + j));
+    __m512i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x32_avx512(a, b, &scaled0, &scaled1);
+    scaled0 = ntt_add_mod_q_i16x32_avx512(
+        scaled0, _mm512_loadu_si512((const void *)(add + j)));
+    scaled1 = ntt_add_mod_q_i16x32_avx512(
+        scaled1, _mm512_loadu_si512((const void *)(add + N / 2 + j)));
+    _mm512_storeu_si512((void *)(out + j), scaled0);
+    _mm512_storeu_si512((void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+#if defined(__clang__)
+static MLKEM_ALWAYS_INLINE void
+ntt_inv_mont_before_final4_tail_level_clang_avx512(
+    poly256 f0, poly256 f1, poly256 f2, poly256 f3,
+    int length, int root_offset, int reduce_sum) {
+  int16_t *out[4] = {f0, f1, f2, f3};
+  /* Full unrolling duplicates this four-output tail and erases the size win. */
+#pragma clang loop unroll(disable)
+  for (int start = 0, i = 0; start < N; start += 2 * length, i++) {
+    __m512i zeta_lo =
+        _mm512_set1_epi16(ZETA_MONT_LO_AVX512_SCALAR[root_offset + i]);
+    __m512i zeta_hi =
+        _mm512_set1_epi16(ZETA_MONT_HI_AVX512_SCALAR[root_offset + i]);
+    for (int j = 0; j < length; j += 32) {
+      for (int lane = 0; lane < 4; lane++) {
+        __m512i a = _mm512_loadu_si512(
+            (const void *)(out[lane] + start + j));
+        __m512i b = _mm512_loadu_si512(
+            (const void *)(out[lane] + start + length + j));
+        __m512i sum, product;
+        if (reduce_sum) {
+          ntt_inv_mont_pair_i16x32_avx512(
+              a, b, zeta_lo, zeta_hi, &sum, &product);
+        } else {
+          ntt_inv_mont_pair_lazy_i16x32_avx512(
+              a, b, zeta_lo, zeta_hi, &sum, &product);
+        }
+        _mm512_storeu_si512((void *)(out[lane] + start + j), sum);
+        _mm512_storeu_si512(
+            (void *)(out[lane] + start + length + j), product);
+      }
+    }
+  }
+}
+#endif
+
+/* Reuse each inverse-twiddle load across the three u outputs and v. */
+static void ntt_inv_mont_before_final4_shared_avx512(
+    poly256 f0, poly256 f1, poly256 f2, poly256 f3) {
+  const __m512i swap_qword_pairs =
+      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
+  const __m512i swap_qword_quads =
+      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
+  const __m512i swap_halves =
+      _mm512_setr_epi64(4, 5, 6, 7, 0, 1, 2, 3);
+
+#if defined(__AVX512VNNI__) || defined(__clang__)
+#define MLKEM_INV_SHARED_LEVEL0 ntt_inv_mont_level_lazy_i16x32_avx512
+#define MLKEM_INV_SHARED_LEVEL1 ntt_inv_mont_level_i16x32_avx512
+#define MLKEM_INV_SHARED_LEVEL2 ntt_inv_mont_level_lazy_i16x32_avx512
+#define MLKEM_INV_SHARED_LEVEL3 ntt_inv_mont_level_lazy_i16x32_avx512
+  /* The lazy accumulator range is reduced at levels 1/4. */
+#else
+#define MLKEM_INV_SHARED_LEVEL0 ntt_inv_mont_level_lazy_i16x32_avx512
+#define MLKEM_INV_SHARED_LEVEL1 ntt_inv_mont_level_lazy_i16x32_avx512
+#define MLKEM_INV_SHARED_LEVEL2 ntt_inv_mont_level_i16x32_avx512
+#define MLKEM_INV_SHARED_LEVEL3 ntt_inv_mont_level_lazy_i16x32_avx512
+  /* Canonical inputs allow reductions only at levels 2 and 5. */
+#endif
+  for (int block = 0; block < 8; block++) {
+    __m512i x0 = _mm512_loadu_si512((const void *)(f0 + 32 * block));
+    __m512i x1 = _mm512_loadu_si512((const void *)(f1 + 32 * block));
+    __m512i x2 = _mm512_loadu_si512((const void *)(f2 + 32 * block));
+    __m512i x3 = _mm512_loadu_si512((const void *)(f3 + 32 * block));
+    __m512i zeta_lo = MLKEM_INV_MONT_DENSE_LO_AVX512(0, block);
+    __m512i zeta_hi = MLKEM_INV_MONT_DENSE_HI_AVX512(0, block);
+    __m512i partner = _mm512_rol_epi64(x0, 32);
+    x0 = MLKEM_INV_SHARED_LEVEL0(
+        x0, partner, zeta_lo, zeta_hi, (__mmask32)0xccccccccu);
+    partner = _mm512_rol_epi64(x1, 32);
+    x1 = MLKEM_INV_SHARED_LEVEL0(
+        x1, partner, zeta_lo, zeta_hi, (__mmask32)0xccccccccu);
+    partner = _mm512_rol_epi64(x2, 32);
+    x2 = MLKEM_INV_SHARED_LEVEL0(
+        x2, partner, zeta_lo, zeta_hi, (__mmask32)0xccccccccu);
+    partner = _mm512_rol_epi64(x3, 32);
+    x3 = MLKEM_INV_SHARED_LEVEL0(
+        x3, partner, zeta_lo, zeta_hi, (__mmask32)0xccccccccu);
+
+    zeta_lo = MLKEM_INV_MONT_DENSE_LO_AVX512(1, block);
+    zeta_hi = MLKEM_INV_MONT_DENSE_HI_AVX512(1, block);
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x0);
+    x0 = MLKEM_INV_SHARED_LEVEL1(
+        x0, partner, zeta_lo, zeta_hi, (__mmask32)0xf0f0f0f0u);
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x1);
+    x1 = MLKEM_INV_SHARED_LEVEL1(
+        x1, partner, zeta_lo, zeta_hi, (__mmask32)0xf0f0f0f0u);
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x2);
+    x2 = MLKEM_INV_SHARED_LEVEL1(
+        x2, partner, zeta_lo, zeta_hi, (__mmask32)0xf0f0f0f0u);
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x3);
+    x3 = MLKEM_INV_SHARED_LEVEL1(
+        x3, partner, zeta_lo, zeta_hi, (__mmask32)0xf0f0f0f0u);
+
+    zeta_lo = MLKEM_INV_MONT_DENSE_LO_AVX512(2, block);
+    zeta_hi = MLKEM_INV_MONT_DENSE_HI_AVX512(2, block);
+    partner = _mm512_permutexvar_epi64(swap_qword_quads, x0);
+    x0 = MLKEM_INV_SHARED_LEVEL2(
+        x0, partner, zeta_lo, zeta_hi, (__mmask32)0xff00ff00u);
+    partner = _mm512_permutexvar_epi64(swap_qword_quads, x1);
+    x1 = MLKEM_INV_SHARED_LEVEL2(
+        x1, partner, zeta_lo, zeta_hi, (__mmask32)0xff00ff00u);
+    partner = _mm512_permutexvar_epi64(swap_qword_quads, x2);
+    x2 = MLKEM_INV_SHARED_LEVEL2(
+        x2, partner, zeta_lo, zeta_hi, (__mmask32)0xff00ff00u);
+    partner = _mm512_permutexvar_epi64(swap_qword_quads, x3);
+    x3 = MLKEM_INV_SHARED_LEVEL2(
+        x3, partner, zeta_lo, zeta_hi, (__mmask32)0xff00ff00u);
+
+    zeta_lo = MLKEM_INV_MONT_DENSE_LO_AVX512(3, block);
+    zeta_hi = MLKEM_INV_MONT_DENSE_HI_AVX512(3, block);
+    partner = _mm512_permutexvar_epi64(swap_halves, x0);
+    x0 = MLKEM_INV_SHARED_LEVEL3(
+        x0, partner, zeta_lo, zeta_hi, (__mmask32)0xffff0000u);
+    partner = _mm512_permutexvar_epi64(swap_halves, x1);
+    x1 = MLKEM_INV_SHARED_LEVEL3(
+        x1, partner, zeta_lo, zeta_hi, (__mmask32)0xffff0000u);
+    partner = _mm512_permutexvar_epi64(swap_halves, x2);
+    x2 = MLKEM_INV_SHARED_LEVEL3(
+        x2, partner, zeta_lo, zeta_hi, (__mmask32)0xffff0000u);
+    partner = _mm512_permutexvar_epi64(swap_halves, x3);
+    x3 = MLKEM_INV_SHARED_LEVEL3(
+        x3, partner, zeta_lo, zeta_hi, (__mmask32)0xffff0000u);
+
+    _mm512_storeu_si512((void *)(f0 + 32 * block), x0);
+    _mm512_storeu_si512((void *)(f1 + 32 * block), x1);
+    _mm512_storeu_si512((void *)(f2 + 32 * block), x2);
+    _mm512_storeu_si512((void *)(f3 + 32 * block), x3);
+  }
+
+#if defined(__clang__)
+  ntt_inv_mont_before_final4_tail_level_clang_avx512(
+      f0, f1, f2, f3, 32, 0, 1);
+  ntt_inv_mont_before_final4_tail_level_clang_avx512(
+      f0, f1, f2, f3, 64, 4, 0);
+#else
+  for (int level = 4, length = 32; level < 6; level++, length <<= 1) {
+    int i = 0;
+    for (int start = 0; start < N; start += 2 * length, i++) {
+      __m512i zeta_lo = MLKEM_INV_MONT_SCALAR_LO_AVX512(level, i);
+      __m512i zeta_hi = MLKEM_INV_MONT_SCALAR_HI_AVX512(level, i);
+      for (int j = 0; j < length; j += 32) {
+        int16_t *out[4] = {f0, f1, f2, f3};
+        for (int lane = 0; lane < 4; lane++) {
+          __m512i a = _mm512_loadu_si512(
+              (const void *)(out[lane] + start + j));
+          __m512i b = _mm512_loadu_si512(
+              (const void *)(out[lane] + start + length + j));
+          __m512i sum, product;
+#if defined(__AVX512VNNI__) || defined(__clang__)
+          if (level == 4) {
+            ntt_inv_mont_pair_i16x32_avx512(
+                a, b, zeta_lo, zeta_hi, &sum, &product);
+          } else {
+            ntt_inv_mont_pair_lazy_i16x32_avx512(
+                a, b, zeta_lo, zeta_hi, &sum, &product);
+          }
+#else
+          if (level == 5) {
+            ntt_inv_mont_pair_i16x32_avx512(
+                a, b, zeta_lo, zeta_hi, &sum, &product);
+          } else {
+            ntt_inv_mont_pair_lazy_i16x32_avx512(
+                a, b, zeta_lo, zeta_hi, &sum, &product);
+          }
+#endif
+          _mm512_storeu_si512((void *)(out[lane] + start + j), sum);
+          _mm512_storeu_si512(
+              (void *)(out[lane] + start + length + j), product);
+        }
+      }
+    }
+  }
+#endif
+#undef MLKEM_INV_SHARED_LEVEL3
+#undef MLKEM_INV_SHARED_LEVEL2
+#undef MLKEM_INV_SHARED_LEVEL1
+#undef MLKEM_INV_SHARED_LEVEL0
+}
+
+static MLKEM_ALWAYS_INLINE void ntt_inv_add_mont_final_chunk_avx512(
+    const int16_t *add_lo, const int16_t *add_hi,
+    int16_t *out_lo, int16_t *out_hi) {
+  __m512i a = _mm512_loadu_si512((const void *)out_lo);
+  __m512i b = _mm512_loadu_si512((const void *)out_hi);
+  __m512i scaled0, scaled1;
+  ntt_inv_mont_scale_pair_i16x32_avx512(a, b, &scaled0, &scaled1);
+  scaled0 = ntt_add_mod_q_i16x32_avx512(
+      scaled0, _mm512_loadu_si512((const void *)add_lo));
+  scaled1 = ntt_add_mod_q_i16x32_avx512(
+      scaled1, _mm512_loadu_si512((const void *)add_hi));
+  _mm512_storeu_si512((void *)out_lo, scaled0);
+  _mm512_storeu_si512((void *)out_hi, scaled1);
+}
+
+/* Keep the wide four-polynomial schedule out of prepared encryption. */
+static MLKEM_NOINLINE void
+ntt_inv_add4_mont_final_shared_avx512(
+    const poly256 add0, const poly256 add1, const poly256 add2,
+    const poly256 add3, poly256 out0, poly256 out1, poly256 out2,
+    poly256 out3) {
+  ntt_inv_mont_before_final4_shared_avx512(out0, out1, out2, out3);
+  for (int j = 0; j < N / 2; j += 32) {
+    ntt_inv_add_mont_final_chunk_avx512(
+        add0 + j, add0 + N / 2 + j, out0 + j, out0 + N / 2 + j);
+    ntt_inv_add_mont_final_chunk_avx512(
+        add1 + j, add1 + N / 2 + j, out1 + j, out1 + N / 2 + j);
+    ntt_inv_add_mont_final_chunk_avx512(
+        add2 + j, add2 + N / 2 + j, out2 + j, out2 + N / 2 + j);
+    ntt_inv_add_mont_final_chunk_avx512(
+        add3 + j, add3 + N / 2 + j, out3 + j, out3 + N / 2 + j);
+  }
+}
+
+static inline uint32_t load32_le(const uint8_t *x);
+
+/* Keep ETA2 noise compact until its inverse-NTT consumer materializes it. */
+/*
+ * Final Montgomery products are in [-1894,1920] for every int16 input.
+ * ETA2 plus the optional message keeps the pre-canonical value in
+ * [-1896,3587], so one final canonicalization is sufficient.
+ */
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_inv_mont_scale_add_eta2_i8_i16x32_avx512(
+    __m512i x, __m512i zeta_lo, __m512i zeta_hi,
+    const int8_t noise[32], __m512i extra) {
+  __m512i small = _mm512_cvtepi8_epi16(
+      _mm256_loadu_si256((const __m256i *)(const void *)noise));
+  __m512i raw = ntt_mont_mul_precomp_i16x32_avx512(
+      x, zeta_lo, zeta_hi);
+  return ntt_canonicalize_bounded_i16x32_avx512(
+      _mm512_add_epi16(_mm512_add_epi16(raw, small), extra));
+}
+
+#if defined(__clang__)
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_inv_mont_scale_add_eta2_i8_clang_i16x32_avx512(
+    __m512i x, __m512i scale, const int8_t noise[32], __m512i extra) {
+  __m512i small = _mm512_cvtepi8_epi16(
+      _mm256_loadu_si256((const __m256i *)(const void *)noise));
+  __m512i raw = ntt_inv_mont_scale_clang_i16x32_avx512(x, scale);
+  return ntt_canonicalize_bounded_i16x32_avx512(
+      _mm512_add_epi16(_mm512_add_epi16(raw, small), extra));
+}
+#endif
+
+static MLKEM_ALWAYS_INLINE void ntt_inv_add_eta2_i8_final_chunk_avx512(
+    const int8_t add_lo[32], const int8_t add_hi[32],
+    int16_t *out_lo, int16_t *out_hi,
+    __m512i extra_lo, __m512i extra_hi,
+#if defined(__clang__)
+    const ntt_inv_mont_final_factors_avx512 *factors,
+#endif
+    __m512i *result_lo, __m512i *result_hi) {
+  __m512i a = _mm512_loadu_si512((const void *)out_lo);
+  __m512i b = _mm512_loadu_si512((const void *)out_hi);
+#if defined(__clang__)
+  *result_lo = ntt_inv_mont_scale_add_eta2_i8_clang_i16x32_avx512(
+      _mm512_add_epi16(a, b), factors->scale, add_lo, extra_lo);
+  *result_hi = ntt_inv_mont_scale_add_eta2_i8_i16x32_avx512(
+      _mm512_sub_epi16(b, a), factors->zeta_scale_lo,
+      factors->zeta_scale_hi, add_hi, extra_hi);
+#else
+  *result_lo = ntt_inv_mont_scale_add_eta2_i8_i16x32_avx512(
+      _mm512_add_epi16(a, b), ZETA_NTT_INV_MONT_SCALE_LO_AVX512,
+      ZETA_NTT_INV_MONT_SCALE_HI_AVX512, add_lo, extra_lo);
+  *result_hi = ntt_inv_mont_scale_add_eta2_i8_i16x32_avx512(
+      _mm512_sub_epi16(b, a), ZETA_NTT_INV_MONT_ZETA_SCALE_LO_AVX512,
+      ZETA_NTT_INV_MONT_ZETA_SCALE_HI_AVX512, add_hi, extra_hi);
+#endif
+}
+
+#if defined(__clang__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+static MLKEM_NOINLINE __attribute__((minsize)) void
+#else
+static MLKEM_NOINLINE void
+#endif
+ntt_inv_add4_eta2_i8_mont_final_shared_avx512(
+    const int8_t add0[N], const int8_t add1[N], const int8_t add2[N],
+    const int8_t add3[N], const uint8_t msg[32],
+    poly256 out0, poly256 out1, poly256 out2, poly256 out3) {
+  const __m512i hqs = _mm512_set1_epi16((Q + 1) / 2);
+  const __m512i zero = _mm512_setzero_si512();
+  ntt_inv_mont_before_final4_shared_avx512(out0, out1, out2, out3);
+#if defined(__clang__)
+  const ntt_inv_mont_final_factors_avx512 factors =
+      ntt_inv_mont_load_final_factors_clang_avx512();
+#endif
+  for (int j = 0; j < N / 2; j += 32) {
+    __m512i lo, hi;
+    ntt_inv_add_eta2_i8_final_chunk_avx512(
+        add0 + j, add0 + N / 2 + j, out0 + j, out0 + N / 2 + j,
+        zero, zero,
+#if defined(__clang__)
+        &factors,
+#endif
+        &lo, &hi);
+    _mm512_storeu_si512((void *)(out0 + j), lo);
+    _mm512_storeu_si512((void *)(out0 + N / 2 + j), hi);
+
+    ntt_inv_add_eta2_i8_final_chunk_avx512(
+        add1 + j, add1 + N / 2 + j, out1 + j, out1 + N / 2 + j,
+        zero, zero,
+#if defined(__clang__)
+        &factors,
+#endif
+        &lo, &hi);
+    _mm512_storeu_si512((void *)(out1 + j), lo);
+    _mm512_storeu_si512((void *)(out1 + N / 2 + j), hi);
+
+    ntt_inv_add_eta2_i8_final_chunk_avx512(
+        add2 + j, add2 + N / 2 + j, out2 + j, out2 + N / 2 + j,
+        zero, zero,
+#if defined(__clang__)
+        &factors,
+#endif
+        &lo, &hi);
+    _mm512_storeu_si512((void *)(out2 + j), lo);
+    _mm512_storeu_si512((void *)(out2 + N / 2 + j), hi);
+
+    __m512i msg_lo = _mm512_maskz_mov_epi16(
+        (__mmask32)load32_le(msg + j / 8), hqs);
+    __m512i msg_hi = _mm512_maskz_mov_epi16(
+        (__mmask32)load32_le(msg + 16 + j / 8), hqs);
+    ntt_inv_add_eta2_i8_final_chunk_avx512(
+        add3 + j, add3 + N / 2 + j, out3 + j, out3 + N / 2 + j,
+        msg_lo, msg_hi,
+#if defined(__clang__)
+        &factors,
+#endif
+        &lo, &hi);
+    _mm512_storeu_si512((void *)(out3 + j), lo);
+    _mm512_storeu_si512((void *)(out3 + N / 2 + j), hi);
+  }
+}
+
+static void ntt_inv_add2_mont_final_avx512(
+    const poly256 add0, const poly256 add1, poly256 out) {
+  ntt_inv_mont_before_final_avx512(out);
+  for (int j = 0; j < N / 2; j += 32) {
+    __m512i a = _mm512_loadu_si512((const void *)(out + j));
+    __m512i b = _mm512_loadu_si512((const void *)(out + N / 2 + j));
+    __m512i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x32_avx512(a, b, &scaled0, &scaled1);
+    scaled0 = ntt_add_mod_q_i16x32_avx512(
+        scaled0, _mm512_loadu_si512((const void *)(add0 + j)));
+    scaled0 = ntt_add_mod_q_i16x32_avx512(
+        scaled0, _mm512_loadu_si512((const void *)(add1 + j)));
+    scaled1 = ntt_add_mod_q_i16x32_avx512(
+        scaled1,
+        _mm512_loadu_si512((const void *)(add0 + N / 2 + j)));
+    scaled1 = ntt_add_mod_q_i16x32_avx512(
+        scaled1,
+        _mm512_loadu_si512((const void *)(add1 + N / 2 + j)));
+    _mm512_storeu_si512((void *)(out + j), scaled0);
+    _mm512_storeu_si512((void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+static void ntt_inv_sub_from_mont_final_avx512(
+    const poly256 minuend, poly256 out) {
+  ntt_inv_mont_before_final_avx512(out);
+  for (int j = 0; j < N / 2; j += 32) {
+    __m512i a = _mm512_loadu_si512((const void *)(out + j));
+    __m512i b = _mm512_loadu_si512((const void *)(out + N / 2 + j));
+    __m512i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x32_avx512(a, b, &scaled0, &scaled1);
+    scaled0 = ntt_sub_mod_q_i16x32_avx512(
+        _mm512_loadu_si512((const void *)(minuend + j)), scaled0);
+    scaled1 = ntt_sub_mod_q_i16x32_avx512(
+        _mm512_loadu_si512((const void *)(minuend + N / 2 + j)),
+        scaled1);
+    _mm512_storeu_si512((void *)(out + j), scaled0);
+    _mm512_storeu_si512((void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+static inline uint8_t ntt_recover_bits_i16x8_avx512(__m128i v16) {
+  const __m256i half_q = _mm256_set1_epi32((Q + 1) / 2);
+  const __m256i quarter_q = _mm256_set1_epi32((Q + 1) / 4);
+  __m256i v = _mm256_cvtepu16_epi32(v16);
+  __m256i diff = _mm256_abs_epi32(_mm256_sub_epi32(v, half_q));
+  __m256i is_one = _mm256_cmpgt_epi32(quarter_q, diff);
+  return (uint8_t)_mm256_movemask_ps(_mm256_castsi256_ps(is_one));
+}
+
+static inline uint32_t ntt_recover_bits_i16x32_avx512(__m512i v) {
+  uint32_t bits = ntt_recover_bits_i16x8_avx512(
+      _mm512_castsi512_si128(v));
+  bits |= (uint32_t)ntt_recover_bits_i16x8_avx512(
+              _mm512_extracti32x4_epi32(v, 1)) << 8;
+  bits |= (uint32_t)ntt_recover_bits_i16x8_avx512(
+              _mm512_extracti32x4_epi32(v, 2)) << 16;
+  bits |= (uint32_t)ntt_recover_bits_i16x8_avx512(
+              _mm512_extracti32x4_epi32(v, 3)) << 24;
+  return bits;
+}
+
+static inline void ntt_inv_sub_recover_from_inplace_avx512(
+    const poly256 minuend, poly256 out, uint8_t msg[32]) {
+  ntt_inv_mont_before_final_avx512(out);
+  for (int j = 0; j < N / 2; j += 32) {
+    __m512i a = _mm512_loadu_si512((const void *)(out + j));
+    __m512i b = _mm512_loadu_si512((const void *)(out + N / 2 + j));
+    __m512i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x32_avx512(a, b, &scaled0, &scaled1);
+    __m512i w0 = ntt_sub_mod_q_i16x32_avx512(
+        _mm512_loadu_si512((const void *)(minuend + j)), scaled0);
+    __m512i w1 = ntt_sub_mod_q_i16x32_avx512(
+        _mm512_loadu_si512((const void *)(minuend + N / 2 + j)),
+        scaled1);
+    uint32_t bits0 = ntt_recover_bits_i16x32_avx512(w0);
+    uint32_t bits1 = ntt_recover_bits_i16x32_avx512(w1);
+    memcpy(msg + (size_t)j / 8, &bits0, sizeof(bits0));
+    memcpy(msg + 16 + (size_t)j / 8, &bits1, sizeof(bits1));
+  }
+}
+
+#if defined(__clang__)
+/* Preserve the two-byte first root; otherwise Clang rematerializes a ZMM
+ * splat in read-only data before emitting the same vpbroadcastw. */
+static MLKEM_ALWAYS_INLINE int16_t
+ntt_head_mont_load_factor_clang(const volatile int16_t *factor) {
+  return *factor;
+}
+
+static void ntt_head_mont_lazy_raw_avx512(poly256 f) {
+  int k = 0;
+  for (int log2len = 7; log2len > 4; log2len--) {
+    int length = 1 << log2len;
+    for (int start = 0; start < N; start += 2 * length) {
+      int zeta_index = k++;
+      __m512i zeta_lo;
+      __m512i zeta_hi;
+      if (zeta_index == 0) {
+        zeta_lo = _mm512_set1_epi16(ntt_head_mont_load_factor_clang(
+            &ZETA_MONT_LO_AVX512_SCALAR[
+                MLKEM_HEAD_MONT_AVX512_SCALAR_INDEX]));
+        zeta_hi = _mm512_set1_epi16(ntt_head_mont_load_factor_clang(
+            &ZETA_MONT_HI_AVX512_SCALAR[
+                MLKEM_HEAD_MONT_AVX512_SCALAR_INDEX]));
+      } else {
+        zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512_DENSE[zeta_index - 1];
+        zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512_DENSE[zeta_index - 1];
+      }
+      for (int j = 0; j < length; j += 32) {
+        __m512i a = _mm512_loadu_si512((const void *)(f + start + j));
+        __m512i b =
+            _mm512_loadu_si512((const void *)(f + start + length + j));
+        __m512i t =
+            ntt_mont_mul_precomp_i16x32_avx512(b, zeta_lo, zeta_hi);
+        _mm512_storeu_si512((void *)(f + start + j),
+                            _mm512_add_epi16(a, t));
+        _mm512_storeu_si512((void *)(f + start + length + j),
+                            _mm512_sub_epi16(a, t));
+      }
+    }
+  }
+
+  for (int start = 0; start < N; start += 32) {
+    int dense_index = k++ - 1;
+    __m256i zeta_lo =
+        _mm512_castsi512_si256(
+            ZETA_NTT_HEAD_MONT_LO_AVX512_DENSE[dense_index]);
+    __m256i zeta_hi =
+        _mm512_castsi512_si256(
+            ZETA_NTT_HEAD_MONT_HI_AVX512_DENSE[dense_index]);
+    __m256i a = _mm256_loadu_si256((const __m256i *)(f + start));
+    __m256i b = _mm256_loadu_si256((const __m256i *)(f + start + 16));
+    __m256i t =
+        ntt_mont_mul_precomp_i16x16(b, zeta_lo, zeta_hi);
+    _mm256_storeu_si256((__m256i *)(f + start), _mm256_add_epi16(a, t));
+    _mm256_storeu_si256((__m256i *)(f + start + 16),
+                         _mm256_sub_epi16(a, t));
+  }
+}
+#else
+static MLKEM_ALWAYS_INLINE void ntt_head_mont_butterfly_i16x32_avx512(
+    __m512i a, __m512i b, __m512i zeta_lo, __m512i zeta_hi,
+    __m512i *sum, __m512i *diff) {
+  __m512i t = ntt_mont_mul_precomp_i16x32_avx512(b, zeta_lo, zeta_hi);
+  *sum = _mm512_add_epi16(a, t);
+  *diff = _mm512_sub_epi16(a, t);
+}
+
+static void ntt_head_mont_lazy_raw_avx512(poly256 f) {
+  /* Keep l7 through l5 in the eight ZMM blocks loaded below. */
+  __m512i x0 = _mm512_loadu_si512((const void *)(f + 0 * 32));
+  __m512i x1 = _mm512_loadu_si512((const void *)(f + 1 * 32));
+  __m512i x2 = _mm512_loadu_si512((const void *)(f + 2 * 32));
+  __m512i x3 = _mm512_loadu_si512((const void *)(f + 3 * 32));
+  __m512i x4 = _mm512_loadu_si512((const void *)(f + 4 * 32));
+  __m512i x5 = _mm512_loadu_si512((const void *)(f + 5 * 32));
+  __m512i x6 = _mm512_loadu_si512((const void *)(f + 6 * 32));
+  __m512i x7 = _mm512_loadu_si512((const void *)(f + 7 * 32));
+
+  __m512i zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[0];
+  __m512i zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[0];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x0, x4, zeta_lo, zeta_hi, &x0, &x4);
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x1, x5, zeta_lo, zeta_hi, &x1, &x5);
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x2, x6, zeta_lo, zeta_hi, &x2, &x6);
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x3, x7, zeta_lo, zeta_hi, &x3, &x7);
+
+  zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[1];
+  zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[1];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x0, x2, zeta_lo, zeta_hi, &x0, &x2);
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x1, x3, zeta_lo, zeta_hi, &x1, &x3);
+  zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[2];
+  zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[2];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x4, x6, zeta_lo, zeta_hi, &x4, &x6);
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x5, x7, zeta_lo, zeta_hi, &x5, &x7);
+
+  zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[3];
+  zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[3];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x0, x1, zeta_lo, zeta_hi, &x0, &x1);
+  zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[4];
+  zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[4];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x2, x3, zeta_lo, zeta_hi, &x2, &x3);
+  zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[5];
+  zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[5];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x4, x5, zeta_lo, zeta_hi, &x4, &x5);
+  zeta_lo = ZETA_NTT_HEAD_MONT_LO_AVX512[6];
+  zeta_hi = ZETA_NTT_HEAD_MONT_HI_AVX512[6];
+  ntt_head_mont_butterfly_i16x32_avx512(
+      x6, x7, zeta_lo, zeta_hi, &x6, &x7);
+
+  _mm512_storeu_si512((void *)(f + 0 * 32), x0);
+  _mm512_storeu_si512((void *)(f + 1 * 32), x1);
+  _mm512_storeu_si512((void *)(f + 2 * 32), x2);
+  _mm512_storeu_si512((void *)(f + 3 * 32), x3);
+  _mm512_storeu_si512((void *)(f + 4 * 32), x4);
+  _mm512_storeu_si512((void *)(f + 5 * 32), x5);
+  _mm512_storeu_si512((void *)(f + 6 * 32), x6);
+  _mm512_storeu_si512((void *)(f + 7 * 32), x7);
+
+  for (int start = 0, k = 7; start < N; start += 32, k++) {
+    __m256i zeta_lo_256 =
+        _mm512_castsi512_si256(ZETA_NTT_HEAD_MONT_LO_AVX512[k]);
+    __m256i zeta_hi_256 =
+        _mm512_castsi512_si256(ZETA_NTT_HEAD_MONT_HI_AVX512[k]);
+    __m256i a = _mm256_loadu_si256((const __m256i *)(f + start));
+    __m256i b = _mm256_loadu_si256((const __m256i *)(f + start + 16));
+    __m256i t =
+        ntt_mont_mul_precomp_i16x16(b, zeta_lo_256, zeta_hi_256);
+    _mm256_storeu_si256((__m256i *)(f + start), _mm256_add_epi16(a, t));
+    _mm256_storeu_si256((__m256i *)(f + start + 16),
+                         _mm256_sub_epi16(a, t));
+  }
+}
+#endif
+
+static void ntt_head_avx512(poly256 f) {
+  ntt_head_mont_lazy_raw_avx512(f);
+  ntt_canonicalize_signed_avx512(f);
+}
+
+static inline void ntt_inv_butterfly16_avx512(int16_t *a_ptr,
+                                              int16_t *b_ptr,
+                                              __m512i zeta) {
+  __m256i a16 = _mm256_loadu_si256((const __m256i *)a_ptr);
+  __m256i b16 = _mm256_loadu_si256((const __m256i *)b_ptr);
+  __m512i a = _mm512_cvtepu16_epi32(a16);
+  __m512i b = _mm512_cvtepu16_epi32(b16);
+  __m512i diff = mod_q_sub_i32x16(b, a);
+  __m512i t = mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(diff, zeta));
+  _mm256_storeu_si256((__m256i *)a_ptr,
+                      _mm512_cvtusepi32_epi16(mod_q_add_i32x16(a, b)));
+  _mm256_storeu_si256((__m256i *)b_ptr, _mm512_cvtusepi32_epi16(t));
+}
+
+static void ntt_inv_tail_avx512(poly256 f) {
+  int k = 0;
+  for (int log2len = 4; log2len <= 7; log2len++) {
+    int length = (1 << log2len);
+    for (int start = 0; start < N; start += (2 * length)) {
+      __m512i zeta = ZETA_NTT_INV_TAIL_AVX512[k++];
+      for (int j = 0; j < length; j += 16) {
+        ntt_inv_butterfly16_avx512(f + start + j, f + start + j + length,
+                                   zeta);
+      }
+    }
+  }
+}
+
+static inline void ntt_inv_before_final_avx512(poly256 out) {
+  ntt_inv_head_avx2(out);
+
+  int k = 0;
+  for (int log2len = 4; log2len <= 6; log2len++) {
+    int length = (1 << log2len);
+    for (int start = 0; start < N; start += (2 * length)) {
+      __m512i zeta = ZETA_NTT_INV_TAIL_AVX512[k++];
+      for (int j = 0; j < length; j += 16) {
+        ntt_inv_butterfly16_avx512(out + start + j,
+                                   out + start + j + length, zeta);
+      }
+    }
+  }
+}
+
+static inline void ntt_inv_sub_from_fused_final_avx512(
+    const poly256 minuend, poly256 out) {
+  ntt_inv_before_final_avx512(out);
+
+  const __m512i scale = _mm512_set1_epi32(3303);
+  const uint16_t zeta_scaled = mod_q_reduce_ntt_u32((uint32_t)ZETA[1] * 3303u);
+  const __m512i zeta_scale = _mm512_set1_epi32(zeta_scaled);
+  for (int j = 0; j < N / 2; j += 16) {
+    __m512i a = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(out + j)));
+    __m512i b = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(out + N / 2 + j)));
+    __m512i sum = mod_q_add_i32x16(a, b);
+    __m512i diff = mod_q_sub_i32x16(b, a);
+    __m512i scaled0 =
+        mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(sum, scale));
+    __m512i scaled1 =
+        mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(diff, zeta_scale));
+    __m512i m0 = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(minuend + j)));
+    __m512i m1 = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(minuend + N / 2 + j)));
+    _mm256_storeu_si256((__m256i *)(out + j),
+                        _mm512_cvtusepi32_epi16(
+                            mod_q_sub_i32x16(m0, scaled0)));
+    _mm256_storeu_si256((__m256i *)(out + N / 2 + j),
+                        _mm512_cvtusepi32_epi16(
+                            mod_q_sub_i32x16(m1, scaled1)));
+  }
+}
+
+static inline void ntt_inv_add_final_chunk_avx512(
+    const int16_t *add_lo, const int16_t *add_hi,
+    int16_t *out_lo, int16_t *out_hi,
+    __m512i scale, __m512i zeta_scale) {
+  __m512i a = _mm512_cvtepu16_epi32(
+      _mm256_loadu_si256((const __m256i *)out_lo));
+  __m512i b = _mm512_cvtepu16_epi32(
+      _mm256_loadu_si256((const __m256i *)out_hi));
+  __m512i sum = mod_q_add_i32x16(a, b);
+  __m512i diff = mod_q_sub_i32x16(b, a);
+  __m512i scaled0 =
+      mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(sum, scale));
+  __m512i scaled1 =
+      mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(diff, zeta_scale));
+  __m512i add0 = _mm512_cvtepu16_epi32(
+      _mm256_loadu_si256((const __m256i *)add_lo));
+  __m512i add1 = _mm512_cvtepu16_epi32(
+      _mm256_loadu_si256((const __m256i *)add_hi));
+  _mm256_storeu_si256((__m256i *)out_lo,
+                      _mm512_cvtusepi32_epi16(
+                          mod_q_add_i32x16(scaled0, add0)));
+  _mm256_storeu_si256((__m256i *)out_hi,
+                      _mm512_cvtusepi32_epi16(
+                          mod_q_add_i32x16(scaled1, add1)));
+}
+
+static inline void ntt_inv_add3_fused_final_avx512(
+    const poly256 add0, const poly256 add1, const poly256 add2,
+    poly256 out0, poly256 out1, poly256 out2) {
+  const __m512i scale = _mm512_set1_epi32(3303);
+  const uint16_t zeta_scaled = mod_q_reduce_ntt_u32((uint32_t)ZETA[1] * 3303u);
+  const __m512i zeta_scale = _mm512_set1_epi32(zeta_scaled);
+  for (int j = 0; j < N / 2; j += 16) {
+    ntt_inv_add_final_chunk_avx512(add0 + j, add0 + N / 2 + j,
+                                   out0 + j, out0 + N / 2 + j,
+                                   scale, zeta_scale);
+    ntt_inv_add_final_chunk_avx512(add1 + j, add1 + N / 2 + j,
+                                   out1 + j, out1 + N / 2 + j,
+                                   scale, zeta_scale);
+    ntt_inv_add_final_chunk_avx512(add2 + j, add2 + N / 2 + j,
+                                   out2 + j, out2 + N / 2 + j,
+                                   scale, zeta_scale);
+  }
+}
+
+static inline void ntt_inv_add_fused_final_single_avx512(
+    const poly256 add, poly256 out) {
+  ntt_inv_before_final_avx512(out);
+
+  const __m512i scale = _mm512_set1_epi32(3303);
+  const uint16_t zeta_scaled = mod_q_reduce_ntt_u32((uint32_t)ZETA[1] * 3303u);
+  const __m512i zeta_scale = _mm512_set1_epi32(zeta_scaled);
+  for (int j = 0; j < N / 2; j += 16) {
+    ntt_inv_add_final_chunk_avx512(add + j, add + N / 2 + j,
+                                   out + j, out + N / 2 + j,
+                                   scale, zeta_scale);
+  }
+}
+
+static inline __m512i ntt_inv_scale16_avx512(const int16_t *p,
+                                             __m512i scale) {
+  __m512i x = _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)p));
+  return mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(x, scale));
+}
+
+static void ntt_inv_scale_avx512(poly256 out) {
+  const __m512i scale = _mm512_set1_epi32(3303);
+  for (int i = 0; i < N; i += 16) {
+    _mm256_storeu_si256((__m256i *)(out + i),
+                        _mm512_cvtusepi32_epi16(
+                            ntt_inv_scale16_avx512(out + i, scale)));
+  }
+}
+
+static void ntt_inv_add_scale_avx512(const poly256 add, poly256 out) {
+  const __m512i scale = _mm512_set1_epi32(3303);
+  for (int i = 0; i < N; i += 16) {
+    __m512i scaled = ntt_inv_scale16_avx512(out + i, scale);
+    __m512i a = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(add + i)));
+    _mm256_storeu_si256((__m256i *)(out + i),
+                        _mm512_cvtusepi32_epi16(
+                            mod_q_add_i32x16(scaled, a)));
+  }
+}
+
+static void ntt_inv_add2_scale_avx512(const poly256 add0,
+                                      const poly256 add1,
+                                      poly256 out) {
+  const __m512i scale = _mm512_set1_epi32(3303);
+  for (int i = 0; i < N; i += 16) {
+    __m512i scaled = ntt_inv_scale16_avx512(out + i, scale);
+    __m512i a0 = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(add0 + i)));
+    __m512i a1 = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(add1 + i)));
+    __m512i sum = mod_q_add_i32x16(mod_q_add_i32x16(scaled, a0), a1);
+    _mm256_storeu_si256((__m256i *)(out + i), _mm512_cvtusepi32_epi16(sum));
+  }
+}
+
+static void ntt_inv_sub_from_scale_avx512(const poly256 minuend,
+                                          poly256 out) {
+  const __m512i scale = _mm512_set1_epi32(3303);
+  for (int i = 0; i < N; i += 16) {
+    __m512i scaled = ntt_inv_scale16_avx512(out + i, scale);
+    __m512i m = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(minuend + i)));
+    _mm256_storeu_si256((__m256i *)(out + i),
+                        _mm512_cvtusepi32_epi16(
+                            mod_q_sub_i32x16(m, scaled)));
+  }
+}
+#endif
+
+static inline void ntt_butterfly8_avx2(int16_t *a_ptr, int16_t *b_ptr,
+                                       __m256i zeta) {
+  __m128i a16 = _mm_loadu_si128((const __m128i *)a_ptr);
+  __m128i b16 = _mm_loadu_si128((const __m128i *)b_ptr);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  _mm_storeu_si128((__m128i *)a_ptr, pack_i32x8_to_i16x8(mod_q_add_i32x8(a, t)));
+  _mm_storeu_si128((__m128i *)b_ptr, pack_i32x8_to_i16x8(mod_q_sub_i32x8(a, t)));
+}
+
+static inline __m128i load_i16x4_pair(const int16_t *a, const int16_t *b) {
+  __m128i lo = _mm_loadl_epi64((const __m128i *)a);
+  __m128i hi = _mm_loadl_epi64((const __m128i *)b);
+  return _mm_unpacklo_epi64(lo, hi);
+}
+
+static inline void store_i16x4_pair(int16_t *a, int16_t *b, __m128i v) {
+  _mm_storel_epi64((__m128i *)a, v);
+  _mm_storel_epi64((__m128i *)b, _mm_srli_si128(v, 8));
+}
+
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+static inline __m256i load_i16x4_quad(const int16_t *a0, const int16_t *a1,
+                                      const int16_t *a2, const int16_t *a3) {
+  __m256i v = _mm256_castsi128_si256(load_i16x4_pair(a0, a1));
+  return _mm256_inserti128_si256(v, load_i16x4_pair(a2, a3), 1);
+}
+
+static inline void store_i16x4_quad(int16_t *a0, int16_t *a1,
+                                    int16_t *a2, int16_t *a3,
+                                    __m256i v) {
+  store_i16x4_pair(a0, a1, _mm256_castsi256_si128(v));
+  store_i16x4_pair(a2, a3, _mm256_extracti128_si256(v, 1));
+}
+
+static inline void ntt_butterfly4x4_avx512(int16_t *a0, int16_t *b0,
+                                           int16_t *a1, int16_t *b1,
+                                           int16_t *a2, int16_t *b2,
+                                           int16_t *a3, int16_t *b3,
+                                           __m512i zeta) {
+  __m512i a = _mm512_cvtepu16_epi32(load_i16x4_quad(a0, a1, a2, a3));
+  __m512i b = _mm512_cvtepu16_epi32(load_i16x4_quad(b0, b1, b2, b3));
+  __m512i t = mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(b, zeta));
+  store_i16x4_quad(a0, a1, a2, a3,
+                   _mm512_cvtusepi32_epi16(mod_q_add_i32x16(a, t)));
+  store_i16x4_quad(b0, b1, b2, b3,
+                   _mm512_cvtusepi32_epi16(mod_q_sub_i32x16(a, t)));
+}
+#endif
+
+static inline void ntt_butterfly4x2_avx2(int16_t *a0, int16_t *b0,
+                                         int16_t *a1, int16_t *b1,
+                                         __m256i zeta) {
+  __m128i a16 = load_i16x4_pair(a0, a1);
+  __m128i b16 = load_i16x4_pair(b0, b1);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  store_i16x4_pair(a0, a1, pack_i32x8_to_i16x8(mod_q_add_i32x8(a, t)));
+  store_i16x4_pair(b0, b1, pack_i32x8_to_i16x8(mod_q_sub_i32x8(a, t)));
+}
+
+static inline __m128i load_i16x2_quad(const int16_t *a0, const int16_t *a1,
+                                      const int16_t *a2, const int16_t *a3) {
+  __m128i v0 = _mm_loadu_si32((const void *)a0);
+  __m128i v1 = _mm_loadu_si32((const void *)a1);
+  __m128i v2 = _mm_loadu_si32((const void *)a2);
+  __m128i v3 = _mm_loadu_si32((const void *)a3);
+  return _mm_unpacklo_epi64(_mm_unpacklo_epi32(v0, v1),
+                            _mm_unpacklo_epi32(v2, v3));
+}
+
+static inline void store_i16x2_quad(int16_t *a0, int16_t *a1, int16_t *a2,
+                                    int16_t *a3, __m128i v) {
+  _mm_storeu_si32((void *)a0, v);
+  _mm_storeu_si32((void *)a1, _mm_srli_si128(v, 4));
+  _mm_storeu_si32((void *)a2, _mm_srli_si128(v, 8));
+  _mm_storeu_si32((void *)a3, _mm_srli_si128(v, 12));
+}
+
+static inline void ntt_butterfly2x4_avx2(int16_t *a0, int16_t *b0,
+                                         int16_t *a1, int16_t *b1,
+                                         int16_t *a2, int16_t *b2,
+                                         int16_t *a3, int16_t *b3,
+                                         __m256i zeta) {
+  __m128i a16 = load_i16x2_quad(a0, a1, a2, a3);
+  __m128i b16 = load_i16x2_quad(b0, b1, b2, b3);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  store_i16x2_quad(a0, a1, a2, a3,
+                   pack_i32x8_to_i16x8(mod_q_add_i32x8(a, t)));
+  store_i16x2_quad(b0, b1, b2, b3,
+                   pack_i32x8_to_i16x8(mod_q_sub_i32x8(a, t)));
+}
+
+static inline void ntt_butterfly2x4_lazy_avx2(int16_t *a0, int16_t *b0,
+                                              int16_t *a1, int16_t *b1,
+                                              int16_t *a2, int16_t *b2,
+                                              int16_t *a3, int16_t *b3,
+                                              __m256i zeta) {
+  const __m256i q = _mm256_set1_epi32(Q);
+  __m128i a16 = load_i16x2_quad(a0, a1, a2, a3);
+  __m128i b16 = load_i16x2_quad(b0, b1, b2, b3);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  store_i16x2_quad(a0, a1, a2, a3,
+                   pack_i32x8_to_i16x8(_mm256_add_epi32(a, t)));
+  store_i16x2_quad(b0, b1, b2, b3,
+                   pack_i32x8_to_i16x8(_mm256_sub_epi32(
+                       _mm256_add_epi32(a, q), t)));
+}
+
+static inline void ntt_reduce_once_avx2(poly256 f) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
+  for (int i = 0; i < N; i += 16) {
+    __m256i v = _mm256_loadu_si256((const __m256i *)(const void *)(f + i));
+    __m256i ge_q = _mm256_cmpgt_epi16(v, q_minus_1);
+    v = _mm256_sub_epi16(v, _mm256_and_si256(ge_q, q));
+    _mm256_storeu_si256((__m256i *)(void *)(f + i), v);
+  }
+}
+
+static void ntt_tail_avx2(poly256 f) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+    ntt_butterfly8x2_avx512(f + start, f + start + 8,
+                            f + start + 16, f + start + 24,
+                            ZETA_NTT_TAIL_L3X2[i]);
+  }
+#else
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_butterfly8_avx2(f + start, f + start + 8, ZETA_NTT_TAIL_L3[i]);
+  }
+#endif
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+    ntt_butterfly4x4_avx512(f + start, f + start + 4,
+                            f + start + 8, f + start + 12,
+                            f + start + 16, f + start + 20,
+                            f + start + 24, f + start + 28,
+                            ZETA_NTT_TAIL_L2X2[i]);
+  }
+#else
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_butterfly4x2_avx2(f + start, f + start + 4,
+                          f + start + 8, f + start + 12,
+                          ZETA_NTT_TAIL_L2[i]);
+  }
+#endif
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+    ntt_butterfly2x4_avx2(f + start, f + start + 2,
+                          f + start + 4, f + start + 6,
+                          f + start + 8, f + start + 10,
+                          f + start + 12, f + start + 14,
+                          ZETA_NTT_TAIL_L1[i]);
+#else
+    ntt_butterfly2x4_lazy_avx2(f + start, f + start + 2,
+                               f + start + 4, f + start + 6,
+                               f + start + 8, f + start + 10,
+                               f + start + 12, f + start + 14,
+                               ZETA_NTT_TAIL_L1[i]);
+#endif
+  }
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+  ntt_reduce_once_avx2(f);
+#endif
+}
+
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+static void ntt_tail_lazy_mul_input_avx2(poly256 f) {
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_butterfly8_avx2(f + start, f + start + 8, ZETA_NTT_TAIL_L3[i]);
+  }
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_butterfly4x2_avx2(f + start, f + start + 4,
+                          f + start + 8, f + start + 12,
+                          ZETA_NTT_TAIL_L2[i]);
+  }
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_butterfly2x4_lazy_avx2(f + start, f + start + 2,
+                               f + start + 4, f + start + 6,
+                               f + start + 8, f + start + 10,
+                               f + start + 12, f + start + 14,
+                               ZETA_NTT_TAIL_L1[i]);
+  }
+}
+#endif
+
+static inline void ntt_inv_butterfly8_avx2(int16_t *a_ptr, int16_t *b_ptr,
+                                           __m256i zeta) {
+  __m128i a16 = _mm_loadu_si128((const __m128i *)a_ptr);
+  __m128i b16 = _mm_loadu_si128((const __m128i *)b_ptr);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i diff = mod_q_sub_i32x8(b, a);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(diff, zeta));
+  _mm_storeu_si128((__m128i *)a_ptr, pack_i32x8_to_i16x8(mod_q_add_i32x8(a, b)));
+  _mm_storeu_si128((__m128i *)b_ptr, pack_i32x8_to_i16x8(t));
+}
+
+static inline void ntt_inv_butterfly4x2_avx2(int16_t *a0, int16_t *b0,
+                                             int16_t *a1, int16_t *b1,
+                                             __m256i zeta) {
+  __m128i a16 = load_i16x4_pair(a0, a1);
+  __m128i b16 = load_i16x4_pair(b0, b1);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i diff = mod_q_sub_i32x8(b, a);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(diff, zeta));
+  store_i16x4_pair(a0, a1, pack_i32x8_to_i16x8(mod_q_add_i32x8(a, b)));
+  store_i16x4_pair(b0, b1, pack_i32x8_to_i16x8(t));
+}
+
+static inline void ntt_inv_butterfly2x4_avx2(int16_t *a0, int16_t *b0,
+                                             int16_t *a1, int16_t *b1,
+                                             int16_t *a2, int16_t *b2,
+                                             int16_t *a3, int16_t *b3,
+                                             __m256i zeta) {
+  __m128i a16 = load_i16x2_quad(a0, a1, a2, a3);
+  __m128i b16 = load_i16x2_quad(b0, b1, b2, b3);
+  __m256i a = _mm256_cvtepu16_epi32(a16);
+  __m256i b = _mm256_cvtepu16_epi32(b16);
+  __m256i diff = mod_q_sub_i32x8(b, a);
+  __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(diff, zeta));
+  store_i16x2_quad(a0, a1, a2, a3,
+                   pack_i32x8_to_i16x8(mod_q_add_i32x8(a, b)));
+  store_i16x2_quad(b0, b1, b2, b3, pack_i32x8_to_i16x8(t));
+}
+
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+static void ntt_inv_head_l1_block_avx2(poly256 f) {
+  const __m128i shuf_a = _mm_setr_epi8(
+      0, 1, 2, 3, 8, 9, 10, 11, -1, -1, -1, -1, -1, -1, -1, -1);
+  const __m128i shuf_b = _mm_setr_epi8(
+      4, 5, 6, 7, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1);
+
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    __m128i lo = _mm_loadu_si128((const __m128i *)(f + start));
+    __m128i hi = _mm_loadu_si128((const __m128i *)(f + start + 8));
+    __m128i a16 = _mm_unpacklo_epi64(_mm_shuffle_epi8(lo, shuf_a),
+                                     _mm_shuffle_epi8(hi, shuf_a));
+    __m128i b16 = _mm_unpacklo_epi64(_mm_shuffle_epi8(lo, shuf_b),
+                                     _mm_shuffle_epi8(hi, shuf_b));
+    __m256i a = _mm256_cvtepu16_epi32(a16);
+    __m256i b = _mm256_cvtepu16_epi32(b16);
+    __m256i diff = mod_q_sub_i32x8(b, a);
+    __m256i t = mod_q_reduce_ntt_u32x8(
+        _mm256_mullo_epi32(diff, ZETA_NTT_INV_HEAD_L1[i]));
+    __m128i sum16 = pack_i32x8_to_i16x8(mod_q_add_i32x8(a, b));
+    __m128i t16 = pack_i32x8_to_i16x8(t);
+    _mm_storeu_si128((__m128i *)(f + start),
+                     _mm_unpacklo_epi32(sum16, t16));
+    _mm_storeu_si128((__m128i *)(f + start + 8),
+                     _mm_unpackhi_epi32(sum16, t16));
+  }
+}
+
+static void ntt_inv_head_l2_block_avx2(poly256 f) {
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    __m128i lo = _mm_loadu_si128((const __m128i *)(f + start));
+    __m128i hi = _mm_loadu_si128((const __m128i *)(f + start + 8));
+    __m128i a16 = _mm_unpacklo_epi64(lo, hi);
+    __m128i b16 = _mm_unpackhi_epi64(lo, hi);
+    __m256i a = _mm256_cvtepu16_epi32(a16);
+    __m256i b = _mm256_cvtepu16_epi32(b16);
+    __m256i diff = mod_q_sub_i32x8(b, a);
+    __m256i t = mod_q_reduce_ntt_u32x8(
+        _mm256_mullo_epi32(diff, ZETA_NTT_INV_HEAD_L2[i]));
+    __m128i sum16 = pack_i32x8_to_i16x8(mod_q_add_i32x8(a, b));
+    __m128i t16 = pack_i32x8_to_i16x8(t);
+    _mm_storeu_si128((__m128i *)(f + start),
+                     _mm_unpacklo_epi64(sum16, t16));
+    _mm_storeu_si128((__m128i *)(f + start + 8),
+                     _mm_unpackhi_epi64(sum16, t16));
+  }
+}
+#endif
+
+static void ntt_inv_head_avx2(poly256 f) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_inv_butterfly2x4_avx2(f + start, f + start + 2,
+                              f + start + 4, f + start + 6,
+                              f + start + 8, f + start + 10,
+                              f + start + 12, f + start + 14,
+                              ZETA_NTT_INV_HEAD_L1[i]);
+  }
+#else
+  ntt_inv_head_l1_block_avx2(f);
+#endif
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_inv_butterfly4x2_avx2(f + start, f + start + 4,
+                              f + start + 8, f + start + 12,
+                              ZETA_NTT_INV_HEAD_L2[i]);
+  }
+#else
+  ntt_inv_head_l2_block_avx2(f);
+#endif
+  for (int start = 0, i = 0; start < N; start += 16, i++) {
+    ntt_inv_butterfly8_avx2(f + start, f + start + 8,
+                            ZETA_NTT_INV_HEAD_L3[i]);
+  }
+}
+#endif
+
+#if defined(__clang__)
+/* Generated constants remove both startup work and the readiness branch. */
+static inline void ensure_ntt_roots(void) {
+}
+#else
+/**
+ * bitrev7 helper
+ * This function performs a bit reversal operation
+ * on the lowest 7 bits of the intput n.
+ */
+static inline uint16_t bitrev7(uint16_t n) {
+  uint16_t r = 0;
+  for (int i = 0; i < 7; i++) {
+    r <<= 1;
+    r |= (n >> i) & 1;
+  }
+  return r;
+}
+
+/**
+ * This modexp function uses exponentiation by squarting
+ * algorithm for \(O\log \text{exp}\)
+ */
+static inline uint16_t modexp(uint16_t base, uint16_t exp) {
+  uint32_t result = 1;
+  uint32_t cur = base;
+  while (exp > 0) {
+    if (exp % 2 == 1) {
+      result = (result * cur) % Q;
+    }
+    cur = (cur * cur) % Q;
+    exp /= 2;
+  }
+  return (uint16_t)result;
+}
+
+#if defined(__AVX2__)
+static void ntt_mont_factor(uint16_t zeta_normal, int16_t *zeta_lo,
+                            int16_t *zeta_hi) {
+  const uint32_t mont = 65536u % Q;
+  const uint16_t qinv = (uint16_t)-3327;
+  int32_t zeta = (int32_t)(((uint32_t)zeta_normal * mont) % Q);
+  if (zeta > Q / 2) zeta -= Q;
+  *zeta_lo =
+      (int16_t)(uint16_t)((uint32_t)(uint16_t)zeta * (uint32_t)qinv);
+  *zeta_hi = (int16_t)zeta;
+}
+#endif
+
+/**
+ * ntt_roots initialization computes:
+ * ZETA[k] = 17^(bitrev7(k)) mod Q,
+ ** GAMMA[k] = 17^(2*bitrev7(k)+1) mod Q.
+ */
+#if defined(__GNUC__) && !defined(__clang__)
+/* Keep GCC's global loop-unrolling policy out of one-time table setup. */
+static MLKEM_NOINLINE __attribute__((cold, optimize("Os"))) void
+init_ntt_roots(void) {
+#else
+static void init_ntt_roots(void) {
+#endif
+  for (int i = 0; i < 128; i++) {
+    uint16_t e1 = bitrev7((uint16_t)i);
+    ZETA[i] = modexp(17, e1);
+    uint16_t e2 = (uint16_t)(2 * e1 + 1);
+    GAMMA[i] = modexp(17, e2);
+  }
+#if defined(__AVX2__)
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+#if !defined(__clang__)
+#pragma GCC unroll 1
+#endif
+  for (int i = 0; i < 128; i++) {
+#if defined(__clang__)
+    ntt_mont_factor(GAMMA[i], &GAMMA_MONT_LO_CLANG_AVX512[i],
+                    &GAMMA_MONT_HI_CLANG_AVX512[i]);
+#else
+    int16_t gamma_lo_unused;
+    ntt_mont_factor(GAMMA[i], &gamma_lo_unused,
+                    &GAMMA_MONT_HI_GCC_AVX512[i]);
+#endif
+  }
+#endif
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+  for (int i = 0; i < 15; i++) {
+    int16_t zeta_lo, zeta_hi;
+    ntt_mont_factor(ZETA[i + 1], &zeta_lo, &zeta_hi);
+    ZETA_NTT_HEAD_MONT_LO[i] = _mm256_set1_epi16(zeta_lo);
+    ZETA_NTT_HEAD_MONT_HI[i] = _mm256_set1_epi16(zeta_hi);
+  }
+#endif
+  for (int level = 0; level < 3; level++) {
+    int base = 16 << level;
+    int repeat = 8 >> level;
+    int zetas_per_vector = 2 << level;
+    for (int i = 0; i < 8; i++) {
+      int16_t lo[16], hi[16];
+      for (int lane = 0; lane < 16; lane++) {
+        int zeta_idx = base + i * zetas_per_vector + lane / repeat;
+        ntt_mont_factor(ZETA[zeta_idx], &lo[lane], &hi[lane]);
+      }
+      ZETA_NTT_TAIL_MONT_LO[level][i] =
+          _mm256_loadu_si256((const __m256i *)(const void *)lo);
+      ZETA_NTT_TAIL_MONT_HI[level][i] =
+          _mm256_loadu_si256((const __m256i *)(const void *)hi);
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+      ZETA_NTT_TAIL_MONT_LO_AVX512[level][i] =
+          ntt_dup_mont_factor_i16x16_avx512(
+              ZETA_NTT_TAIL_MONT_LO[level][i]);
+      ZETA_NTT_TAIL_MONT_HI_AVX512[level][i] =
+          ntt_dup_mont_factor_i16x16_avx512(
+              ZETA_NTT_TAIL_MONT_HI[level][i]);
+#endif
+    }
+  }
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+  for (int level = 0; level < 3; level++) {
+    int base = 127 >> level;
+    int repeat = 2 << level;
+    int zetas_per_vector = 8 >> level;
+    for (int i = 0; i < 8; i++) {
+      int16_t lo[16], hi[16];
+      for (int lane = 0; lane < 16; lane++) {
+        int zeta_idx = base - i * zetas_per_vector - lane / repeat;
+        ntt_mont_factor(ZETA[zeta_idx], &lo[lane], &hi[lane]);
+      }
+      ZETA_NTT_INV_MONT_LO[level][i] =
+          _mm256_loadu_si256((const __m256i *)(const void *)lo);
+      ZETA_NTT_INV_MONT_HI[level][i] =
+          _mm256_loadu_si256((const __m256i *)(const void *)hi);
+    }
+  }
+
+  for (int level = 3; level < 6; level++) {
+    int base = 15 >> (level - 3);
+    int count = 8 >> (level - 3);
+    for (int i = 0; i < count; i++) {
+      int16_t zeta_lo, zeta_hi;
+      ntt_mont_factor(ZETA[base - i], &zeta_lo, &zeta_hi);
+      ZETA_NTT_INV_MONT_LO[level][i] = _mm256_set1_epi16(zeta_lo);
+      ZETA_NTT_INV_MONT_HI[level][i] = _mm256_set1_epi16(zeta_hi);
+    }
+  }
+
+  int16_t scale_lo, scale_hi, zeta_scale_lo, zeta_scale_hi;
+  uint16_t zeta_scale =
+      mod_q_reduce_ntt_u32((uint32_t)ZETA[1] * 3303u);
+  ntt_mont_factor(3303, &scale_lo, &scale_hi);
+  ntt_mont_factor(zeta_scale, &zeta_scale_lo, &zeta_scale_hi);
+  ZETA_NTT_INV_MONT_SCALE_LO = _mm256_set1_epi16(scale_lo);
+  ZETA_NTT_INV_MONT_SCALE_HI = _mm256_set1_epi16(scale_hi);
+  ZETA_NTT_INV_MONT_ZETA_SCALE_LO = _mm256_set1_epi16(zeta_scale_lo);
+  ZETA_NTT_INV_MONT_ZETA_SCALE_HI = _mm256_set1_epi16(zeta_scale_hi);
+#endif
+  for (int i = 0; i < 16; i++) {
+    ZETA_NTT_TAIL_L3[i] = _mm256_set1_epi32(ZETA[16 + i]);
+    int k2 = 32 + 2 * i;
+    ZETA_NTT_TAIL_L2[i] = _mm256_setr_epi32(ZETA[k2], ZETA[k2],
+                                            ZETA[k2], ZETA[k2],
+                                            ZETA[k2 + 1], ZETA[k2 + 1],
+                                            ZETA[k2 + 1], ZETA[k2 + 1]);
+    int k1 = 64 + 4 * i;
+    ZETA_NTT_TAIL_L1[i] = _mm256_setr_epi32(ZETA[k1], ZETA[k1],
+                                            ZETA[k1 + 1], ZETA[k1 + 1],
+                                            ZETA[k1 + 2], ZETA[k1 + 2],
+                                            ZETA[k1 + 3], ZETA[k1 + 3]);
+
+    int inv_k1 = 127 - 4 * i;
+    ZETA_NTT_INV_HEAD_L1[i] = _mm256_setr_epi32(
+        ZETA[inv_k1], ZETA[inv_k1], ZETA[inv_k1 - 1], ZETA[inv_k1 - 1],
+        ZETA[inv_k1 - 2], ZETA[inv_k1 - 2], ZETA[inv_k1 - 3],
+        ZETA[inv_k1 - 3]);
+    int inv_k2 = 63 - 2 * i;
+    ZETA_NTT_INV_HEAD_L2[i] = _mm256_setr_epi32(
+        ZETA[inv_k2], ZETA[inv_k2], ZETA[inv_k2], ZETA[inv_k2],
+        ZETA[inv_k2 - 1], ZETA[inv_k2 - 1], ZETA[inv_k2 - 1],
+        ZETA[inv_k2 - 1]);
+    ZETA_NTT_INV_HEAD_L3[i] = _mm256_set1_epi32(ZETA[31 - i]);
+  }
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  for (int i = 0; i < 15; i++) {
+    int16_t zeta_lo, zeta_hi;
+    ntt_mont_factor(ZETA[i + 1], &zeta_lo, &zeta_hi);
+    ZETA_NTT_HEAD_MONT_LO_AVX512[i] = _mm512_set1_epi16(zeta_lo);
+    ZETA_NTT_HEAD_MONT_HI_AVX512[i] = _mm512_set1_epi16(zeta_hi);
+    ZETA_NTT_INV_TAIL_AVX512[i] = _mm512_set1_epi32(ZETA[15 - i]);
+  }
+  for (int level = 0; level < 4; level++) {
+    int length = 2 << level;
+    int groups_per_block = 32 / (2 * length);
+    int base = 127 >> level;
+    for (int block = 0; block < 8; block++) {
+      int16_t lo[32], hi[32];
+      for (int lane = 0; lane < 32; lane++) {
+        int zeta_idx =
+            base - block * groups_per_block - lane / (2 * length);
+        ntt_mont_factor(ZETA[zeta_idx], &lo[lane], &hi[lane]);
+      }
+      ZETA_NTT_INV_MONT_LO_AVX512[level][block] =
+          _mm512_loadu_si512((const void *)lo);
+      ZETA_NTT_INV_MONT_HI_AVX512[level][block] =
+          _mm512_loadu_si512((const void *)hi);
+    }
+  }
+
+  for (int level = 4; level < 6; level++) {
+    int base = 127 >> level;
+    int count = 1 << (6 - level);
+    for (int i = 0; i < count; i++) {
+      int16_t zeta_lo, zeta_hi;
+      ntt_mont_factor(ZETA[base - i], &zeta_lo, &zeta_hi);
+      ZETA_NTT_INV_MONT_LO_AVX512[level][i] =
+          _mm512_set1_epi16(zeta_lo);
+      ZETA_NTT_INV_MONT_HI_AVX512[level][i] =
+          _mm512_set1_epi16(zeta_hi);
+    }
+  }
+
+  int16_t scale_lo, scale_hi, zeta_scale_lo, zeta_scale_hi;
+  uint16_t zeta_scale =
+      mod_q_reduce_ntt_u32((uint32_t)ZETA[1] * 3303u);
+  ntt_mont_factor(3303, &scale_lo, &scale_hi);
+  ntt_mont_factor(zeta_scale, &zeta_scale_lo, &zeta_scale_hi);
+  ZETA_NTT_INV_MONT_SCALE_LO_AVX512 = _mm512_set1_epi16(scale_lo);
+  ZETA_NTT_INV_MONT_SCALE_HI_AVX512 = _mm512_set1_epi16(scale_hi);
+  ZETA_NTT_INV_MONT_ZETA_SCALE_LO_AVX512 =
+      _mm512_set1_epi16(zeta_scale_lo);
+  ZETA_NTT_INV_MONT_ZETA_SCALE_HI_AVX512 =
+      _mm512_set1_epi16(zeta_scale_hi);
+
+  for (int i = 0; i < 8; i++) {
+    int k = 16 + 2 * i;
+    ZETA_NTT_TAIL_L3X2[i] = _mm512_setr_epi32(
+        ZETA[k], ZETA[k], ZETA[k], ZETA[k],
+        ZETA[k], ZETA[k], ZETA[k], ZETA[k],
+        ZETA[k + 1], ZETA[k + 1], ZETA[k + 1], ZETA[k + 1],
+        ZETA[k + 1], ZETA[k + 1], ZETA[k + 1], ZETA[k + 1]);
+
+    k = 32 + 4 * i;
+    ZETA_NTT_TAIL_L2X2[i] = _mm512_setr_epi32(
+        ZETA[k], ZETA[k], ZETA[k], ZETA[k],
+        ZETA[k + 1], ZETA[k + 1], ZETA[k + 1], ZETA[k + 1],
+        ZETA[k + 2], ZETA[k + 2], ZETA[k + 2], ZETA[k + 2],
+        ZETA[k + 3], ZETA[k + 3], ZETA[k + 3], ZETA[k + 3]);
+
+  }
+#endif
+#endif
+  NTT_ROOTS_READY = 1;
+}
+
+static inline void ensure_ntt_roots(void) {
+  if (!NTT_ROOTS_READY) {
+    init_ntt_roots();
+  }
+}
+#endif
+
+/**
+ * Adds two polynomials of type poly256 and
+ * stores the result in a output polynomial.
+ */
+static void poly256_add(const poly256 a, const poly256 b, poly256 out) {
+#if defined(__AVX2__)
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
+  for (int i = 0; i < N; i += 16) {
+    __m256i va = _mm256_loadu_si256((const __m256i *)(a + i));
+    __m256i vb = _mm256_loadu_si256((const __m256i *)(b + i));
+    __m256i sum = _mm256_add_epi16(va, vb);
+    __m256i ge_q = _mm256_cmpgt_epi16(sum, q_minus_1);
+    sum = _mm256_sub_epi16(sum, _mm256_and_si256(ge_q, q));
+    _mm256_storeu_si256((__m256i *)(out + i), sum);
+  }
+#else
+  for (int i = 0; i < N; i++) {
+    out[i] = mod_q_add_i16(a[i], b[i]);
+  }
+#endif
+}
+
+/**
+ * Substract two polynomials of type poly256 and
+ * stores the result in a output polynomial.
+ */
+static void poly256_sub(const poly256 a, const poly256 b, poly256 out) {
+#if defined(__AVX2__)
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  for (int i = 0; i < N; i += 16) {
+    __m256i va = _mm256_loadu_si256((const __m256i *)(a + i));
+    __m256i vb = _mm256_loadu_si256((const __m256i *)(b + i));
+    __m256i diff = _mm256_sub_epi16(va, vb);
+    __m256i neg = _mm256_srai_epi16(diff, 15);
+    _mm256_storeu_si256((__m256i *)(void *)(out + i),
+                        _mm256_add_epi16(diff, _mm256_and_si256(neg, q)));
+  }
+#else
+  for (int i = 0; i < N; i++) {
+    out[i] = mod_q_sub_i16(a[i], b[i]);
+  }
+#endif
+}
+
+#if defined(__AVX2__)
+static void ntt_canonicalize_signed_avx2(poly256 f) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
+  const __m256i barrett = MLKEM_AVX2_SET1_BARRETT_I16();
+  for (int i = 0; i < N; i += 16) {
+    __m256i v = _mm256_loadu_si256((const __m256i *)(const void *)(f + i));
+    __m256i quot = _mm256_srai_epi16(_mm256_mulhi_epi16(v, barrett), 10);
+    v = _mm256_sub_epi16(v, _mm256_mullo_epi16(quot, q));
+    /* The seven lazy stages prove -7Q < v < 8Q. Signed Barrett therefore
+       leaves [0,Q], so only the redundant Q representation needs removal. */
+    __m256i ge_q = _mm256_cmpgt_epi16(v, q_minus_1);
+    v = _mm256_sub_epi16(v, _mm256_and_si256(ge_q, q));
+    _mm256_storeu_si256((__m256i *)(void *)(f + i), v);
+  }
+}
+
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+static void ntt_head_mont_lazy_raw_avx2(poly256 f) {
+  int k = 0;
+  for (int log2len = 7; log2len > 3; log2len--) {
+    int length = 1 << log2len;
+    for (int start = 0; start < N; start += 2 * length) {
+      __m256i zeta_lo = ZETA_NTT_HEAD_MONT_LO[k];
+      __m256i zeta_hi = ZETA_NTT_HEAD_MONT_HI[k++];
+      for (int j = 0; j < length; j += 16) {
+        __m256i a = _mm256_loadu_si256(
+            (const __m256i *)(const void *)(f + start + j));
+        __m256i b = _mm256_loadu_si256(
+            (const __m256i *)(const void *)(f + start + j + length));
+        __m256i t = ntt_mont_mul_precomp_i16x16(b, zeta_lo, zeta_hi);
+        _mm256_storeu_si256((__m256i *)(void *)(f + start + j),
+                            _mm256_add_epi16(a, t));
+        _mm256_storeu_si256((__m256i *)(void *)(f + start + j + length),
+                            _mm256_sub_epi16(a, t));
+      }
+    }
+  }
+}
+#endif
+
+static inline __m256i load_i16x4_quad_avx2(const int16_t *a0,
+                                            const int16_t *a1,
+                                            const int16_t *a2,
+                                            const int16_t *a3) {
+  __m256i v = _mm256_castsi128_si256(load_i16x4_pair(a0, a1));
+  return _mm256_inserti128_si256(v, load_i16x4_pair(a2, a3), 1);
+}
+
+static inline void store_i16x4_quad_avx2(int16_t *a0, int16_t *a1,
+                                          int16_t *a2, int16_t *a3,
+                                          __m256i v) {
+  store_i16x4_pair(a0, a1, _mm256_castsi256_si128(v));
+  store_i16x4_pair(a2, a3, _mm256_extracti128_si256(v, 1));
+}
+
+static inline __m256i load_i16x2_oct_avx2(
+    const int16_t *a0, const int16_t *a1, const int16_t *a2,
+    const int16_t *a3, const int16_t *a4, const int16_t *a5,
+    const int16_t *a6, const int16_t *a7) {
+  __m256i v = _mm256_castsi128_si256(load_i16x2_quad(a0, a1, a2, a3));
+  return _mm256_inserti128_si256(v, load_i16x2_quad(a4, a5, a6, a7), 1);
+}
+
+static inline void store_i16x2_oct_avx2(
+    int16_t *a0, int16_t *a1, int16_t *a2, int16_t *a3, int16_t *a4,
+    int16_t *a5, int16_t *a6, int16_t *a7, __m256i v) {
+  store_i16x2_quad(a0, a1, a2, a3, _mm256_castsi256_si128(v));
+  store_i16x2_quad(a4, a5, a6, a7, _mm256_extracti128_si256(v, 1));
+}
+
+#if !(defined(__clang__) && defined(__AVX512F__) && defined(__AVX512BW__))
+static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+    __m256i a = load_i16x8_pair(f + start + 16, f + start);
+    __m256i b = load_i16x8_pair(f + start + 24, f + start + 8);
+#else
+    __m256i a = load_i16x8_pair(f + start, f + start + 16);
+    __m256i b = load_i16x8_pair(f + start + 8, f + start + 24);
+#endif
+    __m256i t = ntt_mont_mul_precomp_i16x16(
+        b, MLKEM_NTT_TAIL_MONT_LO(0, i),
+        MLKEM_NTT_TAIL_MONT_HI(0, i));
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+    store_i16x8_pair(f + start + 16, f + start, _mm256_add_epi16(a, t));
+    store_i16x8_pair(f + start + 24, f + start + 8,
+                     _mm256_sub_epi16(a, t));
+#else
+    store_i16x8_pair(f + start, f + start + 16, _mm256_add_epi16(a, t));
+    store_i16x8_pair(f + start + 8, f + start + 24,
+                     _mm256_sub_epi16(a, t));
+#endif
+  }
+
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+    __m256i a = load_i16x4_quad_avx2(
+        f + start + 24, f + start + 16, f + start + 8, f + start);
+    __m256i b = load_i16x4_quad_avx2(f + start + 28, f + start + 20,
+                                     f + start + 12, f + start + 4);
+#else
+    __m256i a = load_i16x4_quad_avx2(
+        f + start, f + start + 8, f + start + 16, f + start + 24);
+    __m256i b = load_i16x4_quad_avx2(f + start + 4, f + start + 12,
+                                     f + start + 20, f + start + 28);
+#endif
+    __m256i t = ntt_mont_mul_precomp_i16x16(
+        b, MLKEM_NTT_TAIL_MONT_LO(1, i),
+        MLKEM_NTT_TAIL_MONT_HI(1, i));
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+    store_i16x4_quad_avx2(f + start + 24, f + start + 16, f + start + 8,
+                          f + start, _mm256_add_epi16(a, t));
+    store_i16x4_quad_avx2(f + start + 28, f + start + 20, f + start + 12,
+                          f + start + 4, _mm256_sub_epi16(a, t));
+#else
+    store_i16x4_quad_avx2(f + start, f + start + 8, f + start + 16,
+                          f + start + 24, _mm256_add_epi16(a, t));
+    store_i16x4_quad_avx2(f + start + 4, f + start + 12, f + start + 20,
+                          f + start + 28, _mm256_sub_epi16(a, t));
+#endif
+  }
+}
+
+static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
+  ntt_tail_before_l1_mont_lazy_raw_avx2(f);
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+    __m256i a = load_i16x2_oct_avx2(
+        f + start + 28, f + start + 24, f + start + 20, f + start + 16,
+        f + start + 12, f + start + 8, f + start + 4, f + start);
+    __m256i b = load_i16x2_oct_avx2(
+        f + start + 30, f + start + 26, f + start + 22, f + start + 18,
+        f + start + 14, f + start + 10, f + start + 6, f + start + 2);
+#else
+    __m256i a = load_i16x2_oct_avx2(
+        f + start, f + start + 4, f + start + 8, f + start + 12,
+        f + start + 16, f + start + 20, f + start + 24, f + start + 28);
+    __m256i b = load_i16x2_oct_avx2(
+        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
+        f + start + 18, f + start + 22, f + start + 26, f + start + 30);
+#endif
+    __m256i t = ntt_mont_mul_precomp_i16x16(
+        b, MLKEM_NTT_TAIL_MONT_LO(2, i),
+        MLKEM_NTT_TAIL_MONT_HI(2, i));
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+    store_i16x2_oct_avx2(
+        f + start + 28, f + start + 24, f + start + 20, f + start + 16,
+        f + start + 12, f + start + 8, f + start + 4, f + start,
+        _mm256_add_epi16(a, t));
+    store_i16x2_oct_avx2(
+        f + start + 30, f + start + 26, f + start + 22, f + start + 18,
+        f + start + 14, f + start + 10, f + start + 6, f + start + 2,
+        _mm256_sub_epi16(a, t));
+#else
+    store_i16x2_oct_avx2(
+        f + start, f + start + 4, f + start + 8, f + start + 12,
+        f + start + 16, f + start + 20, f + start + 24, f + start + 28,
+        _mm256_add_epi16(a, t));
+    store_i16x2_oct_avx2(
+        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
+        f + start + 18, f + start + 22, f + start + 26, f + start + 30,
+        _mm256_sub_epi16(a, t));
+#endif
+  }
+}
+#endif
+
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+static inline __m512i ntt_forward_level_i16x32_avx512(
+    __m512i x, __m512i partner, __m512i zeta_lo, __m512i zeta_hi,
+    __mmask32 diff_mask) {
+  __m512i a = _mm512_mask_mov_epi16(x, diff_mask, partner);
+  __m512i b = _mm512_mask_mov_epi16(partner, diff_mask, x);
+  __m512i t = ntt_mont_mul_precomp_i16x32_avx512(b, zeta_lo, zeta_hi);
+  __m512i sum = _mm512_add_epi16(a, t);
+  __m512i diff = _mm512_sub_epi16(a, t);
+  return _mm512_mask_mov_epi16(sum, diff_mask, diff);
+}
+
+static MLKEM_ALWAYS_INLINE void
+ntt_tail_mont_lazy_raw_avx512_impl(poly256 f, int shared_table) {
+  const __m512i swap_qword_pairs =
+      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
+  const __m512i swap_qword_quads =
+      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
+#if defined(__clang__)
+  (void)shared_table;
+#endif
+
+#if defined(__clang__)
+#define MLKEM_NTT_TAIL_MONT_LO_SELECT(level, index) \
+  MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(level, index)
+#define MLKEM_NTT_TAIL_MONT_HI_SELECT(level, index) \
+  MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(level, index)
+#else
+  (void)shared_table;
+#define MLKEM_NTT_TAIL_MONT_LO_SELECT(level, index) \
+  ZETA_NTT_TAIL_MONT_LO_AVX512[level][index]
+#define MLKEM_NTT_TAIL_MONT_HI_SELECT(level, index) \
+  ZETA_NTT_TAIL_MONT_HI_AVX512[level][index]
+#endif
+
+  /* Merge l3 through l1 while each contiguous 32-coefficient block is live. */
+  for (int block = 0; block < 8; block++) {
+    __m512i x = _mm512_loadu_si512((const void *)(f + 32 * block));
+    __m512i partner = _mm512_permutexvar_epi64(swap_qword_quads, x);
+    x = ntt_forward_level_i16x32_avx512(
+        x, partner, MLKEM_NTT_TAIL_MONT_LO_SELECT(0, block),
+        MLKEM_NTT_TAIL_MONT_HI_SELECT(0, block),
+        (__mmask32)0xff00ff00u);
+
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x);
+    x = ntt_forward_level_i16x32_avx512(
+        x, partner, MLKEM_NTT_TAIL_MONT_LO_SELECT(1, block),
+        MLKEM_NTT_TAIL_MONT_HI_SELECT(1, block),
+        (__mmask32)0xf0f0f0f0u);
+
+    partner = _mm512_rol_epi64(x, 32);
+    x = ntt_forward_level_i16x32_avx512(
+        x, partner, MLKEM_NTT_TAIL_MONT_LO_SELECT(2, block),
+        MLKEM_NTT_TAIL_MONT_HI_SELECT(2, block),
+        (__mmask32)0xccccccccu);
+    _mm512_storeu_si512((void *)(f + 32 * block), x);
+  }
+
+#undef MLKEM_NTT_TAIL_MONT_LO_SELECT
+#undef MLKEM_NTT_TAIL_MONT_HI_SELECT
+}
+
+#if defined(__clang__)
+/* Keygen transforms shat and ehat in pairs; expand each zeta pair once. */
+static MLKEM_NOINLINE __attribute__((minsize)) void
+ntt_tail_mont_lazy_raw_avx512_pair(poly256 f0, poly256 f1) {
+  const __m512i swap_qword_pairs =
+      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
+  const __m512i swap_qword_quads =
+      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
+
+#pragma clang loop unroll_count(2)
+  for (int block = 0; block < 8; block++) {
+    __m512i lo0 = ntt_expand_tail_mont_i16x32_avx512(
+        ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT +
+            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(0, block), 0);
+    __m512i hi0 = ntt_expand_tail_mont_i16x32_avx512(
+        ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT +
+            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(0, block), 0);
+    __m512i lo1 = ntt_expand_tail_mont_i16x32_avx512(
+        ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT +
+            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(1, block), 1);
+    __m512i hi1 = ntt_expand_tail_mont_i16x32_avx512(
+        ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT +
+            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(1, block), 1);
+    __m512i lo2 = ntt_expand_tail_mont_i16x32_avx512(
+        ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT +
+            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(2, block), 2);
+    __m512i hi2 = ntt_expand_tail_mont_i16x32_avx512(
+        ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT +
+            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(2, block), 2);
+    __m512i x0 = _mm512_loadu_si512((const void *)(f0 + 32 * block));
+    __m512i x1 = _mm512_loadu_si512((const void *)(f1 + 32 * block));
+
+    x0 = ntt_forward_level_i16x32_avx512(
+        x0, _mm512_permutexvar_epi64(swap_qword_quads, x0), lo0, hi0,
+        (__mmask32)0xff00ff00u);
+    x1 = ntt_forward_level_i16x32_avx512(
+        x1, _mm512_permutexvar_epi64(swap_qword_quads, x1), lo0, hi0,
+        (__mmask32)0xff00ff00u);
+    x0 = ntt_forward_level_i16x32_avx512(
+        x0, _mm512_permutexvar_epi64(swap_qword_pairs, x0), lo1, hi1,
+        (__mmask32)0xf0f0f0f0u);
+    x1 = ntt_forward_level_i16x32_avx512(
+        x1, _mm512_permutexvar_epi64(swap_qword_pairs, x1), lo1, hi1,
+        (__mmask32)0xf0f0f0f0u);
+    x0 = ntt_forward_level_i16x32_avx512(
+        x0, _mm512_rol_epi64(x0, 32), lo2, hi2, (__mmask32)0xccccccccu);
+    x1 = ntt_forward_level_i16x32_avx512(
+        x1, _mm512_rol_epi64(x1, 32), lo2, hi2, (__mmask32)0xccccccccu);
+    _mm512_storeu_si512((void *)(f0 + 32 * block), x0);
+    _mm512_storeu_si512((void *)(f1 + 32 * block), x1);
+  }
+}
+#endif
+
+static void ntt_tail_mont_lazy_raw_avx512(poly256 f) {
+  ntt_tail_mont_lazy_raw_avx512_impl(f, 0);
+}
+
+/* The AVX2-named entry point remains available to the cross-check tests. */
+#if defined(__clang__)
+static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
+  ntt_tail_mont_lazy_raw_avx512(f);
+}
+#endif
+
+#if defined(__clang__)
+/* Keep Clang native's final-l1 preparation on the wide path; GCC and AVX2-only
+ * targets continue using the established two-stage layout below. */
+static MLKEM_NOINLINE __attribute__((minsize)) void
+ntt_tail_before_l1_mont_lazy_raw_avx512(poly256 f) {
+  const __m512i swap_qword_pairs =
+      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
+  const __m512i swap_qword_quads =
+      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
+
+#pragma clang loop unroll_count(3)
+  for (int block = 0; block < 8; block++) {
+    __m512i x = _mm512_loadu_si512((const void *)(f + 32 * block));
+    __m512i partner = _mm512_permutexvar_epi64(swap_qword_quads, x);
+    x = ntt_forward_level_i16x32_avx512(
+        x, partner,
+        MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(0, block),
+        MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(0, block),
+        (__mmask32)0xff00ff00u);
+
+    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x);
+    x = ntt_forward_level_i16x32_avx512(
+        x, partner,
+        MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(1, block),
+        MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(1, block),
+        (__mmask32)0xf0f0f0f0u);
+    _mm512_storeu_si512((void *)(f + 32 * block), x);
+  }
+}
+#endif
+#endif
+
+static void ntt_mont_lazy_avx2(poly256 f) {
+  /* Seven lazy stages stay in (-7Q,8Q), within int16_t. */
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_head_mont_lazy_raw_avx512(f);
+  ntt_tail_mont_lazy_raw_avx512(f);
+  ntt_canonicalize_signed_avx512(f);
+#else
+  ntt_head_mont_lazy_raw_avx2(f);
+  ntt_tail_mont_lazy_raw_avx2(f);
+  ntt_canonicalize_signed_avx2(f);
+#endif
+}
+#endif
+
+/* Keep the established YMM implementation for AVX2-only targets. */
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+static inline __m256i ntt_barrett_reduce_i16x16(__m256i v) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i barrett = MLKEM_AVX2_SET1_BARRETT_I16();
+  __m256i quot = _mm256_srai_epi16(_mm256_mulhi_epi16(v, barrett), 10);
+  return _mm256_sub_epi16(v, _mm256_mullo_epi16(quot, q));
+}
+
+static inline __m256i ntt_canonicalize_i16x16(__m256i v) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  v = ntt_barrett_reduce_i16x16(v);
+  v = _mm256_add_epi16(v,
+                       _mm256_and_si256(_mm256_srai_epi16(v, 15), q));
+  __m256i reduced = _mm256_sub_epi16(v, q);
+  return _mm256_add_epi16(
+      reduced, _mm256_and_si256(_mm256_srai_epi16(reduced, 15), q));
+}
+
+/* Both operands are canonical, so one masked Q subtraction is sufficient. */
+static inline __m256i ntt_add_canonical_i16x16(__m256i a, __m256i b) {
+  const __m256i q = MLKEM_AVX2_SET1_Q_I16();
+  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
+  __m256i sum = _mm256_add_epi16(a, b);
+  __m256i ge_q = _mm256_cmpgt_epi16(sum, q_minus_1);
+  return _mm256_sub_epi16(sum, _mm256_and_si256(ge_q, q));
+}
+
+static inline void ntt_inv_mont_pair_i16x16(
+    __m256i a, __m256i b, __m256i zeta_lo, __m256i zeta_hi,
+    __m256i *sum, __m256i *product) {
+  *sum = ntt_barrett_reduce_i16x16(_mm256_add_epi16(a, b));
+  *product = ntt_mont_mul_precomp_i16x16(
+      _mm256_sub_epi16(b, a), zeta_lo, zeta_hi);
+}
+
+/* GCC benefits from keeping inverse l4-l6 in one 128-coefficient block. The
+   eight vectors are overwritten in the same butterfly topology, avoiding two
+   intermediate store/load boundaries without changing the arithmetic. */
+#if defined(__GNUC__) && !defined(__clang__)
+static inline void ntt_inv_mont_tail_l4_l6_block_avx2(
+    int16_t *f, int block) {
+  __m256i v0 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 0));
+  __m256i v1 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 16));
+  __m256i v2 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 32));
+  __m256i v3 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 48));
+  __m256i v4 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 64));
+  __m256i v5 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 80));
+  __m256i v6 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 96));
+  __m256i v7 = _mm256_loadu_si256((const __m256i *)(const void *)(f + 112));
+
+  ntt_inv_mont_pair_i16x16(
+      v0, v1, MLKEM_INV_MONT_LO(3, block * 4 + 0),
+      MLKEM_INV_MONT_HI(3, block * 4 + 0), &v0, &v1);
+  ntt_inv_mont_pair_i16x16(
+      v2, v3, MLKEM_INV_MONT_LO(3, block * 4 + 1),
+      MLKEM_INV_MONT_HI(3, block * 4 + 1), &v2, &v3);
+  ntt_inv_mont_pair_i16x16(
+      v4, v5, MLKEM_INV_MONT_LO(3, block * 4 + 2),
+      MLKEM_INV_MONT_HI(3, block * 4 + 2), &v4, &v5);
+  ntt_inv_mont_pair_i16x16(
+      v6, v7, MLKEM_INV_MONT_LO(3, block * 4 + 3),
+      MLKEM_INV_MONT_HI(3, block * 4 + 3), &v6, &v7);
+
+  ntt_inv_mont_pair_i16x16(
+      v0, v2, MLKEM_INV_MONT_LO(4, block * 2 + 0),
+      MLKEM_INV_MONT_HI(4, block * 2 + 0), &v0, &v2);
+  ntt_inv_mont_pair_i16x16(
+      v1, v3, MLKEM_INV_MONT_LO(4, block * 2 + 0),
+      MLKEM_INV_MONT_HI(4, block * 2 + 0), &v1, &v3);
+  ntt_inv_mont_pair_i16x16(
+      v4, v6, MLKEM_INV_MONT_LO(4, block * 2 + 1),
+      MLKEM_INV_MONT_HI(4, block * 2 + 1), &v4, &v6);
+  ntt_inv_mont_pair_i16x16(
+      v5, v7, MLKEM_INV_MONT_LO(4, block * 2 + 1),
+      MLKEM_INV_MONT_HI(4, block * 2 + 1), &v5, &v7);
+
+  ntt_inv_mont_pair_i16x16(
+      v0, v4, MLKEM_INV_MONT_LO(5, block),
+      MLKEM_INV_MONT_HI(5, block), &v0, &v4);
+  ntt_inv_mont_pair_i16x16(
+      v1, v5, MLKEM_INV_MONT_LO(5, block),
+      MLKEM_INV_MONT_HI(5, block), &v1, &v5);
+  ntt_inv_mont_pair_i16x16(
+      v2, v6, MLKEM_INV_MONT_LO(5, block),
+      MLKEM_INV_MONT_HI(5, block), &v2, &v6);
+  ntt_inv_mont_pair_i16x16(
+      v3, v7, MLKEM_INV_MONT_LO(5, block),
+      MLKEM_INV_MONT_HI(5, block), &v3, &v7);
+
+  _mm256_storeu_si256((__m256i *)(void *)(f + 0), v0);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 16), v1);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 32), v2);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 48), v3);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 64), v4);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 80), v5);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 96), v6);
+  _mm256_storeu_si256((__m256i *)(void *)(f + 112), v7);
+}
+#endif
+
+static void ntt_inv_mont_before_final_avx2(poly256 f) {
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+    __m256i a = load_i16x2_oct_avx2(
+        f + start, f + start + 4, f + start + 8, f + start + 12,
+        f + start + 16, f + start + 20, f + start + 24, f + start + 28);
+    __m256i b = load_i16x2_oct_avx2(
+        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
+        f + start + 18, f + start + 22, f + start + 26, f + start + 30);
+    __m256i sum, product;
+    ntt_inv_mont_pair_i16x16(
+        a, b, MLKEM_INV_MONT_LO(0, i), MLKEM_INV_MONT_HI(0, i),
+        &sum, &product);
+    store_i16x2_oct_avx2(
+        f + start, f + start + 4, f + start + 8, f + start + 12,
+        f + start + 16, f + start + 20, f + start + 24, f + start + 28,
+        sum);
+    store_i16x2_oct_avx2(
+        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
+        f + start + 18, f + start + 22, f + start + 26, f + start + 30,
+        product);
+  }
+
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+    __m256i a = load_i16x4_quad_avx2(
+        f + start, f + start + 8, f + start + 16, f + start + 24);
+    __m256i b = load_i16x4_quad_avx2(f + start + 4, f + start + 12,
+                                     f + start + 20, f + start + 28);
+    __m256i sum, product;
+    ntt_inv_mont_pair_i16x16(
+        a, b, MLKEM_INV_MONT_LO(1, i), MLKEM_INV_MONT_HI(1, i),
+        &sum, &product);
+    store_i16x4_quad_avx2(f + start, f + start + 8, f + start + 16,
+                          f + start + 24, sum);
+    store_i16x4_quad_avx2(f + start + 4, f + start + 12, f + start + 20,
+                          f + start + 28, product);
+  }
+
+  for (int start = 0, i = 0; start < N; start += 32, i++) {
+    __m256i a = load_i16x8_pair(f + start, f + start + 16);
+    __m256i b = load_i16x8_pair(f + start + 8, f + start + 24);
+    __m256i sum, product;
+    ntt_inv_mont_pair_i16x16(
+        a, b, MLKEM_INV_MONT_LO(2, i), MLKEM_INV_MONT_HI(2, i),
+        &sum, &product);
+    store_i16x8_pair(f + start, f + start + 16, sum);
+    store_i16x8_pair(f + start + 8, f + start + 24, product);
+  }
+
+#if defined(__GNUC__) && !defined(__clang__)
+  for (int block = 0; block < N / 128; block++) {
+    ntt_inv_mont_tail_l4_l6_block_avx2(f + block * 128, block);
+  }
+#else
+  /* Clang's existing level-wise schedule is smaller and faster on AVX2. */
+  for (int level = 3, length = 16; level < 6; level++, length <<= 1) {
+    int i = 0;
+    for (int start = 0; start < N; start += 2 * length, i++) {
+      __m256i zeta_lo = MLKEM_INV_MONT_LO(level, i);
+      __m256i zeta_hi = MLKEM_INV_MONT_HI(level, i);
+      for (int j = 0; j < length; j += 16) {
+        __m256i a = _mm256_loadu_si256(
+            (const __m256i *)(const void *)(f + start + j));
+        __m256i b = _mm256_loadu_si256(
+            (const __m256i *)(const void *)(f + start + length + j));
+        __m256i sum, product;
+        ntt_inv_mont_pair_i16x16(a, b, zeta_lo, zeta_hi,
+                                 &sum, &product);
+        _mm256_storeu_si256((__m256i *)(void *)(f + start + j), sum);
+        _mm256_storeu_si256(
+            (__m256i *)(void *)(f + start + length + j), product);
+      }
+    }
+  }
+#endif
+}
+
+static inline void ntt_inv_mont_scale_pair_i16x16(
+    __m256i a, __m256i b, __m256i *scaled0, __m256i *scaled1) {
+  *scaled0 = ntt_canonicalize_i16x16(
+      ntt_mont_mul_precomp_i16x16(
+          _mm256_add_epi16(a, b), ZETA_NTT_INV_MONT_SCALE_LO,
+          ZETA_NTT_INV_MONT_SCALE_HI));
+  *scaled1 = ntt_canonicalize_i16x16(
+      ntt_mont_mul_precomp_i16x16(
+          _mm256_sub_epi16(b, a), ZETA_NTT_INV_MONT_ZETA_SCALE_LO,
+          ZETA_NTT_INV_MONT_ZETA_SCALE_HI));
+}
+
+static void ntt_inv_mont_final_avx2(poly256 out) {
+  ntt_inv_mont_before_final_avx2(out);
+  for (int j = 0; j < N / 2; j += 16) {
+    __m256i a = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + j));
+    __m256i b = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + N / 2 + j));
+    __m256i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x16(a, b, &scaled0, &scaled1);
+    _mm256_storeu_si256((__m256i *)(void *)(out + j), scaled0);
+    _mm256_storeu_si256((__m256i *)(void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+static void ntt_inv_add_mont_final_avx2(const poly256 add, poly256 out) {
+  ntt_inv_mont_before_final_avx2(out);
+  for (int j = 0; j < N / 2; j += 16) {
+    __m256i a = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + j));
+    __m256i b = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + N / 2 + j));
+    __m256i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x16(a, b, &scaled0, &scaled1);
+    __m256i add0 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(add + j));
+    __m256i add1 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(add + N / 2 + j));
+    scaled0 = ntt_add_canonical_i16x16(scaled0, add0);
+    scaled1 = ntt_add_canonical_i16x16(scaled1, add1);
+    _mm256_storeu_si256((__m256i *)(void *)(out + j), scaled0);
+    _mm256_storeu_si256((__m256i *)(void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+static void ntt_inv_add2_mont_final_avx2(
+    const poly256 add0, const poly256 add1, poly256 out) {
+  ntt_inv_mont_before_final_avx2(out);
+  for (int j = 0; j < N / 2; j += 16) {
+    __m256i a = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + j));
+    __m256i b = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + N / 2 + j));
+    __m256i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x16(a, b, &scaled0, &scaled1);
+    __m256i add00 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(add0 + j));
+    __m256i add01 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(add0 + N / 2 + j));
+    __m256i add10 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(add1 + j));
+    __m256i add11 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(add1 + N / 2 + j));
+    scaled0 = ntt_canonicalize_i16x16(
+        _mm256_add_epi16(_mm256_add_epi16(scaled0, add00), add10));
+    scaled1 = ntt_canonicalize_i16x16(
+        _mm256_add_epi16(_mm256_add_epi16(scaled1, add01), add11));
+    _mm256_storeu_si256((__m256i *)(void *)(out + j), scaled0);
+    _mm256_storeu_si256((__m256i *)(void *)(out + N / 2 + j), scaled1);
+  }
+}
+
+static void ntt_inv_sub_from_mont_final_avx2(
+    const poly256 minuend, poly256 out) {
+  ntt_inv_mont_before_final_avx2(out);
+  for (int j = 0; j < N / 2; j += 16) {
+    __m256i a = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + j));
+    __m256i b = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + N / 2 + j));
+    __m256i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x16(a, b, &scaled0, &scaled1);
+    __m256i minuend0 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(minuend + j));
+    __m256i minuend1 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(minuend + N / 2 + j));
+    scaled0 = ntt_canonicalize_i16x16(
+        _mm256_sub_epi16(minuend0, scaled0));
+    scaled1 = ntt_canonicalize_i16x16(
+        _mm256_sub_epi16(minuend1, scaled1));
+    _mm256_storeu_si256((__m256i *)(void *)(out + j), scaled0);
+    _mm256_storeu_si256((__m256i *)(void *)(out + N / 2 + j), scaled1);
+  }
+}
+#endif
+
+/**
+ * Performs a Number Theoretic Transform (NTT)
+ */
+static void ntt(const poly256 f_in, poly256 f_out) {
+  if (f_in != f_out) {
+    memcpy(f_out, f_in, sizeof(poly256));
+  }
+#if defined(__AVX2__)
+  ntt_mont_lazy_avx2(f_out);
+#else
+  int k = 1;
+  for (int log2len = 7; log2len > 0; log2len--) {
+    int length = (1 << log2len);
+    for (int start = 0; start < N; start += (2 * length)) {
+      uint16_t zeta = ZETA[k++];
+#if defined(__clang__)
+#pragma clang loop vectorize_width(16) interleave_count(1)
+#endif
+      for (int j = 0; j < length; j++) {
+        int idx = start + j;
+        uint32_t prod = (uint32_t)zeta * (uint32_t)(uint16_t)f_out[idx + length];
+        int16_t t = mod_q_reduce_ntt_u32(prod);
+        int16_t a = f_out[idx];
+        f_out[idx + length] = mod_q_sub_i16(a, t);
+        f_out[idx] = mod_q_add_i16(a, t);
+      }
+    }
+  }
+#endif
+}
+
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+static void ntt_lazy_mul_input_avx2(const poly256 f_in, poly256 f_out) {
+  if (f_in != f_out) {
+    memcpy(f_out, f_in, sizeof(poly256));
+  }
+  ntt_mont_lazy_avx2(f_out);
+}
+#endif
+
+/* NTT^-1 */
+static inline void ntt_inv_butterflies_inplace(poly256 out) {
+#if defined(__AVX2__)
+  ntt_inv_head_avx2(out);
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_tail_avx512(out);
+#else
+  int k = 15;
+  for (int log2len = 4; log2len <= 7; log2len++) {
+    int length = (1 << log2len);
+    for (int start = 0; start < N; start += (2 * length)) {
+      uint16_t zeta = ZETA[k--];
+#if defined(__clang__)
+#pragma clang loop vectorize_width(16) interleave_count(1)
+#endif
+      for (int j = 0; j < length; j++) {
+        int idx = start + j;
+        int16_t t = out[idx];
+        int16_t u = out[idx + length];
+        out[idx] = mod_q_add_i16(t, u);
+        int16_t tmp2 = mod_q_sub_i16(u, t);
+        uint32_t tmp3 = (uint32_t)(uint16_t)tmp2 * (uint32_t)zeta;
+        out[idx + length] = mod_q_reduce_ntt_u32(tmp3);
+      }
+    }
+  }
+#endif
+#else
+  int k = 127;
+  for (int log2len = 1; log2len <= 7; log2len++) {
+    int length = (1 << log2len);
+    for (int start = 0; start < N; start += (2 * length)) {
+      uint16_t zeta = ZETA[k--];
+#if defined(__clang__)
+#pragma clang loop vectorize_width(16) interleave_count(1)
+#endif
+      for (int j = 0; j < length; j++) {
+        int idx = start + j;
+        int16_t t = out[idx];
+        int16_t u = out[idx + length];
+        out[idx] = mod_q_add_i16(t, u);
+        int16_t tmp2 = mod_q_sub_i16(u, t);
+        uint32_t tmp3 = (uint32_t)(uint16_t)tmp2 * (uint32_t)zeta;
+        out[idx + length] = mod_q_reduce_ntt_u32(tmp3);
+      }
+    }
+  }
+#endif
+}
+
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+static inline void ntt_inv_tail_pair_avx2(__m256i a, __m256i b,
+                                          __m256i zeta, __m256i *lo,
+                                          __m256i *hi) {
+  *lo = mod_q_add_i32x8(a, b);
+  *hi = mod_q_reduce_ntt_u32x8(
+      _mm256_mullo_epi32(mod_q_sub_i32x8(b, a), zeta));
+}
+
+static void ntt_inv_tail_l4_l6_fused_after_head_avx2(poly256 out) {
+  for (int start = 0, k4 = 15, k5 = 7, k6 = 3; start < N;
+       start += 128, k4 -= 4, k5 -= 2, k6--) {
+    const __m256i zeta_l4_0 = _mm256_set1_epi32(ZETA[k4]);
+    const __m256i zeta_l4_1 = _mm256_set1_epi32(ZETA[k4 - 1]);
+    const __m256i zeta_l4_2 = _mm256_set1_epi32(ZETA[k4 - 2]);
+    const __m256i zeta_l4_3 = _mm256_set1_epi32(ZETA[k4 - 3]);
+    const __m256i zeta_l5_0 = _mm256_set1_epi32(ZETA[k5]);
+    const __m256i zeta_l5_1 = _mm256_set1_epi32(ZETA[k5 - 1]);
+    const __m256i zeta_l6 = _mm256_set1_epi32(ZETA[k6]);
+    for (int j = 0; j < 16; j += 8) {
+      __m256i a0 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + j)));
+      __m256i b0 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 16 + j)));
+      __m256i a1 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 32 + j)));
+      __m256i b1 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 48 + j)));
+      __m256i a2 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 64 + j)));
+      __m256i b2 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 80 + j)));
+      __m256i a3 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 96 + j)));
+      __m256i b3 = _mm256_cvtepu16_epi32(
+          _mm_loadu_si128((const __m128i *)(out + start + 112 + j)));
+      __m256i l4_lo0, l4_hi0, l4_lo1, l4_hi1;
+      __m256i l4_lo2, l4_hi2, l4_lo3, l4_hi3;
+      ntt_inv_tail_pair_avx2(a0, b0, zeta_l4_0, &l4_lo0, &l4_hi0);
+      ntt_inv_tail_pair_avx2(a1, b1, zeta_l4_1, &l4_lo1, &l4_hi1);
+      ntt_inv_tail_pair_avx2(a2, b2, zeta_l4_2, &l4_lo2, &l4_hi2);
+      ntt_inv_tail_pair_avx2(a3, b3, zeta_l4_3, &l4_lo3, &l4_hi3);
+
+      __m256i l5_0, l5_1, l5_2, l5_3, l5_4, l5_5, l5_6, l5_7;
+      ntt_inv_tail_pair_avx2(l4_lo0, l4_lo1, zeta_l5_0, &l5_0,
+                             &l5_2);
+      ntt_inv_tail_pair_avx2(l4_hi0, l4_hi1, zeta_l5_0, &l5_1,
+                             &l5_3);
+      ntt_inv_tail_pair_avx2(l4_lo2, l4_lo3, zeta_l5_1, &l5_4,
+                             &l5_6);
+      ntt_inv_tail_pair_avx2(l4_hi2, l4_hi3, zeta_l5_1, &l5_5,
+                             &l5_7);
+
+      __m256i out0, out1, out2, out3, out4, out5, out6, out7;
+      ntt_inv_tail_pair_avx2(l5_0, l5_4, zeta_l6, &out0, &out4);
+      ntt_inv_tail_pair_avx2(l5_1, l5_5, zeta_l6, &out1, &out5);
+      ntt_inv_tail_pair_avx2(l5_2, l5_6, zeta_l6, &out2, &out6);
+      ntt_inv_tail_pair_avx2(l5_3, l5_7, zeta_l6, &out3, &out7);
+
+      _mm_storeu_si128((__m128i *)(out + start + j),
+                       pack_i32x8_to_i16x8(out0));
+      _mm_storeu_si128((__m128i *)(out + start + 16 + j),
+                       pack_i32x8_to_i16x8(out1));
+      _mm_storeu_si128((__m128i *)(out + start + 32 + j),
+                       pack_i32x8_to_i16x8(out2));
+      _mm_storeu_si128((__m128i *)(out + start + 48 + j),
+                       pack_i32x8_to_i16x8(out3));
+      _mm_storeu_si128((__m128i *)(out + start + 64 + j),
+                       pack_i32x8_to_i16x8(out4));
+      _mm_storeu_si128((__m128i *)(out + start + 80 + j),
+                       pack_i32x8_to_i16x8(out5));
+      _mm_storeu_si128((__m128i *)(out + start + 96 + j),
+                       pack_i32x8_to_i16x8(out6));
+      _mm_storeu_si128((__m128i *)(out + start + 112 + j),
+                       pack_i32x8_to_i16x8(out7));
+    }
+  }
+}
+
+static inline uint16_t ntt_inv_before_final_avx2(poly256 out) {
+  ntt_inv_head_avx2(out);
+  ntt_inv_tail_l4_l6_fused_after_head_avx2(out);
+  return ZETA[1];
+}
+
+static inline void ntt_inv_add_fused_final_avx2(const poly256 add,
+                                                poly256 out) {
+  uint16_t zeta = ntt_inv_before_final_avx2(out);
+  const __m256i scale = _mm256_set1_epi32(3303);
+  const uint16_t zeta_scaled = mod_q_reduce_ntt_u32((uint32_t)zeta * 3303u);
+  const __m256i zeta_scale = _mm256_set1_epi32(zeta_scaled);
+  for (int j = 0; j < N / 2; j += 8) {
+    __m256i a = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(out + j)));
+    __m256i b = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(out + N / 2 + j)));
+    __m256i sum = mod_q_add_i32x8(a, b);
+    __m256i diff = mod_q_sub_i32x8(b, a);
+    __m256i scaled0 =
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(sum, scale));
+    __m256i scaled1 =
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(diff, zeta_scale));
+    __m256i a0 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(add + j)));
+    __m256i a1 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(add + N / 2 + j)));
+    _mm_storeu_si128((__m128i *)(out + j),
+                     pack_i32x8_to_i16x8(mod_q_add_i32x8(scaled0, a0)));
+    _mm_storeu_si128((__m128i *)(out + N / 2 + j),
+                     pack_i32x8_to_i16x8(mod_q_add_i32x8(scaled1, a1)));
+  }
+}
+
+static inline void ntt_inv_add2_fused_final_avx2(const poly256 add0,
+                                                 const poly256 add1,
+                                                 poly256 out) {
+  uint16_t zeta = ntt_inv_before_final_avx2(out);
+  const __m256i scale = _mm256_set1_epi32(3303);
+  const uint16_t zeta_scaled = mod_q_reduce_ntt_u32((uint32_t)zeta * 3303u);
+  const __m256i zeta_scale = _mm256_set1_epi32(zeta_scaled);
+  for (int j = 0; j < N / 2; j += 8) {
+    __m256i a = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(out + j)));
+    __m256i b = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(out + N / 2 + j)));
+    __m256i sum = mod_q_add_i32x8(a, b);
+    __m256i diff = mod_q_sub_i32x8(b, a);
+    __m256i scaled0 =
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(sum, scale));
+    __m256i scaled1 =
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(diff, zeta_scale));
+    __m256i a00 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(add0 + j)));
+    __m256i a01 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(add0 + N / 2 + j)));
+    __m256i a10 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(add1 + j)));
+    __m256i a11 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(add1 + N / 2 + j)));
+    __m256i out0 = mod_q_add_i32x8(mod_q_add_i32x8(scaled0, a00), a10);
+    __m256i out1 = mod_q_add_i32x8(mod_q_add_i32x8(scaled1, a01), a11);
+    _mm_storeu_si128((__m128i *)(out + j), pack_i32x8_to_i16x8(out0));
+    _mm_storeu_si128((__m128i *)(out + N / 2 + j),
+                     pack_i32x8_to_i16x8(out1));
+  }
+}
+
+static inline void ntt_inv_sub_from_fused_final_avx2(const poly256 minuend,
+                                                     poly256 out) {
+  uint16_t zeta = ntt_inv_before_final_avx2(out);
+  const __m256i scale = _mm256_set1_epi32(3303);
+  const uint16_t zeta_scaled = mod_q_reduce_ntt_u32((uint32_t)zeta * 3303u);
+  const __m256i zeta_scale = _mm256_set1_epi32(zeta_scaled);
+  for (int j = 0; j < N / 2; j += 8) {
+    __m256i a = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(out + j)));
+    __m256i b = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(out + N / 2 + j)));
+    __m256i sum = mod_q_add_i32x8(a, b);
+    __m256i diff = mod_q_sub_i32x8(b, a);
+    __m256i scaled0 =
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(sum, scale));
+    __m256i scaled1 =
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(diff, zeta_scale));
+    __m256i m0 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(minuend + j)));
+    __m256i m1 = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(minuend + N / 2 + j)));
+    _mm_storeu_si128((__m128i *)(out + j),
+                     pack_i32x8_to_i16x8(mod_q_sub_i32x8(m0, scaled0)));
+    _mm_storeu_si128((__m128i *)(out + N / 2 + j),
+                     pack_i32x8_to_i16x8(mod_q_sub_i32x8(m1, scaled1)));
+  }
+}
+
+#endif
+
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+static inline uint8_t recover_bits_i32x8_avx2(__m256i v) {
+  const __m256i half_q = _mm256_set1_epi32((Q + 1) / 2);
+  const __m256i quarter_q = _mm256_set1_epi32((Q + 1) / 4);
+  __m256i diff = _mm256_abs_epi32(_mm256_sub_epi32(v, half_q));
+  __m256i is_one = _mm256_cmpgt_epi32(quarter_q, diff);
+  return (uint8_t)_mm256_movemask_ps(_mm256_castsi256_ps(is_one));
+}
+
+static inline void ntt_inv_sub_recover_from_inplace_avx2(
+    const poly256 minuend, poly256 out, uint8_t msg[32]) {
+  ntt_inv_mont_before_final_avx2(out);
+  for (int j = 0; j < N / 2; j += 16) {
+    __m256i a = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + j));
+    __m256i b = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(out + N / 2 + j));
+    __m256i scaled0, scaled1;
+    ntt_inv_mont_scale_pair_i16x16(a, b, &scaled0, &scaled1);
+    __m256i minuend0 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(minuend + j));
+    __m256i minuend1 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(minuend + N / 2 + j));
+    __m256i w0 = ntt_canonicalize_i16x16(
+        _mm256_sub_epi16(minuend0, scaled0));
+    __m256i w1 = ntt_canonicalize_i16x16(
+        _mm256_sub_epi16(minuend1, scaled1));
+    __m128i w0_lo = _mm256_castsi256_si128(w0);
+    __m128i w0_hi = _mm256_extracti128_si256(w0, 1);
+    __m128i w1_lo = _mm256_castsi256_si128(w1);
+    __m128i w1_hi = _mm256_extracti128_si256(w1, 1);
+    msg[(size_t)j / 8] =
+        recover_bits_i32x8_avx2(_mm256_cvtepu16_epi32(w0_lo));
+    msg[(size_t)j / 8 + 1] =
+        recover_bits_i32x8_avx2(_mm256_cvtepu16_epi32(w0_hi));
+    msg[16 + (size_t)j / 8] =
+        recover_bits_i32x8_avx2(_mm256_cvtepu16_epi32(w1_lo));
+    msg[16 + (size_t)j / 8 + 1] =
+        recover_bits_i32x8_avx2(_mm256_cvtepu16_epi32(w1_hi));
+  }
+}
+#endif
+
+static inline void ntt_inv_scale(poly256 out) {
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_scale_avx512(out);
+#else
+  for (int i = 0; i < N; i++) {
+    uint32_t tmp = (uint32_t)(uint16_t)out[i] * 3303u;
+    out[i] = mod_q_reduce_ntt_u32(tmp);
+  }
+#endif
+}
+
+static inline void ntt_inv_add_inplace(const poly256 add, poly256 out) {
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_add_mont_final_avx512(add, out);
+#elif defined(__AVX2__)
+  ntt_inv_add_mont_final_avx2(add, out);
+#else
+  ntt_inv_butterflies_inplace(out);
+  for (int i = 0; i < N; i++) {
+    uint32_t tmp = (uint32_t)(uint16_t)out[i] * 3303u;
+    out[i] = mod_q_add_i16(mod_q_reduce_ntt_u32(tmp), add[i]);
+  }
+#endif
+}
+
+static inline void ntt_inv_add_v_inplace(const poly256 add, poly256 out) {
+  ntt_inv_add_inplace(add, out);
+}
+
+static inline void ntt_inv_add2_inplace(const poly256 add0,
+                                        const poly256 add1,
+                                        poly256 out) {
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_add2_mont_final_avx512(add0, add1, out);
+#elif defined(__AVX2__)
+  ntt_inv_add2_mont_final_avx2(add0, add1, out);
+#else
+  ntt_inv_butterflies_inplace(out);
+  for (int i = 0; i < N; i++) {
+    uint32_t tmp = (uint32_t)(uint16_t)out[i] * 3303u;
+    int16_t sum = mod_q_add_i16(mod_q_reduce_ntt_u32(tmp), add0[i]);
+    out[i] = mod_q_add_i16(sum, add1[i]);
+  }
+#endif
+}
+
+static inline void ntt_inv_add3_inplace(const poly256 add0,
+                                        const poly256 add1,
+                                        const poly256 add2,
+                                        poly256 out0,
+                                        poly256 out1,
+                                        poly256 out2) {
+  ntt_inv_add_inplace(add0, out0);
+  ntt_inv_add_inplace(add1, out1);
+  ntt_inv_add_inplace(add2, out2);
+}
+
+static inline void ntt_inv_sub_from_inplace(const poly256 minuend,
+                                            poly256 out) {
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_sub_from_mont_final_avx512(minuend, out);
+#elif defined(__AVX2__)
+  ntt_inv_sub_from_mont_final_avx2(minuend, out);
+#else
+  ntt_inv_butterflies_inplace(out);
+  for (int i = 0; i < N; i++) {
+    uint32_t tmp = (uint32_t)(uint16_t)out[i] * 3303u;
+    out[i] = mod_q_sub_i16(minuend[i], mod_q_reduce_ntt_u32(tmp));
+  }
+#endif
+}
+
+static void ntt_inv(const poly256 f_in, poly256 f_out) {
+  memcpy(f_out, f_in, sizeof(poly256));
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_inv_mont_final_avx512(f_out);
+#elif defined(__AVX2__)
+  ntt_inv_mont_final_avx2(f_out);
+#else
+  ntt_inv_butterflies_inplace(f_out);
+  // multiply by 3303 (128^1 mod Q)
+  ntt_inv_scale(f_out);
+#endif
+}
+
+static void ntt_inv_add(const poly256 f_in, const poly256 add, poly256 out) {
+  memcpy(out, f_in, sizeof(poly256));
+  ntt_inv_add_inplace(add, out);
+}
+
+static void ntt_inv_add2(const poly256 f_in, const poly256 add0,
+                         const poly256 add1, poly256 out) {
+  memcpy(out, f_in, sizeof(poly256));
+  ntt_inv_add2_inplace(add0, add1, out);
+}
+
+static void ntt_inv_sub_from(const poly256 minuend, const poly256 f_in,
+                             poly256 out) {
+  memcpy(out, f_in, sizeof(poly256));
+  ntt_inv_sub_from_inplace(minuend, out);
+}
+
+/* ntt_add function is just poly256_add in NTT domain.*/
+static void ntt_add(const poly256 a, const poly256 b, poly256 out) {
+  poly256_add(a, b, out);
+}
+
+/* ntt_mul_add accumulates pairwise base multiplication in the NTT domain. */
+static void ntt_mul_add(const poly256 a, const poly256 b, poly256 accum) {
+  for (int i = 0; i < 128; i++) {
+    int idx0 = 2 * i, idx1 = 2 * i + 1;
+    uint32_t a0 = (uint16_t)a[idx0], a1 = (uint16_t)a[idx1];
+    uint32_t b0 = (uint16_t)b[idx0], b1 = (uint16_t)b[idx1];
+    uint32_t g = GAMMA[i];
+    uint64_t c0 = (uint64_t)a0 * b0 + (uint64_t)a1 * b1 * g;
+    uint32_t c1 = a0 * b1 + a1 * b0;
+    accum[idx0] = mod_q_add_i16(accum[idx0], (int16_t)(c0 % Q));
+    accum[idx1] = mod_q_add_i16(accum[idx1], (int16_t)(c1 % Q));
+  }
+}
+
+#if defined(__AVX2__)
+static void ntt_mul_acc3_gamma_avx2(const poly256 a0, const poly256 b0,
+                                    const poly256 a1, const poly256 b1,
+                                    const poly256 a2, const poly256 b2,
+                                    poly256 out);
+#endif
+
+static void ntt_mul_acc3(const poly256 a0, const poly256 b0,
+                         const poly256 a1, const poly256 b1,
+                         const poly256 a2, const poly256 b2,
+                         poly256 out) {
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+  ntt_mul_acc3_gamma_avx2(a0, b0, a1, b1, a2, b2, out);
+  return;
+#endif
+  for (int i = 0; i < 128; i++) {
+    int idx0 = 2 * i, idx1 = idx0 + 1;
+    uint32_t x00 = (uint16_t)a0[idx0], x01 = (uint16_t)a0[idx1];
+    uint32_t y00 = (uint16_t)b0[idx0], y01 = (uint16_t)b0[idx1];
+    uint32_t x10 = (uint16_t)a1[idx0], x11 = (uint16_t)a1[idx1];
+    uint32_t y10 = (uint16_t)b1[idx0], y11 = (uint16_t)b1[idx1];
+    uint32_t x20 = (uint16_t)a2[idx0], x21 = (uint16_t)a2[idx1];
+    uint32_t y20 = (uint16_t)b2[idx0], y21 = (uint16_t)b2[idx1];
+    uint32_t g = GAMMA[i];
+    uint32_t c0_lo = x00 * y00 + x10 * y10 + x20 * y20;
+    uint32_t c0_hi = x01 * y01 + x11 * y11 + x21 * y21;
+    uint32_t c0 = c0_lo + mod_q_reduce_u32_recip(c0_hi) * g;
+    uint32_t c1 = x00 * y01 + x01 * y00 + x10 * y11 + x11 * y10 +
+                  x20 * y21 + x21 * y20;
+    out[idx0] = (int16_t)mod_q_reduce_u32_recip(c0);
+    out[idx1] = (int16_t)mod_q_reduce_u32_recip(c1);
+  }
+}
+
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+static void ntt_mul_acc3_avx2(
+    const poly256 a0, const poly256 b0, const poly256 a1, const poly256 b1,
+    const poly256 a2, const poly256 b2, poly256 out) {
+  const __m256i mask16 = _mm256_set1_epi32(0xffff);
+  for (int i = 0; i < 128; i += 8) {
+    __m256i va0 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(a0 + 2 * i));
+    __m256i vb0 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(b0 + 2 * i));
+    __m256i va1 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(a1 + 2 * i));
+    __m256i vb1 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(b1 + 2 * i));
+    __m256i va2 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(a2 + 2 * i));
+    __m256i vb2 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(b2 + 2 * i));
+
+    __m256i x00 = _mm256_and_si256(va0, mask16);
+    __m256i x01 = _mm256_srli_epi32(va0, 16);
+    __m256i y00 = _mm256_and_si256(vb0, mask16);
+    __m256i y01 = _mm256_srli_epi32(vb0, 16);
+    __m256i x10 = _mm256_and_si256(va1, mask16);
+    __m256i x11 = _mm256_srli_epi32(va1, 16);
+    __m256i y10 = _mm256_and_si256(vb1, mask16);
+    __m256i y11 = _mm256_srli_epi32(vb1, 16);
+    __m256i x20 = _mm256_and_si256(va2, mask16);
+    __m256i x21 = _mm256_srli_epi32(va2, 16);
+    __m256i y20 = _mm256_and_si256(vb2, mask16);
+    __m256i y21 = _mm256_srli_epi32(vb2, 16);
+
+    __m256i c0_lo = mod_q_add_i32x8(
+        mod_q_add_i32x8(
+            mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x00, y00)),
+            mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x10, y10))),
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x20, y20)));
+    __m256i c0_hi = mod_q_add_i32x8(
+        mod_q_add_i32x8(
+            mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x01, y01)),
+            mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x11, y11))),
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x21, y21)));
+    __m256i gamma = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(const void *)(GAMMA + i)));
+    __m256i c0 = mod_q_reduce_ntt_u32x8(
+        _mm256_add_epi32(c0_lo, _mm256_mullo_epi32(c0_hi, gamma)));
+
+    __m256i c1 = mod_q_add_i32x8(
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x00, y01)),
+        mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x01, y00)));
+    c1 = mod_q_add_i32x8(
+        c1, mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x10, y11)));
+    c1 = mod_q_add_i32x8(
+        c1, mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x11, y10)));
+    c1 = mod_q_add_i32x8(
+        c1, mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x20, y21)));
+    c1 = mod_q_add_i32x8(
+        c1, mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(x21, y20)));
+
+    __m128i c0_16 = pack_i32x8_to_i16x8(c0);
+    __m128i c1_16 = pack_i32x8_to_i16x8(c1);
+    _mm_storeu_si128((__m128i *)(void *)(out + 2 * i),
+                     _mm_unpacklo_epi16(c0_16, c1_16));
+    _mm_storeu_si128((__m128i *)(void *)(out + 2 * i + 8),
+                     _mm_unpackhi_epi16(c0_16, c1_16));
+  }
+}
+#endif
+
+#if defined(__AVX2__)
+/* Exact x mod Q for x < 8.0e7: q = (x * ceil(2^32/Q)) >> 32, verified
+   exhaustively over that range. Products and three-term sums of canonical
+   coefficients stay below 6.6e7, so one reduction per output suffices, unlike
+   ntt_mul_acc3_avx2() which reduces every product. */
+static inline __m256i mod_q_reduce_u32x8_wide(__m256i x) {
+  const __m256i mul = _mm256_set1_epi64x(1290168);
+  const __m256i q = _mm256_set1_epi32(Q);
+#define MLKEM_RED_LO(y) _mm256_srli_epi64(_mm256_mul_epu32((y), mul), 32)
+  __m256i qe = MLKEM_RED_LO(x);
+  __m256i qo = MLKEM_RED_LO(_mm256_srli_epi64(x, 32));
+#undef MLKEM_RED_LO
+  __m256i quot = _mm256_blend_epi32(qe, _mm256_slli_epi64(qo, 32), 0xaa);
+  /* The truncated reciprocal can be off by one in either direction. */
+  __m256i r = _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
+  __m256i neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), r);
+  r = _mm256_add_epi32(r, _mm256_and_si256(neg, q));
+  __m256i ge = _mm256_cmpgt_epi32(r, _mm256_set1_epi32(Q - 1));
+  return _mm256_sub_epi32(r, _mm256_and_si256(ge, q));
+}
+
+/* Vectorized form of ntt_mul_acc3()/ntt_mul_acc3_factored_gamma(): one wide
+   reduction for c0_hi, c0 and c1 instead of one per product. */
+static void ntt_mul_acc3_gamma_avx2(const poly256 a0, const poly256 b0,
+                                    const poly256 a1, const poly256 b1,
+                                    const poly256 a2, const poly256 b2,
+                                    poly256 out) {
+  const __m256i mask16 = _mm256_set1_epi32(0xffff);
+  for (int i = 0; i < 128; i += 8) {
+    __m256i va0 = _mm256_loadu_si256((const __m256i *)(const void *)(a0 + 2 * i));
+    __m256i vb0 = _mm256_loadu_si256((const __m256i *)(const void *)(b0 + 2 * i));
+    __m256i va1 = _mm256_loadu_si256((const __m256i *)(const void *)(a1 + 2 * i));
+    __m256i vb1 = _mm256_loadu_si256((const __m256i *)(const void *)(b1 + 2 * i));
+    __m256i va2 = _mm256_loadu_si256((const __m256i *)(const void *)(a2 + 2 * i));
+    __m256i vb2 = _mm256_loadu_si256((const __m256i *)(const void *)(b2 + 2 * i));
+
+    __m256i x00 = _mm256_and_si256(va0, mask16);
+    __m256i x01 = _mm256_srli_epi32(va0, 16);
+    __m256i y00 = _mm256_and_si256(vb0, mask16);
+    __m256i y01 = _mm256_srli_epi32(vb0, 16);
+    __m256i x10 = _mm256_and_si256(va1, mask16);
+    __m256i x11 = _mm256_srli_epi32(va1, 16);
+    __m256i y10 = _mm256_and_si256(vb1, mask16);
+    __m256i y11 = _mm256_srli_epi32(vb1, 16);
+    __m256i x20 = _mm256_and_si256(va2, mask16);
+    __m256i x21 = _mm256_srli_epi32(va2, 16);
+    __m256i y20 = _mm256_and_si256(vb2, mask16);
+    __m256i y21 = _mm256_srli_epi32(vb2, 16);
+
+    __m256i c0_lo = _mm256_add_epi32(
+        _mm256_add_epi32(_mm256_mullo_epi32(x00, y00),
+                         _mm256_mullo_epi32(x10, y10)),
+        _mm256_mullo_epi32(x20, y20));
+    __m256i c0_hi = _mm256_add_epi32(
+        _mm256_add_epi32(_mm256_mullo_epi32(x01, y01),
+                         _mm256_mullo_epi32(x11, y11)),
+        _mm256_mullo_epi32(x21, y21));
+    __m256i gamma = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(const void *)(GAMMA + i)));
+    __m256i c0 = _mm256_add_epi32(
+        c0_lo, _mm256_mullo_epi32(mod_q_reduce_u32x8_wide(c0_hi), gamma));
+    c0 = mod_q_reduce_u32x8_wide(c0);
+
+    __m256i c1 = _mm256_add_epi32(
+        _mm256_add_epi32(_mm256_add_epi32(_mm256_mullo_epi32(x00, y01),
+                                          _mm256_mullo_epi32(x01, y00)),
+                         _mm256_add_epi32(_mm256_mullo_epi32(x10, y11),
+                                          _mm256_mullo_epi32(x11, y10))),
+        _mm256_add_epi32(_mm256_mullo_epi32(x20, y21),
+                         _mm256_mullo_epi32(x21, y20)));
+    c1 = mod_q_reduce_u32x8_wide(c1);
+
+    __m128i c0_16 = pack_i32x8_to_i16x8(c0);
+    __m128i c1_16 = pack_i32x8_to_i16x8(c1);
+    _mm_storeu_si128((__m128i *)(void *)(out + 2 * i),
+                     _mm_unpacklo_epi16(c0_16, c1_16));
+    _mm_storeu_si128((__m128i *)(void *)(out + 2 * i + 8),
+                     _mm_unpackhi_epi16(c0_16, c1_16));
+  }
+}
+#endif
+
+#if defined(__AVX2__)
+static void stage_ntt_head_avx2(poly256 f);
+static void stage_ntt_inv_head_l1_avx2(poly256 f);
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+static void stage_ntt_inv_head_l1_block_avx2(poly256 f);
+#endif
+#if defined(__AVX2__) && \
+    !(defined(__AVX512F__) && defined(__AVX512BW__))
+/* Exact over the full +/-6*(Q-1)*(Q/2) range of a K=3 pair sum. */
+static inline __m256i ntt_acc4_madd_reduce_i32x8(__m256i x) {
+  const __m256i reciprocal = _mm256_set1_epi32(315);
+  const __m256i q = _mm256_set1_epi32(Q);
+  const __m256i q_minus_1 = _mm256_set1_epi32(Q - 1);
+  const __m256i zero = _mm256_setzero_si256();
+  /* 315 / 2^20 approximates 1/Q; pre-shifting keeps the multiply in i32. */
+  __m256i quot = _mm256_srai_epi32(
+      _mm256_mullo_epi32(_mm256_srai_epi32(x, 3), reciprocal), 17);
+  __m256i reduced = _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
+  __m256i negative = _mm256_cmpgt_epi32(zero, reduced);
+  reduced = _mm256_add_epi32(reduced, _mm256_and_si256(negative, q));
+  __m256i ge_q = _mm256_cmpgt_epi32(reduced, q_minus_1);
+  return _mm256_sub_epi32(reduced, _mm256_and_si256(ge_q, q));
+}
+
+static inline void ntt_acc4_madd_block_avx2(
+    const poly256 a0, const poly256 a1, const poly256 a2, int offset,
+    __m256i y0, __m256i y1, __m256i y2,
+    __m256i y0_odd, __m256i y1_odd, __m256i y2_odd,
+    __m256i pair_swap, __m256i gamma, poly256 out) {
+  __m256i x = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(a0 + offset));
+  __m256i sum = _mm256_madd_epi16(x, y0);
+  __m256i odd = _mm256_madd_epi16(x, y0_odd);
+  __m256i c1 = _mm256_madd_epi16(
+      x, _mm256_shuffle_epi8(y0, pair_swap));
+
+  x = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(a1 + offset));
+  sum = _mm256_add_epi32(sum, _mm256_madd_epi16(x, y1));
+  odd = _mm256_add_epi32(odd, _mm256_madd_epi16(x, y1_odd));
+  c1 = _mm256_add_epi32(
+      c1, _mm256_madd_epi16(x, _mm256_shuffle_epi8(y1, pair_swap)));
+
+  x = _mm256_loadu_si256(
+      (const __m256i *)(const void *)(a2 + offset));
+  sum = _mm256_add_epi32(sum, _mm256_madd_epi16(x, y2));
+  odd = _mm256_add_epi32(odd, _mm256_madd_epi16(x, y2_odd));
+  c1 = _mm256_add_epi32(
+      c1, _mm256_madd_epi16(x, _mm256_shuffle_epi8(y2, pair_swap)));
+
+  __m256i even = _mm256_sub_epi32(sum, odd);
+  odd = ntt_acc4_madd_reduce_i32x8(odd);
+  __m256i c0 = _mm256_add_epi32(
+      even, _mm256_mullo_epi32(odd, gamma));
+  c0 = ntt_acc4_madd_reduce_i32x8(c0);
+  c1 = ntt_acc4_madd_reduce_i32x8(c1);
+  __m128i c0_16 = pack_i32x8_to_i16x8(c0);
+  __m128i c1_16 = pack_i32x8_to_i16x8(c1);
+  _mm_storeu_si128((__m128i *)(void *)(out + offset),
+                   _mm_unpacklo_epi16(c0_16, c1_16));
+  _mm_storeu_si128((__m128i *)(void *)(out + offset + 8),
+                   _mm_unpackhi_epi16(c0_16, c1_16));
+}
+
+static void ntt_mul_acc4_madd_avx2(
+    const poly256 ahat[K][K], const poly256 that[K],
+    const poly256 b[K], poly256 out[K], poly256 outv) {
+  const __m256i pair_swap = _mm256_setr_epi8(
+      2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13,
+      2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13);
+  const __m256i even_mask = _mm256_set1_epi32(0xffff);
+
+  for (int offset = 0, pair = 0; offset < N; offset += 16, pair += 8) {
+    __m256i y0 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(b[0] + offset));
+    __m256i y1 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(b[1] + offset));
+    __m256i y2 = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(b[2] + offset));
+    /* Canonical inputs keep the six-product sum below INT32_MAX. */
+    __m256i y0_odd = _mm256_andnot_si256(even_mask, y0);
+    __m256i y1_odd = _mm256_andnot_si256(even_mask, y1);
+    __m256i y2_odd = _mm256_andnot_si256(even_mask, y2);
+    __m256i gamma = _mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(const void *)(GAMMA + pair)));
+
+    ntt_acc4_madd_block_avx2(
+        ahat[0][0], ahat[0][1], ahat[0][2], offset,
+        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, out[0]);
+    ntt_acc4_madd_block_avx2(
+        ahat[1][0], ahat[1][1], ahat[1][2], offset,
+        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, out[1]);
+    ntt_acc4_madd_block_avx2(
+        ahat[2][0], ahat[2][1], ahat[2][2], offset,
+        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, out[2]);
+    ntt_acc4_madd_block_avx2(
+        that[0], that[1], that[2], offset,
+        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, outv);
+  }
+}
+#endif
+#endif
+
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+#if defined(__clang__)
+#define MLKEM_NTT_HEAD_MINSIZE __attribute__((minsize))
+#define MLKEM_NTT_HEAD_NOINLINE MLKEM_NOINLINE
+#else
+#define MLKEM_NTT_HEAD_MINSIZE
+#define MLKEM_NTT_HEAD_NOINLINE
+#endif
+static MLKEM_NTT_HEAD_NOINLINE MLKEM_NTT_HEAD_MINSIZE void
+ntt_before_final_l1_avx512(poly256 f) {
+  /* Keep six levels lazy, then restore [0,Q) for the unsigned final l1. */
+  ntt_head_mont_lazy_raw_avx512(f);
+#if defined(__clang__)
+  ntt_tail_before_l1_mont_lazy_raw_avx512(f);
+#else
+  ntt_tail_before_l1_mont_lazy_raw_avx2(f);
+#endif
+  ntt_canonicalize_signed_avx512(f);
+}
+#undef MLKEM_NTT_HEAD_MINSIZE
+#undef MLKEM_NTT_HEAD_NOINLINE
+
+#if defined(__GNUC__)
+/* Exact from -6*(Q-1)*(Q/2) through 6*(Q-1)^2. */
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_acc4_madd_reduce_i32x16(__m512i x) {
+  const __m512i reciprocal = _mm512_set1_epi32(20159);
+  const __m512i q = _mm512_set1_epi32(Q);
+  const __m512i q_minus_1 = _mm512_set1_epi32(Q - 1);
+  __m512i quot = _mm512_srai_epi32(
+      _mm512_mullo_epi32(_mm512_srai_epi32(x, 10), reciprocal), 16);
+  __m512i reduced = _mm512_sub_epi32(x, _mm512_mullo_epi32(quot, q));
+  reduced = _mm512_add_epi32(
+      reduced, _mm512_and_si512(_mm512_srai_epi32(reduced, 31), q));
+  __mmask16 ge_q = _mm512_cmpgt_epi32_mask(reduced, q_minus_1);
+  return _mm512_mask_sub_epi32(reduced, ge_q, reduced, q);
+}
+
+/* Congruent lazy output is in [-440,4570] over the full K=3 bound. */
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_acc4_madd_reduce_lazy_i32x16(__m512i x) {
+  const __m512i reciprocal = _mm512_set1_epi32(20159);
+  const __m512i q = _mm512_set1_epi32(Q);
+  __m512i quot = _mm512_srai_epi32(
+      _mm512_mullo_epi32(_mm512_srai_epi32(x, 10), reciprocal), 16);
+  return _mm512_sub_epi32(x, _mm512_mullo_epi32(quot, q));
+}
+
+static MLKEM_ALWAYS_INLINE void
+ntt_full_mont_lazy_raw_avx512(poly256 f) {
+  ntt_head_mont_lazy_raw_avx512(f);
+  ntt_tail_mont_lazy_raw_avx512(f);
+}
+
+#if defined(__clang__)
+static MLKEM_NOINLINE __attribute__((minsize)) void
+ntt3_full_mont_lazy_raw_shared_clang_avx512(poly256 f[K]) {
+  /* Share one tail body while amortizing the boundary over three transforms. */
+#pragma clang loop unroll(disable)
+  for (int i = 0; i < K; i++) {
+    ntt_head_mont_lazy_raw_avx512(f[i]);
+    ntt_tail_mont_lazy_raw_avx512_impl(f[i], 1);
+  }
+}
+
+static MLKEM_NOINLINE __attribute__((minsize)) void
+keygen_ntt6_mixed_shared_clang_avx512(poly256 shat[K], poly256 ehat[K]) {
+  for (int row = 0; row < K; row++) {
+    ntt_head_mont_lazy_raw_avx512(shat[row]);
+    ntt_head_mont_lazy_raw_avx512(ehat[row]);
+    ntt_tail_mont_lazy_raw_avx512_pair(shat[row], ehat[row]);
+    ntt_canonicalize_signed_avx512(ehat[row]);
+  }
+}
+#endif
+
+/* The proved full-lazy range reduces to [0,Q]; only Q needs correction. */
+static MLKEM_ALWAYS_INLINE __m512i ntt_canonicalize_lazy_block32_avx512(
+    const poly256 f, int offset) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  const __m512i q_minus_1 = _mm512_set1_epi16(Q - 1);
+  __m512i v = ntt_barrett_reduce_i16x32_avx512(
+      _mm512_loadu_si512((const void *)(f + offset)));
+  __mmask32 ge_q = _mm512_cmpgt_epi16_mask(v, q_minus_1);
+  return _mm512_mask_sub_epi16(v, ge_q, v, q);
+}
+
+/* Clang can retain redundant zero Q under the proved K=3 dot bound. */
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_acc4_reduce_lazy_block32_avx512(const poly256 f, int offset) {
+#if defined(__clang__)
+  return ntt_barrett_reduce_i16x32_avx512(
+      _mm512_loadu_si512((const void *)(f + offset)));
+#else
+  return ntt_canonicalize_lazy_block32_avx512(f, offset);
+#endif
+}
+
+/* Preweight each common canonical odd lane once for all dot products. */
+static MLKEM_ALWAYS_INLINE __m512i ntt_acc4_asym_c0_factor_avx512(
+    __m512i y, __m512i y_odd, __m512i gamma_hi) {
+  __m512i weighted =
+      ntt_acc4_madd_reduce_i32x16(_mm512_madd_epi16(y_odd, gamma_hi));
+  return _mm512_mask_mov_epi16(
+      y, (__mmask32)0xaaaaaaaau, _mm512_slli_epi32(weighted, 16));
+}
+
+#if defined(__clang__)
+/* Clang stores one value from each adjacent x,-x factor pair. */
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_gamma_mont_expand16_clang_avx512(const int16_t factor[64], int pair) {
+  const __m128i values = _mm_loadu_si128(
+      (const __m128i *)(const void *)(factor + (pair >> 1)));
+  const __m128i neg = _mm_sub_epi16(_mm_setzero_si128(), values);
+  __m256i expanded = _mm256_castsi128_si256(
+      _mm_unpacklo_epi16(values, neg));
+  expanded = _mm256_inserti128_si256(
+      expanded, _mm_unpackhi_epi16(values, neg), 1);
+  return _mm512_slli_epi32(_mm512_cvtepu16_epi32(expanded), 16);
+}
+
+/* Keep the normal residue while allowing a centered Montgomery output. */
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_acc4_asym_c0_factor_mont_clang_avx512(
+    __m512i y, __m512i gamma_lo, __m512i gamma_hi) {
+  __m512i weighted =
+      ntt_mont_mul_precomp_i16x32_avx512(y, gamma_lo, gamma_hi);
+  return _mm512_mask_mov_epi16(
+      y, (__mmask32)0xaaaaaaaau, weighted);
+}
+
+/* Share each precomputed gamma vector across the three keygen factors. */
+static MLKEM_ALWAYS_INLINE void
+ntt_acc4_asym_c0_factors3_mont_clang_avx512(
+    __m512i y0, __m512i y1, __m512i y2, int pair,
+    __m512i *y0_c0, __m512i *y1_c0, __m512i *y2_c0) {
+  __m512i gamma_lo = ntt_gamma_mont_expand16_clang_avx512(
+      GAMMA_MONT_LO_CLANG_AVX512, pair);
+  __m512i gamma_hi = ntt_gamma_mont_expand16_clang_avx512(
+      GAMMA_MONT_HI_CLANG_AVX512_COMPACT, pair);
+  *y0_c0 = ntt_acc4_asym_c0_factor_mont_clang_avx512(
+      y0, gamma_lo, gamma_hi);
+  *y1_c0 = ntt_acc4_asym_c0_factor_mont_clang_avx512(
+      y1, gamma_lo, gamma_hi);
+  *y2_c0 = ntt_acc4_asym_c0_factor_mont_clang_avx512(
+      y2, gamma_lo, gamma_hi);
+}
+#else
+static MLKEM_ALWAYS_INLINE __m512i
+ntt_acc4_asym_c0_factor_mont_gcc_avx512(
+    __m512i y, __m512i gamma_lo, __m512i gamma_hi) {
+  __m512i weighted =
+      ntt_mont_mul_precomp_i16x32_avx512(y, gamma_lo, gamma_hi);
+  return _mm512_mask_mov_epi16(
+      y, (__mmask32)0xaaaaaaaau, weighted);
+}
+
+static MLKEM_ALWAYS_INLINE void
+ntt_acc4_asym_c0_factors3_mont_gcc_avx512(
+    __m512i y0, __m512i y1, __m512i y2, int pair,
+    __m512i *y0_c0, __m512i *y1_c0, __m512i *y2_c0) {
+  __m512i gamma_hi = _mm512_slli_epi32(
+      _mm512_cvtepu16_epi32(_mm256_loadu_si256(
+          (const __m256i *)(const void *)(
+              GAMMA_MONT_HI_GCC_AVX512 + pair))),
+      16);
+  /* QINV recovers gamma_lo because Q * QINV == 1 mod 2^16. */
+  const __m512i qinv = _mm512_set1_epi16((int16_t)-3327);
+  __m512i gamma_lo = _mm512_mullo_epi16(gamma_hi, qinv);
+  *y0_c0 = ntt_acc4_asym_c0_factor_mont_gcc_avx512(
+      y0, gamma_lo, gamma_hi);
+  *y1_c0 = ntt_acc4_asym_c0_factor_mont_gcc_avx512(
+      y1, gamma_lo, gamma_hi);
+  *y2_c0 = ntt_acc4_asym_c0_factor_mont_gcc_avx512(
+      y2, gamma_lo, gamma_hi);
+}
+#endif
+
+static MLKEM_ALWAYS_INLINE void ntt_acc4_asym_madd_block_avx512(
+    const poly256 a0, const poly256 a1, const poly256 a2, int offset,
+    __m512i y0_c0, __m512i y1_c0, __m512i y2_c0,
+    __m512i y0_c1, __m512i y1_c1, __m512i y2_c1, poly256 out) {
+  __m512i x = _mm512_loadu_si512((const void *)(a0 + offset));
+  __m512i c0 = _mm512_madd_epi16(x, y0_c0);
+  __m512i c1 = _mm512_madd_epi16(x, y0_c1);
+
+  x = _mm512_loadu_si512((const void *)(a1 + offset));
+  c0 = _mm512_add_epi32(c0, _mm512_madd_epi16(x, y1_c0));
+  c1 = _mm512_add_epi32(c1, _mm512_madd_epi16(x, y1_c1));
+
+  x = _mm512_loadu_si512((const void *)(a2 + offset));
+  c0 = _mm512_add_epi32(c0, _mm512_madd_epi16(x, y2_c0));
+  c1 = _mm512_add_epi32(c1, _mm512_madd_epi16(x, y2_c1));
+
+  c0 = ntt_acc4_madd_reduce_i32x16(c0);
+  c1 = ntt_acc4_madd_reduce_i32x16(c1);
+  __m256i c0_16 = _mm512_cvtusepi32_epi16(c0);
+  __m256i c1_16 = _mm512_cvtusepi32_epi16(c1);
+  __m256i lo = _mm256_unpacklo_epi16(c0_16, c1_16);
+  __m256i hi = _mm256_unpackhi_epi16(c0_16, c1_16);
+  __m512i packed = _mm512_inserti64x4(
+      _mm512_castsi256_si512(lo), hi, 1);
+  const __m512i order = _mm512_setr_epi64(0, 1, 4, 5, 2, 3, 6, 7);
+  packed = _mm512_permutexvar_epi64(order, packed);
+  _mm512_storeu_si512((void *)(out + offset), packed);
+}
+
+/* Return one canonical accumulation tile without materializing it. */
+static MLKEM_ALWAYS_INLINE __m512i ntt_acc4_asym_madd_value_avx512(
+    const poly256 a0, const poly256 a1, const poly256 a2, int offset,
+    __m512i y0_c0, __m512i y1_c0, __m512i y2_c0,
+    __m512i y0_c1, __m512i y1_c1, __m512i y2_c1) {
+  __m512i x = _mm512_loadu_si512((const void *)(a0 + offset));
+  __m512i c0 = _mm512_madd_epi16(x, y0_c0);
+  __m512i c1 = _mm512_madd_epi16(x, y0_c1);
+
+  x = _mm512_loadu_si512((const void *)(a1 + offset));
+  c0 = _mm512_add_epi32(c0, _mm512_madd_epi16(x, y1_c0));
+  c1 = _mm512_add_epi32(c1, _mm512_madd_epi16(x, y1_c1));
+
+  x = _mm512_loadu_si512((const void *)(a2 + offset));
+  c0 = _mm512_add_epi32(c0, _mm512_madd_epi16(x, y2_c0));
+  c1 = _mm512_add_epi32(c1, _mm512_madd_epi16(x, y2_c1));
+
+  c0 = ntt_acc4_madd_reduce_i32x16(c0);
+  c1 = ntt_acc4_madd_reduce_i32x16(c1);
+  __m256i c0_16 = _mm512_cvtusepi32_epi16(c0);
+  __m256i c1_16 = _mm512_cvtusepi32_epi16(c1);
+  __m256i lo = _mm256_unpacklo_epi16(c0_16, c1_16);
+  __m256i hi = _mm256_unpackhi_epi16(c0_16, c1_16);
+  __m512i packed = _mm512_inserti64x4(
+      _mm512_castsi256_si512(lo), hi, 1);
+  const __m512i order = _mm512_setr_epi64(0, 1, 4, 5, 2, 3, 6, 7);
+  return _mm512_permutexvar_epi64(order, packed);
+}
+
+#if defined(__AVX512VNNI__) || defined(__clang__)
+/* Keep the proven K=3 dot products exact while delaying canonicalization. */
+static MLKEM_ALWAYS_INLINE __m512i ntt_acc4_dot_lazy_i32x16_avx512(
+    __m512i accum, __m512i x, __m512i y) {
+#if defined(__clang__) && defined(__AVX512VNNI__)
+  /* Clang can split the intrinsic here; retain the single VNNI instruction. */
+  __asm__("vpdpwssd %2, %1, %0" : "+v"(accum) : "v"(x), "v"(y));
+  return accum;
+#elif defined(__AVX512VNNI__)
+  return _mm512_dpwssd_epi32(accum, x, y);
+#else
+  return _mm512_add_epi32(accum, _mm512_madd_epi16(x, y));
+#endif
+}
+
+static MLKEM_ALWAYS_INLINE void ntt_acc4_asym_lazy_block_avx512(
+    const poly256 a0, const poly256 a1, const poly256 a2, int offset,
+    __m512i y0_c0, __m512i y1_c0, __m512i y2_c0,
+    __m512i y0_c1, __m512i y1_c1, __m512i y2_c1, poly256 out) {
+  __m512i c0 = _mm512_setzero_si512();
+  __m512i c1 = _mm512_setzero_si512();
+  __m512i x = _mm512_loadu_si512((const void *)(a0 + offset));
+  c0 = ntt_acc4_dot_lazy_i32x16_avx512(c0, x, y0_c0);
+  c1 = ntt_acc4_dot_lazy_i32x16_avx512(c1, x, y0_c1);
+
+  x = _mm512_loadu_si512((const void *)(a1 + offset));
+  c0 = ntt_acc4_dot_lazy_i32x16_avx512(c0, x, y1_c0);
+  c1 = ntt_acc4_dot_lazy_i32x16_avx512(c1, x, y1_c1);
+
+  x = _mm512_loadu_si512((const void *)(a2 + offset));
+  c0 = ntt_acc4_dot_lazy_i32x16_avx512(c0, x, y2_c0);
+  c1 = ntt_acc4_dot_lazy_i32x16_avx512(c1, x, y2_c1);
+
+  c0 = ntt_acc4_madd_reduce_lazy_i32x16(c0);
+  c1 = ntt_acc4_madd_reduce_lazy_i32x16(c1);
+  __m256i c0_16 = _mm512_cvtepi32_epi16(c0);
+  __m256i c1_16 = _mm512_cvtepi32_epi16(c1);
+  __m256i lo = _mm256_unpacklo_epi16(c0_16, c1_16);
+  __m256i hi = _mm256_unpackhi_epi16(c0_16, c1_16);
+  __m512i packed = _mm512_inserti64x4(
+      _mm512_castsi256_si512(lo), hi, 1);
+  const __m512i order = _mm512_setr_epi64(0, 1, 4, 5, 2, 3, 6, 7);
+  packed = _mm512_permutexvar_epi64(order, packed);
+  _mm512_storeu_si512((void *)(out + offset), packed);
+}
+#endif
+
+/*
+ * Seed row 0 with VPMADDWD, then fold rows 1-2 with exact VNNI dots.
+ * The proved K=3 interval stays within signed 32-bit accumulation.
+ */
+static MLKEM_ALWAYS_INLINE __m512i ntt_acc4_asym_keygen_value_avx512(
+    const poly256 a0, const poly256 a1, const poly256 a2, int offset,
+    __m512i y0_c0, __m512i y1_c0, __m512i y2_c0,
+    __m512i y0_c1, __m512i y1_c1, __m512i y2_c1) {
+#if defined(__AVX512VNNI__)
+  __m512i x = _mm512_loadu_si512((const void *)(a0 + offset));
+  __m512i c0 = _mm512_madd_epi16(x, y0_c0);
+  __m512i c1 = _mm512_madd_epi16(x, y0_c1);
+
+  x = _mm512_loadu_si512((const void *)(a1 + offset));
+  c0 = ntt_acc4_dot_lazy_i32x16_avx512(c0, x, y1_c0);
+  c1 = ntt_acc4_dot_lazy_i32x16_avx512(c1, x, y1_c1);
+
+  x = _mm512_loadu_si512((const void *)(a2 + offset));
+  c0 = ntt_acc4_dot_lazy_i32x16_avx512(c0, x, y2_c0);
+  c1 = ntt_acc4_dot_lazy_i32x16_avx512(c1, x, y2_c1);
+
+  c0 = ntt_acc4_madd_reduce_i32x16(c0);
+  c1 = ntt_acc4_madd_reduce_i32x16(c1);
+  __m256i c0_16 = _mm512_cvtusepi32_epi16(c0);
+  __m256i c1_16 = _mm512_cvtusepi32_epi16(c1);
+  __m256i lo = _mm256_unpacklo_epi16(c0_16, c1_16);
+  __m256i hi = _mm256_unpackhi_epi16(c0_16, c1_16);
+  __m512i packed = _mm512_inserti64x4(
+      _mm512_castsi256_si512(lo), hi, 1);
+  const __m512i order = _mm512_setr_epi64(0, 1, 4, 5, 2, 3, 6, 7);
+  return _mm512_permutexvar_epi64(order, packed);
+#else
+  return ntt_acc4_asym_madd_value_avx512(
+      a0, a1, a2, offset,
+      y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1);
+#endif
+}
+
+static MLKEM_ALWAYS_INLINE void ntt_acc4_asym_keygen_block_avx512(
+    const poly256 a0, const poly256 a1, const poly256 a2, int offset,
+    __m512i y0_c0, __m512i y1_c0, __m512i y2_c0,
+    __m512i y0_c1, __m512i y1_c1, __m512i y2_c1, poly256 out) {
+#if defined(__AVX512VNNI__)
+  __m512i packed = ntt_acc4_asym_keygen_value_avx512(
+      a0, a1, a2, offset,
+      y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1);
+  _mm512_storeu_si512((void *)(out + offset), packed);
+#else
+  ntt_acc4_asym_madd_block_avx512(
+      a0, a1, a2, offset,
+      y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out);
+#endif
+}
+
+static MLKEM_ALWAYS_INLINE void
+ntt3_mul_acc4_fused_final_madd512_avx512(
+    const poly256 ahat[K][K], const poly256 that[K], poly256 b[K],
+    poly256 out[K], poly256 outv) {
+#if defined(__clang__) || defined(__AVX512VNNI__)
+  const __m512i even_mask = _mm512_set1_epi32(0xffff);
+#endif
+
+  ntt_full_mont_lazy_raw_avx512(b[0]);
+  ntt_full_mont_lazy_raw_avx512(b[1]);
+  ntt_full_mont_lazy_raw_avx512(b[2]);
+
+  for (int offset = 0, pair = 0; offset < N;
+       offset += 32, pair += 16) {
+    __m512i y0 = ntt_canonicalize_lazy_block32_avx512(
+        b[0], offset);
+    __m512i y1 = ntt_canonicalize_lazy_block32_avx512(
+        b[1], offset);
+    __m512i y2 = ntt_canonicalize_lazy_block32_avx512(
+        b[2], offset);
+#if defined(__clang__) || defined(__AVX512VNNI__)
+    __m512i y0_odd = _mm512_andnot_si512(even_mask, y0);
+    __m512i y1_odd = _mm512_andnot_si512(even_mask, y1);
+    __m512i y2_odd = _mm512_andnot_si512(even_mask, y2);
+    __m512i gamma = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(const void *)(GAMMA + pair)));
+    __m512i gamma_hi = _mm512_slli_epi32(gamma, 16);
+    __m512i y0_c0 =
+        ntt_acc4_asym_c0_factor_avx512(y0, y0_odd, gamma_hi);
+    __m512i y1_c0 =
+        ntt_acc4_asym_c0_factor_avx512(y1, y1_odd, gamma_hi);
+    __m512i y2_c0 =
+        ntt_acc4_asym_c0_factor_avx512(y2, y2_odd, gamma_hi);
+#else
+    __m512i y0_c0;
+    __m512i y1_c0;
+    __m512i y2_c0;
+    ntt_acc4_asym_c0_factors3_mont_gcc_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#endif
+    __m512i y0_c1 = _mm512_rol_epi32(y0, 16);
+    __m512i y1_c1 = _mm512_rol_epi32(y1, 16);
+    __m512i y2_c1 = _mm512_rol_epi32(y2, 16);
+
+    ntt_acc4_asym_madd_block_avx512(
+        ahat[0][0], ahat[0][1], ahat[0][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[0]);
+    ntt_acc4_asym_madd_block_avx512(
+        ahat[1][0], ahat[1][1], ahat[1][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[1]);
+    ntt_acc4_asym_madd_block_avx512(
+        ahat[2][0], ahat[2][1], ahat[2][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[2]);
+    ntt_acc4_asym_madd_block_avx512(
+        that[0], that[1], that[2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, outv);
+  }
+}
+
+#if defined(__clang__)
+/* Isolate Clang's ZMM kernel from prepared-encryption instruction footprint. */
+static MLKEM_NOINLINE void
+ntt3_mul_acc4_fused_final_madd512_clang_avx512(
+    const poly256 ahat[K][K], const poly256 that[K], poly256 b[K],
+    poly256 out[K], poly256 outv) {
+  ntt3_mul_acc4_fused_final_madd512_avx512(
+      ahat, that, b, out, outv);
+}
+#endif
+
+#if defined(__AVX512VNNI__) || defined(__clang__)
+static MLKEM_ALWAYS_INLINE void
+ntt3_mul_acc4_fused_final_lazy512_avx512(
+    const poly256 ahat[K][K], const poly256 that[K], poly256 b[K],
+    poly256 out[K], poly256 outv) {
+#if defined(__clang__)
+  ntt3_full_mont_lazy_raw_shared_clang_avx512(b);
+#else
+  ntt_full_mont_lazy_raw_avx512(b[0]);
+  ntt_full_mont_lazy_raw_avx512(b[1]);
+  ntt_full_mont_lazy_raw_avx512(b[2]);
+#endif
+
+  for (int offset = 0, pair = 0; offset < N;
+       offset += 32, pair += 16) {
+    __m512i y0 = ntt_acc4_reduce_lazy_block32_avx512(
+        b[0], offset);
+    __m512i y1 = ntt_acc4_reduce_lazy_block32_avx512(
+        b[1], offset);
+    __m512i y2 = ntt_acc4_reduce_lazy_block32_avx512(
+        b[2], offset);
+#if defined(__clang__)
+    __m512i gamma_lo = ntt_gamma_mont_expand16_clang_avx512(
+        GAMMA_MONT_LO_CLANG_AVX512, pair);
+    __m512i gamma_hi = ntt_gamma_mont_expand16_clang_avx512(
+        GAMMA_MONT_HI_CLANG_AVX512_COMPACT, pair);
+    __m512i y0_c0 = ntt_acc4_asym_c0_factor_mont_clang_avx512(
+        y0, gamma_lo, gamma_hi);
+    __m512i y1_c0 = ntt_acc4_asym_c0_factor_mont_clang_avx512(
+        y1, gamma_lo, gamma_hi);
+    __m512i y2_c0 = ntt_acc4_asym_c0_factor_mont_clang_avx512(
+        y2, gamma_lo, gamma_hi);
+#else
+    __m512i y0_c0;
+    __m512i y1_c0;
+    __m512i y2_c0;
+    ntt_acc4_asym_c0_factors3_mont_gcc_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#endif
+    __m512i y0_c1 = _mm512_rol_epi32(y0, 16);
+    __m512i y1_c1 = _mm512_rol_epi32(y1, 16);
+    __m512i y2_c1 = _mm512_rol_epi32(y2, 16);
+
+    ntt_acc4_asym_lazy_block_avx512(
+        ahat[0][0], ahat[0][1], ahat[0][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[0]);
+    ntt_acc4_asym_lazy_block_avx512(
+        ahat[1][0], ahat[1][1], ahat[1][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[1]);
+    ntt_acc4_asym_lazy_block_avx512(
+        ahat[2][0], ahat[2][1], ahat[2][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[2]);
+    ntt_acc4_asym_lazy_block_avx512(
+        that[0], that[1], that[2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, outv);
+  }
+}
+#endif
+
+#if defined(__clang__)
+/* Keep Clang's lazy accumulator kernel out of the prepared-encryption caller. */
+static MLKEM_NOINLINE void
+ntt3_mul_acc4_fused_final_lazy512_clang_avx512(
+    const poly256 ahat[K][K], const poly256 that[K], poly256 b[K],
+    poly256 out[K], poly256 outv) {
+  ntt3_mul_acc4_fused_final_lazy512_avx512(
+      ahat, that, b, out, outv);
+}
+#endif
+
+/* Reuse gamma-weighted secret factors across all A^T columns. */
+static MLKEM_ALWAYS_INLINE void
+ntt_mul_acc3_cols3_asym_madd512_avx512(
+    const poly256 ahat[K][K], const poly256 b[K], poly256 out[K]) {
+  for (int offset = 0, pair = 0; offset < N; offset += 32, pair += 16) {
+    __m512i y0 =
+        _mm512_loadu_si512((const void *)(b[0] + offset));
+    __m512i y1 =
+        _mm512_loadu_si512((const void *)(b[1] + offset));
+    __m512i y2 =
+        _mm512_loadu_si512((const void *)(b[2] + offset));
+    __m512i y0_c0, y1_c0, y2_c0;
+#if defined(__clang__)
+    ntt_acc4_asym_c0_factors3_mont_clang_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#else
+    ntt_acc4_asym_c0_factors3_mont_gcc_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#endif
+    __m512i y0_c1 = _mm512_rol_epi32(y0, 16);
+    __m512i y1_c1 = _mm512_rol_epi32(y1, 16);
+    __m512i y2_c1 = _mm512_rol_epi32(y2, 16);
+
+    ntt_acc4_asym_keygen_block_avx512(
+        ahat[0][0], ahat[1][0], ahat[2][0], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[0]);
+    ntt_acc4_asym_keygen_block_avx512(
+        ahat[0][1], ahat[1][1], ahat[2][1], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[1]);
+    ntt_acc4_asym_keygen_block_avx512(
+        ahat[0][2], ahat[1][2], ahat[2][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[2]);
+  }
+}
+
+/* Final l1 is canonical [0,Q), so d12 packing needs no range mask. */
+static MLKEM_ALWAYS_INLINE void
+byte_encode_d12_i16x16_register_avx512(__m256i v, uint8_t *out) {
+  const __m256i pack = _mm256_set1_epi32((4096 << 16) | 1);
+  const __m256i shuf = _mm256_setr_epi8(
+      0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1,
+      0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1);
+  __m256i bytes = _mm256_shuffle_epi8(_mm256_madd_epi16(v, pack), shuf);
+  __m128i lo = _mm256_castsi256_si128(bytes);
+  __m128i hi = _mm256_extracti128_si256(bytes, 1);
+  _mm_storel_epi64((__m128i *)(void *)out, lo);
+  _mm_storeu_si32((void *)(out + 8), _mm_srli_si128(lo, 8));
+  _mm_storel_epi64((__m128i *)(void *)(out + 12), hi);
+  _mm_storeu_si32((void *)(out + 20), _mm_srli_si128(hi, 8));
+}
+
+static MLKEM_ALWAYS_INLINE __m512i ntt_add_canonical_i16x32_avx512(
+    __m512i a, __m512i b) {
+  const __m512i q = _mm512_set1_epi16(Q);
+  const __m512i q_minus_1 = _mm512_set1_epi16(Q - 1);
+  __m512i sum = _mm512_add_epi16(a, b);
+  __mmask32 ge_q = _mm512_cmpgt_epi16_mask(sum, q_minus_1);
+  return _mm512_mask_sub_epi16(sum, ge_q, sum, q);
+}
+
+static MLKEM_ALWAYS_INLINE void
+byte_encode_d12_i16x32_register_avx512(__m512i v, uint8_t *out) {
+  byte_encode_d12_i16x16_register_avx512(
+      _mm512_castsi512_si256(v), out);
+  byte_encode_d12_i16x16_register_avx512(
+      _mm512_extracti64x4_epi64(v, 1), out + 24);
+}
+
+/* Finalize shat once and feed both the column products and d12 output. */
+static MLKEM_ALWAYS_INLINE void
+ntt_mul_acc3_cols3_fused_final_encode_madd512_avx512(
+    const poly256 ahat[K][K], const poly256 b[K], poly256 out[K],
+    uint8_t encoded_b[K * 384]) {
+  for (int offset = 0, pair = 0; offset < N;
+       offset += 32, pair += 16) {
+    __m512i y0 = ntt_canonicalize_lazy_block32_avx512(
+        b[0], offset);
+    __m512i y1 = ntt_canonicalize_lazy_block32_avx512(
+        b[1], offset);
+    __m512i y2 = ntt_canonicalize_lazy_block32_avx512(
+        b[2], offset);
+    size_t encoded_offset = (size_t)offset * 3 / 2;
+    byte_encode_d12_i16x16_register_avx512(
+        _mm512_castsi512_si256(y0), encoded_b + encoded_offset);
+    byte_encode_d12_i16x16_register_avx512(
+        _mm512_extracti64x4_epi64(y0, 1), encoded_b + encoded_offset + 24);
+    byte_encode_d12_i16x16_register_avx512(
+        _mm512_castsi512_si256(y1), encoded_b + 384 + encoded_offset);
+    byte_encode_d12_i16x16_register_avx512(
+        _mm512_extracti64x4_epi64(y1, 1),
+        encoded_b + 384 + encoded_offset + 24);
+    byte_encode_d12_i16x16_register_avx512(
+        _mm512_castsi512_si256(y2), encoded_b + 768 + encoded_offset);
+    byte_encode_d12_i16x16_register_avx512(
+        _mm512_extracti64x4_epi64(y2, 1),
+        encoded_b + 768 + encoded_offset + 24);
+
+    __m512i y0_c0, y1_c0, y2_c0;
+#if defined(__clang__)
+    ntt_acc4_asym_c0_factors3_mont_clang_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#else
+    ntt_acc4_asym_c0_factors3_mont_gcc_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#endif
+    __m512i y0_c1 = _mm512_rol_epi32(y0, 16);
+    __m512i y1_c1 = _mm512_rol_epi32(y1, 16);
+    __m512i y2_c1 = _mm512_rol_epi32(y2, 16);
+
+    ntt_acc4_asym_keygen_block_avx512(
+        ahat[0][0], ahat[1][0], ahat[2][0], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[0]);
+    ntt_acc4_asym_keygen_block_avx512(
+        ahat[0][1], ahat[1][1], ahat[2][1], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[1]);
+    ntt_acc4_asym_keygen_block_avx512(
+        ahat[0][2], ahat[1][2], ahat[2][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1, out[2]);
+  }
+}
+
+/* Keep both keygen encodings and the final public coefficients in-register. */
+static MLKEM_ALWAYS_INLINE void
+ntt_mul_acc3_cols3_fused_final_encode_add_madd512_avx512(
+    const poly256 ahat[K][K], const poly256 b[K], const poly256 ehat[K],
+    poly256 out[K], uint8_t encoded_b[K * 384],
+    uint8_t encoded_out[K * 384]) {
+  for (int offset = 0, pair = 0; offset < N;
+       offset += 32, pair += 16) {
+    __m512i y0 = ntt_canonicalize_lazy_block32_avx512(
+        b[0], offset);
+    __m512i y1 = ntt_canonicalize_lazy_block32_avx512(
+        b[1], offset);
+    __m512i y2 = ntt_canonicalize_lazy_block32_avx512(
+        b[2], offset);
+    size_t encoded_offset = (size_t)offset * 3 / 2;
+    byte_encode_d12_i16x32_register_avx512(
+        y0, encoded_b + encoded_offset);
+    byte_encode_d12_i16x32_register_avx512(
+        y1, encoded_b + 384 + encoded_offset);
+    byte_encode_d12_i16x32_register_avx512(
+        y2, encoded_b + 768 + encoded_offset);
+
+    __m512i y0_c0, y1_c0, y2_c0;
+#if defined(__clang__)
+    ntt_acc4_asym_c0_factors3_mont_clang_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#else
+    ntt_acc4_asym_c0_factors3_mont_gcc_avx512(
+        y0, y1, y2, pair, &y0_c0, &y1_c0, &y2_c0);
+#endif
+    __m512i y0_c1 = _mm512_rol_epi32(y0, 16);
+    __m512i y1_c1 = _mm512_rol_epi32(y1, 16);
+    __m512i y2_c1 = _mm512_rol_epi32(y2, 16);
+
+    __m512i c0 = ntt_acc4_asym_keygen_value_avx512(
+        ahat[0][0], ahat[1][0], ahat[2][0], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1);
+    __m512i c1 = ntt_acc4_asym_keygen_value_avx512(
+        ahat[0][1], ahat[1][1], ahat[2][1], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1);
+    __m512i c2 = ntt_acc4_asym_keygen_value_avx512(
+        ahat[0][2], ahat[1][2], ahat[2][2], offset,
+        y0_c0, y1_c0, y2_c0, y0_c1, y1_c1, y2_c1);
+
+    c0 = ntt_add_canonical_i16x32_avx512(
+        c0, _mm512_loadu_si512((const void *)(ehat[0] + offset)));
+    c1 = ntt_add_canonical_i16x32_avx512(
+        c1, _mm512_loadu_si512((const void *)(ehat[1] + offset)));
+    c2 = ntt_add_canonical_i16x32_avx512(
+        c2, _mm512_loadu_si512((const void *)(ehat[2] + offset)));
+    _mm512_storeu_si512((void *)(out[0] + offset), c0);
+    _mm512_storeu_si512((void *)(out[1] + offset), c1);
+    _mm512_storeu_si512((void *)(out[2] + offset), c2);
+    byte_encode_d12_i16x32_register_avx512(
+        c0, encoded_out + encoded_offset);
+    byte_encode_d12_i16x32_register_avx512(
+        c1, encoded_out + 384 + encoded_offset);
+    byte_encode_d12_i16x32_register_avx512(
+        c2, encoded_out + 768 + encoded_offset);
+  }
+}
+
+#endif
+
+static inline void ntt_mul_acc3_pair_values(
+    const poly256 a0, uint32_t y00, uint32_t y01, const poly256 a1,
+    uint32_t y10, uint32_t y11, const poly256 a2, uint32_t y20,
+    uint32_t y21, int pair_idx, poly256 out) {
+  int idx0 = 2 * pair_idx, idx1 = idx0 + 1;
+  uint32_t x00 = (uint16_t)a0[idx0], x01 = (uint16_t)a0[idx1];
+  uint32_t x10 = (uint16_t)a1[idx0], x11 = (uint16_t)a1[idx1];
+  uint32_t x20 = (uint16_t)a2[idx0], x21 = (uint16_t)a2[idx1];
+  uint32_t g = GAMMA[pair_idx];
+  uint32_t c0_lo = x00 * y00 + x10 * y10 + x20 * y20;
+  uint32_t c0_hi = x01 * y01 + x11 * y11 + x21 * y21;
+  uint32_t c0 = c0_lo + (c0_hi % Q) * g;
+  uint32_t c1 = x00 * y01 + x01 * y00 + x10 * y11 + x11 * y10 +
+                x20 * y21 + x21 * y20;
+  out[idx0] = (int16_t)(c0 % Q);
+  out[idx1] = (int16_t)(c1 % Q);
+}
+
+static inline void ntt_final_l1_pair_values(poly256 f, int start,
+                                            uint16_t zeta, uint32_t out[4]) {
+  uint32_t t0 = mod_q_reduce_ntt_u32(
+      (uint32_t)zeta * (uint32_t)(uint16_t)f[start + 2]);
+  uint32_t t1 = mod_q_reduce_ntt_u32(
+      (uint32_t)zeta * (uint32_t)(uint16_t)f[start + 3]);
+  int16_t a0 = f[start + 0];
+  int16_t a1 = f[start + 1];
+  out[0] = (uint16_t)mod_q_add_i16(a0, (int16_t)t0);
+  out[1] = (uint16_t)mod_q_add_i16(a1, (int16_t)t1);
+  out[2] = (uint16_t)mod_q_sub_i16(a0, (int16_t)t0);
+  out[3] = (uint16_t)mod_q_sub_i16(a1, (int16_t)t1);
+}
+
+#if defined(__FILC__) && defined(__AVX2__) && defined(__AVX512F__) && \
+    defined(__AVX512BW__)
+/* Final NTT level (length 2) over 16 coefficients at a time:
+   y = [a0+t0, a1+t1, a0-t0, a1-t1] per group of four with one zeta per group,
+   matching ntt_final_l1_pair_values() exactly. */
+static void ntt_final_l1_avx512(poly256 f) {
+  const __m512i idx_a = _mm512_setr_epi32(0, 1, 0, 1, 4, 5, 4, 5,
+                                          8, 9, 8, 9, 12, 13, 12, 13);
+  const __m512i idx_t = _mm512_setr_epi32(2, 3, 2, 3, 6, 7, 6, 7,
+                                          10, 11, 10, 11, 14, 15, 14, 15);
+  const __mmask16 diff_mask = (__mmask16)0xcccc;
+  int k = 64;
+  for (int offset = 0; offset < N; offset += 16) {
+    __m512i zeta = _mm512_setr_epi32(0, 0, ZETA[k + 0], ZETA[k + 0],
+                                     0, 0, ZETA[k + 1], ZETA[k + 1],
+                                     0, 0, ZETA[k + 2], ZETA[k + 2],
+                                     0, 0, ZETA[k + 3], ZETA[k + 3]);
+    k += 4;
+    __m512i v = _mm512_cvtepu16_epi32(
+        _mm256_loadu_si256((const __m256i *)(const void *)(f + offset)));
+    __m512i t = mod_q_reduce_ntt_u32x16(_mm512_mullo_epi32(v, zeta));
+    __m512i a = _mm512_permutexvar_epi32(idx_a, v);
+    __m512i u = _mm512_permutexvar_epi32(idx_t, t);
+    __m512i r = _mm512_mask_blend_epi32(diff_mask, mod_q_add_i32x16(a, u),
+                                        mod_q_sub_i32x16(a, u));
+    _mm256_storeu_si256((__m256i *)(void *)(f + offset),
+                        _mm512_cvtusepi32_epi16(r));
+  }
+}
+#endif
+
+static void ntt3_mul_acc3_fused_final_avx512(
+    const poly256 a0, poly256 b0, const poly256 a1, poly256 b1,
+    const poly256 a2, poly256 b2, poly256 out) {
+  ntt_before_final_l1_avx512(b0);
+  ntt_before_final_l1_avx512(b1);
+  ntt_before_final_l1_avx512(b2);
+
+#if defined(__FILC__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  /* Fil-C charges a check per memory access, so the scalar per-pair helpers
+     below cost it an order of magnitude more than the vectorized form. */
+  ntt_final_l1_avx512(b0);
+  ntt_final_l1_avx512(b1);
+  ntt_final_l1_avx512(b2);
+  ntt_mul_acc3_gamma_avx2(a0, b0, a1, b1, a2, b2, out);
+#else
+  int pair_idx = 0;
+  for (int start = 0, k = 64; start < N; start += 4, k++, pair_idx += 2) {
+    uint16_t zeta = ZETA[k];
+    uint32_t y0[4], y1[4], y2[4];
+    ntt_final_l1_pair_values(b0, start, zeta, y0);
+    ntt_final_l1_pair_values(b1, start, zeta, y1);
+    ntt_final_l1_pair_values(b2, start, zeta, y2);
+    ntt_mul_acc3_pair_values(a0, y0[0], y0[1], a1, y1[0], y1[1], a2,
+                             y2[0], y2[1], pair_idx, out);
+    ntt_mul_acc3_pair_values(a0, y0[2], y0[3], a1, y1[2], y1[3], a2,
+                             y2[2], y2[3], pair_idx + 1, out);
+  }
+#endif
+}
+
+static void ntt3_mul_acc4_fused_final_avx512(
+    const poly256 a00, const poly256 a01, const poly256 a02,
+    const poly256 a10, const poly256 a11, const poly256 a12,
+    const poly256 a20, const poly256 a21, const poly256 a22,
+    const poly256 a30, const poly256 a31, const poly256 a32,
+    poly256 b0, poly256 b1, poly256 b2,
+    poly256 out0, poly256 out1, poly256 out2, poly256 out3) {
+  ntt_before_final_l1_avx512(b0);
+  ntt_before_final_l1_avx512(b1);
+  ntt_before_final_l1_avx512(b2);
+
+  int pair_idx = 0;
+  for (int start = 0, k = 64; start < N; start += 4, k++, pair_idx += 2) {
+    uint16_t zeta = ZETA[k];
+    uint32_t y0[4], y1[4], y2[4];
+    ntt_final_l1_pair_values(b0, start, zeta, y0);
+    ntt_final_l1_pair_values(b1, start, zeta, y1);
+    ntt_final_l1_pair_values(b2, start, zeta, y2);
+    ntt_mul_acc3_pair_values(a00, y0[0], y0[1], a01, y1[0], y1[1],
+                             a02, y2[0], y2[1], pair_idx, out0);
+    ntt_mul_acc3_pair_values(a10, y0[0], y0[1], a11, y1[0], y1[1],
+                             a12, y2[0], y2[1], pair_idx, out1);
+    ntt_mul_acc3_pair_values(a20, y0[0], y0[1], a21, y1[0], y1[1],
+                             a22, y2[0], y2[1], pair_idx, out2);
+    ntt_mul_acc3_pair_values(a30, y0[0], y0[1], a31, y1[0], y1[1],
+                             a32, y2[0], y2[1], pair_idx, out3);
+    ntt_mul_acc3_pair_values(a00, y0[2], y0[3], a01, y1[2], y1[3],
+                             a02, y2[2], y2[3], pair_idx + 1, out0);
+    ntt_mul_acc3_pair_values(a10, y0[2], y0[3], a11, y1[2], y1[3],
+                             a12, y2[2], y2[3], pair_idx + 1, out1);
+    ntt_mul_acc3_pair_values(a20, y0[2], y0[3], a21, y1[2], y1[3],
+                             a22, y2[2], y2[3], pair_idx + 1, out2);
+    ntt_mul_acc3_pair_values(a30, y0[2], y0[3], a31, y1[2], y1[3],
+                             a32, y2[2], y2[3], pair_idx + 1, out3);
+  }
+}
+#endif
+
+static void ntt_mul_acc3_factored_gamma(const poly256 a0, const poly256 b0,
+                                        const poly256 a1, const poly256 b1,
+                                        const poly256 a2, const poly256 b2,
+                                        poly256 out) {
+#if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
+  ntt_mul_acc3_gamma_avx2(a0, b0, a1, b1, a2, b2, out);
+  return;
+#endif
+  for (int i = 0; i < 128; i++) {
+    int idx0 = 2 * i, idx1 = idx0 + 1;
+    uint32_t x00 = (uint16_t)a0[idx0], x01 = (uint16_t)a0[idx1];
+    uint32_t y00 = (uint16_t)b0[idx0], y01 = (uint16_t)b0[idx1];
+    uint32_t x10 = (uint16_t)a1[idx0], x11 = (uint16_t)a1[idx1];
+    uint32_t y10 = (uint16_t)b1[idx0], y11 = (uint16_t)b1[idx1];
+    uint32_t x20 = (uint16_t)a2[idx0], x21 = (uint16_t)a2[idx1];
+    uint32_t y20 = (uint16_t)b2[idx0], y21 = (uint16_t)b2[idx1];
+    uint32_t g = GAMMA[i];
+    uint32_t c0_lo = x00 * y00 + x10 * y10 + x20 * y20;
+    uint32_t c0_hi = x01 * y01 + x11 * y11 + x21 * y21;
+    uint32_t c0 = c0_lo + mod_q_reduce_u32_recip(c0_hi) * g;
+    uint32_t c1 = x00 * y01 + x01 * y00 + x10 * y11 + x11 * y10 +
+                  x20 * y21 + x21 * y20;
+    out[idx0] = (int16_t)mod_q_reduce_u32_recip(c0);
+    out[idx1] = (int16_t)mod_q_reduce_u32_recip(c1);
+  }
+}
+
