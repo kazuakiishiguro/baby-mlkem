@@ -1,0 +1,6 @@
+; mulhu of a pre-shifted operand equals the plain product by the shifted constant.
+(lemma d10_mulhu
+  (vars x)
+  (when (< x 2^16))
+  (lhs (mulhu (mul 2^48 x) 0x9d7dc000000))
+  (rhs (mul 0x9d7dc00 (srl (mul 2^48 x) 48))))

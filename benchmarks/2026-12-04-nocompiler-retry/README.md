@@ -49,7 +49,7 @@ i.e. the checker normalised both sides, found them different, and said so.
 
 | function | instructions | cycles/call (U74) |
 |---|---:|---:|
-| `mod_q_add_i16` | 12 | 10.00 |
+| `mod_q_add_i16` | 12 | 12.00 |
 | `mod_q_sub_i16` | 9 | 7.00 |
 | `compress_coeff_d4` | 9 | 9.00 |
 | `compress_coeff_d10` | 10 | 9.00 |
@@ -60,9 +60,10 @@ i.e. the checker normalised both sides, found them different, and said so.
 compiles the `reduce_opt` form (`MLKEM_RECIPROCAL_REDUCE`), so the row is a
 technique comparison, not a pending change.
 
-Clang normalises the algebraic rewrites: `((u16)x*1024 + 1664)*161271` rewritten
-as `(u16)x*165141504 + 268354944` compiles to the **same body**, so that rewrite
-is provable but cycle-neutral. The numeric rewrite that does save cycles
+For this pair, clang normalises the algebraic rewrite: `((u16)x*1024 + 1664)*161271`
+rewritten as `(u16)x*165141504 + 268354944` compiles to the **same body**, so
+this rewrite is provable but cycle-neutral. That is a statement about this pair,
+not about algebraic rewrites in general. The numeric rewrite that does save cycles
 (distributing the 32-bit reciprocal into a 40-bit one) is the one the checker
 reports as different — correctly, because the quotients are not equal and the
 fixup is what repairs the difference.
@@ -75,10 +76,14 @@ have failed on a false statement.
 ## Conclusion
 
 - Compile at `-O3` and measure cycles: **works**.
-- Rewrite for fewer cycles: **works** (block throughput 7.5 -> 6.5, i.e. 13% on
-  this leaf; the earlier study's 18.8% figure came from a hand-written
-  9-instruction body, and the per-operation effect is 5-7% once scaled by the
-  stage shares).
+- Rewrite for fewer cycles: **works on this leaf** (block throughput 7.5 -> 6.5,
+  13%). The 18.8% figure from the earlier study came from a hand-written body
+  whose final sign extension was 12 bits; the corrected body is 11 instructions
+  and still 13.03 cycles, but the earlier asm was wrong and is replaced (see
+  `noc/opt_fixed.s` and `noc/simulate.py`: the 12-bit body differs from the
+  original from x = 2048 on, the corrected body matches it below 13,632,170).
+  The 5-7% per-operation figure is an estimate that scales these leaf numbers by
+  x86 stage shares; it is not measured on RISC-V or AArch64 hardware.
 - Prove in Lean: **works for rewrites that stay inside the algebraic normal
   forms** (proved `total` above); the reciprocal rewrite is outside them and is
   rejected with a concrete difference, not silently.
@@ -98,14 +103,81 @@ Two caveats worth stating plainly:
    automatic checkers will not bridge it, because the fact is not an algebraic
    identity of the operands.
 
+## Review
+
+This revision incorporates an independent review and a Codex review
+(`gpt-6.2-astra`, xhigh; transcript in [`codex-review.txt`](codex-review.txt)).
+Its must-fix items were: the 12-bit sign extension in the earlier baseline
+(fixed, `noc/opt_fixed.s`, `noc/simulate.py`), the range facts omitted from the
+committed signatures (now `where 0 <= x <= 11075584` in `noc/t_reduce_*.s`, and
+the ranged invocation still rejects with the path shown as `a0 < 2^24`), the
+`mod_q_add_i16` cycle figure (now 12.00), and the scope of the cycle-neutrality
+and per-operation claims (both narrowed above).
+
+## Second round: a different body for the same function
+
+The review asked for a proof of two *distinct* bodies rather than two identical
+ones. Two hand-written variants of `compress_coeff_d10` were tried against the
+clang body (all no-C; sources in `noc/alt_d10.s`, `noc/alt2_d10.s`, checker in
+`noc/alt_check.py`):
+
+| variant | what differs | equal to clang on 65,536 inputs | proof |
+|---|---|---|---|
+| `alt_d10` | `mul`+`add` on a 64-bit constant instead of `mulhu` of a pre-shifted operand | yes (`alt_check.py`) | rejected, report shows the `mulhu` vs `mul` forms |
+| `alt2_d10` | same `mulhu`, but the tail is `srli 29; andi 1023` instead of `slli 25; srli 54` | yes | rejected, report shows `srli(2^25*M + ...)` vs `1023 & srli(M + ..., 29)` |
+
+Both variants are numerically identical to the shipped body on every input, and
+both are rejected. The second is the sharper result: the only difference is
+`(v << 25) >> 54` versus `(v >> 29) & 1023`, an identity about masked shifts,
+and the checker's normal form keeps them apart. So the straight-line route
+proves identical bodies and distributive rewrites (the `compress_coeff_d10`
+algebraic pair), but not this class of identity, even when both sides are
+provably equal on the whole input space.
+
+### Supplying the identity as a Lean-checked rewrite lemma
+
+The masked-shift identity can be stated in the tool's own lemma language and
+proved in Lean. `noc/tail2.lem` holds
+
+```
+(lemma d10_tail2 (vars v)
+  (lhs (srl (+ (* 2^25 v) 0x1ffd8b00000000) 54))
+  (rhs (and (srl (+ v 0xffec580) 29) 1023))
+  (proof lean d10_tail2.lean d10_tail2))
+```
+
+`noc/d10_tail2.lean` proves it with `bv_decide` (checked by `lake env lean`,
+exit 0), and the tool accepts it:
+
+```
+$ nocompiler equiv lemmas tail2.lem --lean-check
+d10_tail2: proved in Lean: d10_tail2
+```
+
+The relational checker still does not close the pair. It loads the rule
+(`dagn_rules: 1`, `lemma_proofs: {"d10_tail2": "named Lean proof"}`) and then
+reports the same two forms as differing, so the rewrite is not applied to
+`2^25 * mulhu(...) + const`; reordering the sum's operands in the lemma
+(`tail3.lem`) changes nothing. The lemma pipeline itself works — a user-supplied
+identity is proved, checked, and loaded — but it does not rescue this class of
+rewrite.
+
+That is the final answer to "can we prove a machine-code optimisation here":
+compile and measure yes, prove algebraic rewrites yes, prove a rewritten
+instruction schedule no — not with this checker, on any of the pairs tried.
+
 ## What to do next
 
 1. Report the silent `.attribute` acceptance upstream (a rejection or a warning
    when the code contains C instructions).
-2. For hot loops, use the typed route with loop invariants (the shipped
+2. Try a same-size rewrite of a leaf with a *different* instruction schedule
+   (independent-instruction rescheduling) and prove those two distinct bodies
+   equivalent; that would show a proved, non-trivial rewrite before the larger
+   loop work.
+3. For hot loops, use the typed route with loop invariants (the shipped
    `sum.s`/`sum_endptr.s` pair proves `total` here), which is where the larger
    cycle wins live (in-loop measurements: AArch64 butterfly 14.0 -> 10.0).
-3. Keep the exhaustively checked Lean proof of the number theory as the bridge
+4. Keep the exhaustively checked Lean proof of the number theory as the bridge
    for the reciprocal rewrite, and treat the machine-code link as reviewed.
 
 ## Files

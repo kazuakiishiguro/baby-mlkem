@@ -3,6 +3,7 @@
 	.globl	reduce_orig
 #: fn reduce_orig [x]
 #:   in     a0: int(x)
+#:   where  0 <= x <= 11075584
 #:   out    a0: int
 #:   stack  0
 reduce_orig:

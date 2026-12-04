@@ -202,6 +202,30 @@ project lacks: core `omega` hits its recursion limit on the 40-bit numerals, and
 Mathlib's `omega`/`nlinarith`/`ring` are unavailable.  The exhaustive proof is
 what this repository can check today.
 
+## 4b. Correction (2026-12-04): the hand-written body was wrong
+
+The 9-instruction `rv64/opt.s` in round 1 ended with `slli 52; srai 52`, i.e. it
+sign-extended the result from 12 bits. The function returns `int16_t`, so every
+value at or above 2048 came out negative: at `x = 2048` the body returns
+`-2048` while the original returns `2048`. The 18.8% cycle figure was measured
+on that body and is therefore not a comparison of equivalent code.
+
+Corrected record:
+
+- `rv64/opt_fixed.s` is the same body with `48/48` sign extension; it matches
+  the original instruction-by-instruction for `x < 13,632,170` (the range in
+  which the original's 32-bit `x*315` does not wrap), checked by
+  instruction-level simulation, and the Lean statement in `lean/MlkemReduce.lean`
+  covers the arithmetic of both forms.
+- The corrected body is 11 instructions, 13.03 cycles, block throughput 5.5,
+  against 15 / 16.04 / 7.5 for the original — the same 18.8% cycle and 27%
+  throughput difference, now on equivalent code.
+- The rejection recorded in section 3 is confounded: that assembly also had the
+  C extension enabled (44 bytes of RVC, which NoCompiler's RV64 model does not
+  decode) and no `where` range on the signature. The number-theory result
+  stands on its own; the claim "the checker cannot certify this rewrite" is
+  limited to the invocations recorded here.
+
 ## 5. Answer for the shipped artifact
 
 The artifact this repository ships is **x86-64 with AVX2/AVX-512 intrinsics**

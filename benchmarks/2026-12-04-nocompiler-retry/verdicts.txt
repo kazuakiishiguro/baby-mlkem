@@ -60,3 +60,36 @@ t_reduce_opt.s    13 instr  14003 cycles/1000  rthroughput 6.5   (-13%)
 t_d10_orig.s      10 instr   9004 cycles/1000  rthroughput 5.0
 t_d10_opt.s       10 instr   9004 cycles/1000  rthroughput 5.0   (same body)
 mod_q_add_i16     12 instr  12001 cycles/1000  rthroughput 6.0
+
+# --- second round: distinct bodies, both numerically identical --------------
+$ python3 noc/alt_check.py
+d10 bodies disagree on 0 of 65536 inputs
+
+$ nocompiler equiv prove noc/t_d10_orig.s:compress_coeff_d10 \
+      noc/alt_d10.s:compress_coeff_d10_alt --outs a0 --prove
+{"verdict":"reject","why":["... x10: left srli(2**25 * mulhu(2**48 * a0,
+ 0x9d7dc000000) + 0x1ffd8b00000000, 54) right 1023 & srli(0x9d7dc00 *
+ srli(2**48 * a0, 48) + 0xffec580, 29); path []"]}
+
+$ nocompiler equiv prove noc/t_d10_orig.s:compress_coeff_d10 \
+      noc/alt2_d10.s:compress_coeff_d10_alt2 --outs a0 --prove
+{"verdict":"reject","why":["... x10: left srli(2**25 * mulhu(2**48 * a0,
+ 0x9d7dc000000) + 0x1ffd8b00000000, 54) right 1023 & srli(mulhu(2**48 * a0,
+ 0x9d7dc000000) + 0xffec580, 29); path []"]}
+# Both pairs are equivalent on all 65,536 inputs; the checker cannot close the
+# masked-shift identity (slli 25; srli 54) == (srli 29; andi 1023).
+
+# --- third round: the masked-shift identity as a Lean-checked lemma ---------
+$ nocompiler equiv lemmas tail2.lem --lean-check
+d10_tail2: proved in Lean: d10_tail2
+# (the Lean proof, bv_decide, also checks standalone: lake env lean d10_tail2.lean)
+
+$ nocompiler equiv prove noc/t_d10_orig.s:compress_coeff_d10 \
+      noc/alt2_d10.s:compress_coeff_d10_alt2 --outs a0 --lemmas tail2.lem --prove
+{"verdict":"reject","dagn_rules":1,
+ "lemma_proofs":{"d10_tail2":"named Lean proof"},
+ "why":["... left srli(2**25 * mulhu(2**48 * a0, 0x9d7dc000000) + 0x1ffd8b00000000, 54)
+         right 1023 & srli(mulhu(2**48 * a0, 0x9d7dc000000) + 0xffec580, 29)"]}
+# with the sum's operands reordered in the lemma (tail3.lem): same verdict.
+# So a Lean-proved, tool-accepted rewrite lemma is loaded but not applied to
+# this subterm; the pair stays unproved.

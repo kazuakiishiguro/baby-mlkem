@@ -1,0 +1,5 @@
+(lemma d10_tail2
+  (vars v)
+  (lhs (srl (+ 0x1ffd8b00000000 (* 2^25 v)) 54))
+  (rhs (and (srl (+ v 0xffec580) 29) 1023))
+  (proof lean d10_tail2.lean d10_tail2))
