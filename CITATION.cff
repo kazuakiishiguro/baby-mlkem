@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "baby-mlkem: a single-file ML-KEM-768 implementation"
+abstract: >-
+  A from-scratch ML-KEM-768 (FIPS 203) implementation in one C file, with a
+  stable three-function API, cycle benchmarks, size and speed comparisons
+  against nine other implementations, and recorded machine-code equivalence
+  proofs in Lean 4.
+authors:
+  - family-names: Ishiguro
+    given-names: Kazuaki
+type: software
+license: Apache-2.0
+repository-code: "https://github.com/kazuakiishiguro/baby-mlkem"
+version: "1.0.0"
+date-released: "2026-12-04"
+keywords:
+  - ML-KEM
+  - FIPS 203
+  - post-quantum cryptography
+  - constant-time
+  - formal verification
