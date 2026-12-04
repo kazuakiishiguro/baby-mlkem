@@ -2141,11 +2141,17 @@ static inline int16_t mod_q_sub_i16(int16_t a, int16_t b) {
    divider.  q = (x * ceil(2^40/Q)) >> 40 is exactly x/Q for x < 346084868,
    which covers every reduction on the scalar path (the largest input is
    6*(Q-1)^2 = 66448384), so the result is already in [0,Q) and no fixup is
-   needed.  Left off x86, where the compiler already turns these reductions
-   into short multiply-shift sequences that llvm-mca ranks as highly as this
-   form. */
-#if !defined(MLKEM_NO_RECIPROCAL_REDUCE) && !defined(__x86_64__) && \
-    !defined(__i386__) && !defined(_M_X64) && !defined(_M_IX86)
+   needed.  The equivalence of this form with the 32-bit reciprocal plus fixup
+   is proved in Lean (`benchmarks/2026-12-04-lean-machine-proof/`), for RV64 and
+   for the x86-64 body; on x86-64 the rewrite also costs fewer cycles per call
+   (llvm-mca, Skylake: 2.76 -> 2.01).  Define MLKEM_NO_RECIPROCAL_REDUCE to keep
+   the original form for comparison.
+
+   The AVX-512 configuration keeps the original form: its scalar fallback is not
+   on a hot path, and the form costs 209 bytes there (51,380 vs 51,171) with no
+   speed difference, which would give up the size lead over mlkem-native. */
+#if !defined(MLKEM_NO_RECIPROCAL_REDUCE) && \
+    !(defined(__AVX512F__) && defined(__AVX512BW__))
 #define MLKEM_RECIPROCAL_REDUCE 1
 #endif
 
@@ -2170,13 +2176,17 @@ static inline int16_t mod_q_reduce_ntt_u32(uint32_t x) {
 
 
 #if defined(__AVX2__)
+/* q = (x * ceil(2^40/Q)) >> 40 is exactly x/Q for x < 346084868, so the
+   result is already in [0,Q) and the fixup disappears.  Each lane uses the
+   32x32->64 multiply, so the shift can be the 40-bit one. */
 static inline __m256i mod_q_reduce_ntt_u32x8(__m256i x) {
-  const __m256i mul = _mm256_set1_epi32(315);
+  const __m256i mul = _mm256_set1_epi64x(330282857);
   const __m256i q = _mm256_set1_epi32(Q);
-  __m256i quot = _mm256_srli_epi32(_mm256_mullo_epi32(x, mul), 20);
-  __m256i r = _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
-  __m256i neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), r);
-  return _mm256_add_epi32(r, _mm256_and_si256(neg, q));
+  __m256i qe = _mm256_srli_epi64(_mm256_mul_epu32(x, mul), 40);
+  __m256i qo = _mm256_srli_epi64(
+      _mm256_mul_epu32(_mm256_srli_epi64(x, 32), mul), 40);
+  __m256i quot = _mm256_blend_epi32(qe, _mm256_slli_epi64(qo, 32), 0xaa);
+  return _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
 }
 
 static inline __m256i mod_q_add_i32x8(__m256i a, __m256i b) {
@@ -2223,13 +2233,19 @@ static inline __m256i ntt_mont_mul_precomp_i16x16(
 }
 
 #if defined(__AVX512F__) && defined(__AVX512BW__)
+/* The same 40-bit reciprocal as the scalar and AVX2 paths: exact for
+   x < 346084868, so the fixup disappears.  Neutral in speed and artifact size
+   on the native profile, kept so that every configuration reduces the same
+   way. */
 static inline __m512i mod_q_reduce_ntt_u32x16(__m512i x) {
-  const __m512i mul = _mm512_set1_epi32(315);
+  const __m512i mul = _mm512_set1_epi64(330282857);
   const __m512i q = _mm512_set1_epi32(Q);
-  __m512i quot = _mm512_srli_epi32(_mm512_mullo_epi32(x, mul), 20);
-  __m512i r = _mm512_sub_epi32(x, _mm512_mullo_epi32(quot, q));
-  __mmask16 neg = _mm512_cmpgt_epi32_mask(_mm512_setzero_si512(), r);
-  return _mm512_mask_add_epi32(r, neg, r, q);
+  __m512i qe = _mm512_srli_epi64(_mm512_mul_epu32(x, mul), 40);
+  __m512i qo = _mm512_srli_epi64(
+      _mm512_mul_epu32(_mm512_srli_epi64(x, 32), mul), 40);
+  __m512i quot =
+      _mm512_mask_blend_epi32((__mmask16)0xaaaa, qe, _mm512_slli_epi64(qo, 32));
+  return _mm512_sub_epi32(x, _mm512_mullo_epi32(quot, q));
 }
 
 static inline __m512i mod_q_add_i32x16(__m512i a, __m512i b) {
@@ -5080,20 +5096,16 @@ static void ntt_mul_acc3_avx2(
    exhaustively over that range. Products and three-term sums of canonical
    coefficients stay below 6.6e7, so one reduction per output suffices, unlike
    ntt_mul_acc3_avx2() which reduces every product. */
+/* Same 40-bit reciprocal as the scalar path: exact for x < 346084868, so no
+   fixup is needed (the basemul inputs are at most 6*(Q-1)^2 = 66448384). */
 static inline __m256i mod_q_reduce_u32x8_wide(__m256i x) {
-  const __m256i mul = _mm256_set1_epi64x(1290168);
+  const __m256i mul = _mm256_set1_epi64x(330282857);
   const __m256i q = _mm256_set1_epi32(Q);
-#define MLKEM_RED_LO(y) _mm256_srli_epi64(_mm256_mul_epu32((y), mul), 32)
-  __m256i qe = MLKEM_RED_LO(x);
-  __m256i qo = MLKEM_RED_LO(_mm256_srli_epi64(x, 32));
-#undef MLKEM_RED_LO
+  __m256i qe = _mm256_srli_epi64(_mm256_mul_epu32(x, mul), 40);
+  __m256i qo = _mm256_srli_epi64(
+      _mm256_mul_epu32(_mm256_srli_epi64(x, 32), mul), 40);
   __m256i quot = _mm256_blend_epi32(qe, _mm256_slli_epi64(qo, 32), 0xaa);
-  /* The truncated reciprocal can be off by one in either direction. */
-  __m256i r = _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
-  __m256i neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), r);
-  r = _mm256_add_epi32(r, _mm256_and_si256(neg, q));
-  __m256i ge = _mm256_cmpgt_epi32(r, _mm256_set1_epi32(Q - 1));
-  return _mm256_sub_epi32(r, _mm256_and_si256(ge, q));
+  return _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
 }
 
 /* Vectorized form of ntt_mul_acc3()/ntt_mul_acc3_factored_gamma(): one wide

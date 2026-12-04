@@ -4013,3 +4013,37 @@
   estimates, not wall-clock measurements.
 - x86-64 scalar with the change forced on is neutral within noise
   (68,745 vs 68,933 ns roundtrip), which is why the code keeps the guard.
+
+## 2026-12-04: reciprocal reductions everywhere they win
+
+- Change: the 40-bit reciprocal (`q = (x*ceil(2^40/Q))>>40`, exact for
+  x < 346,084,868) is now used by the scalar reduction on every target except
+  the AVX-512 configuration, and by both AVX2 vector reducers (`mod_q_reduce_ntt_u32x8`
+  and the basemul `mod_q_reduce_u32x8_wide`), replacing the 32-bit forms and
+  their fixups.
+- Why AVX-512 keeps the old form: the scalar fallback is not on a hot path
+  there and the 40-bit form costs 209 bytes (51,380 vs 51,171), which would give
+  up the size lead over mlkem-native (51,244).  Measured speed there is
+  unchanged.
+- Measured (`benchc` core roundtrip, 3 runs, median):
+  - scalar profile: 64,576 -> 59,705 ns (-7.5%);
+  - AVX2-only: 14,550 -> 14,487 ns (neutral to -2.4% across runs);
+  - native: unchanged.
+- Product size: AVX2-only 43,966 -> 43,766 B (-200); native 51,171 B unchanged.
+- Correctness: `make test` passes for native, AVX2-only and scalar, and
+  `make test-product` passes; the opt-out (`-DMLKEM_NO_RECIPROCAL_REDUCE`) also
+  passes.  The equivalence of the reciprocal form is proved in Lean for RV64 and
+  x86-64 in `benchmarks/2026-12-04-lean-machine-proof/`.
+
+## 2026-12-04: one reduction form everywhere
+
+- Change: the AVX-512 reducer (`mod_q_reduce_ntt_u32x16`) now uses the same
+  40-bit reciprocal as the scalar and AVX2 paths, so every configuration
+  reduces with one form, one constant, and the same Lean-proved equivalence.
+- Measured on the native profile: roundtrip 10,333 -> 10,313 ns (median of 10
+  runs, -0.2%, i.e. noise); product size unchanged at 51,171 B.
+- Correctness: `make test` passes for native, AVX2-only and scalar, and
+  `make test-product` passes.
+- Re-check after the change (subset of the comparison gate, same machine,
+  600 iterations, median of two runs): Kyber reference 1.54x, mlkem-native
+  1.80x, PQClean 2.08x (clean 10.62x) — all above the 1.000x gate.

@@ -50,7 +50,10 @@ The previous recorded result (larger than this implementation) is in
 `benchmarks/2026-11-18-current-comparator-refresh/avx2-botan.txt`.
 
 The logs for the run above are in
-`benchmarks/2026-12-03-world-fastest-verification/`.
+`benchmarks/2026-12-03-world-fastest-verification/`.  After the 2026-12-04
+reduction change (40-bit reciprocal in the scalar and AVX2 paths) a subset was
+re-measured on the same machine: Kyber reference 1.54x, mlkem-native 1.80x,
+PQClean 2.08x (10.62x for its clean build), all above the 1.000x gate.
 
 ### Primary object size
 
@@ -58,12 +61,12 @@ Primary object bytes of the normalized product (code + read-only data, no
 unwind tables), measured with `scripts/measure_product_size.sh`. The comparator
 numbers are from the 2026-11-18 refresh; this implementation's product is
 re-measured on this branch and is 1,066 bytes *smaller* in the AVX2 profile than
-when that table was taken (`45,032 -> 43,966`), so the margins below are
+when that table was taken (`45,032 -> 43,766`), so the margins below are
 conservative.
 
 | Comparator | AVX2-only | native |
 | --- | ---: | ---: |
-| **baby-mlkem** | **43,966** | **51,171** |
+| **baby-mlkem** | **43,766** | **51,171** |
 | mlkem-native | 51,325 | 51,244 |
 | OpenSSL | 59,794 | 118,277 |
 | Kyber reference | 62,970 | 61,032 |
@@ -76,7 +79,7 @@ conservative.
 | Botan | 172,308 | 204,536 |
 
 So the artifact is the smallest of the set in both profiles. The closest
-competitor is mlkem-native, 7,359 bytes larger in the AVX2 profile and 73 bytes
+competitor is mlkem-native, 7,559 bytes larger in the AVX2 profile and 73 bytes
 larger in the native one.
 
 ## Build and test
