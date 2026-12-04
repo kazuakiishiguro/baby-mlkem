@@ -10335,18 +10335,33 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   } else {
     kpke_encrypt(ek_pke, mdash, 32, rdash, 32, cdash, 0);
   }
-  if (clen != CT_BYTES || memcmp(c, cdash, clen) != 0) {
-    /* kbar = shake256(z||c) => 32 */
+  /* FIPS 203, Algorithm 18 lines 9-11: the ciphertext check, the rejection
+     key and the selection are all constant time.  The rejection key is
+     computed whether or not the check fails, and the result is selected with a
+     mask, so neither the comparison nor the work it triggers depends on the
+     secret.  mlkem-native and the reference implementation do the same. */
+  {
+    size_t cmp_len = clen < (size_t)CT_BYTES ? clen : (size_t)CT_BYTES;
+    uint32_t diff = (clen == (size_t)CT_BYTES) ? 0u : 1u;
+    uint8_t kbar[32];
+    uint8_t fail;
+    uint8_t mask;
+    for (size_t i = 0; i < cmp_len; i++) {
+      diff |= (uint32_t)(c[i] ^ cdash[i]);
+    }
+    fail = (uint8_t)((diff | (0u - diff)) >> 31); /* 1 if the check failed */
+    mask = (uint8_t)(0u - fail);                  /* 0xff if it failed */
+    /* kbar = shake256(z||c) => 32, always computed */
 #if defined(__clang__)
-    if (clen == CT_BYTES) {
-      shake256_mlkem768_rejection(z, c, k_out);
+    if (clen == (size_t)CT_BYTES) {
+      shake256_mlkem768_rejection(z, c, kbar);
     } else
 #endif
     {
       uint8_t stack_tmp[32 + CT_BYTES];
       size_t tmp_len = 32 + clen;
       uint8_t *tmp = stack_tmp;
-      if (clen > CT_BYTES) {
+      if (clen > (size_t)CT_BYTES) {
         tmp = (uint8_t *)malloc(tmp_len);
       }
       if (!tmp) {
@@ -10355,13 +10370,15 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
       }
       memcpy(tmp, z, 32);
       memcpy(tmp + 32, c, clen);
-      pq_shake256(k_out, 32, tmp, tmp_len);
+      pq_shake256(kbar, 32, tmp, tmp_len);
       if (tmp != stack_tmp) {
         free(tmp);
       }
     }
-  } else {
-    memcpy(k_out, kdash, 32);
+    for (size_t i = 0; i < 32; i++) {
+      k_out[i] = (uint8_t)((kdash[i] & (uint8_t)~mask) | (kbar[i] & mask));
+    }
+    memset(kbar, 0, sizeof(kbar));
   }
 }
 

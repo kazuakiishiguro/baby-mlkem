@@ -4069,3 +4069,17 @@
    step (`= lane mod Q`) is the scalar statement already checked exhaustively;
    a direct `bv_decide` on `... = x % Q` does not terminate, which is why the
    argument is split.
+
+## 2026-12-04: constant-time decapsulation
+
+- The FIPS 203 ciphertext check was `memcmp` plus a rejection key computed only
+  in the mismatch branch, so both the decision and its work were visible in the
+  timing.  It is now a byte-wise accumulate with no early exit, the rejection key
+  `J(z || c)` is computed unconditionally, and the two candidate secrets are
+  selected with a mask (the same shape mlkem-native and the reference
+  implementation use).
+- Cost on a desktop core (benchc, 40000 iterations): decaps 2748 -> 4228 ns
+  (+54%), roundtrip 10332 -> 11884 ns (+15%).  The extra work is one
+  SHAKE256 over 1120 bytes per decapsulation, which the comparators also pay.
+- `make test`, `make test-product` (including its implicit-rejection check) and
+  the cross-path corpus all pass.

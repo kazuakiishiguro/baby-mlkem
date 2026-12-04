@@ -40,5 +40,7 @@ blockers.  This directory keeps the transcript and records what was checked.
 
 ## Status
 
-Not addressed yet; this file is the record of the consultation.  The transcript
+B1 (constant-time decapsulation) is addressed in the commit that follows this
+file: the ciphertext check no longer exits early, the rejection key is computed
+unconditionally and the selection is a mask.  The other items are still open.  The transcript
 is in [`codex-review.txt`](codex-review.txt).

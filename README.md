@@ -141,6 +141,14 @@ failing, so a mismatch is reported by comparing `ss_dec` with the expected
 secret, not by an error code. Zeroise `dk`, the coins and the shared secret in
 the caller when they are no longer needed.
 
+Decapsulation is constant time with respect to the secret: the ciphertext check
+folds over all bytes with no early exit, the rejection key `J(z || c)` is
+computed unconditionally, and the two candidate secrets are combined with a
+mask.  The unconditional rejection key costs about 1.5 µs per decapsulation on
+a desktop core (2.7 → 4.2 µs here); mlkem-native and the reference
+implementation pay the same cost, so the comparison in this repository is
+like-for-like.
+
 The implementation is one C file: copying `baby-mlkem.c`, `baby_mlkem_api.c`,
 `baby_mlkem_api.h`, `keccakf1600_avx2.h`, `ntt_roots_generated.h` and the
 `*.S` files substitutes for the object. `make test-product` links the object and
