@@ -1,0 +1,16 @@
+0000000000000000 <mod_q_reduce_ntt_u32>:
+       0:      	li	a1, 0x13b
+       4:      	mul	a1, a0, a1
+       8:      	srliw	a1, a1, 0x14
+       c:      	lui	a2, 0xfffff
+       e:      	addi	a2, a2, 0x2ff
+      12:      	mul	a1, a1, a2
+      16:      	add	a0, a0, a1
+      18:      	sraiw	a1, a0, 0x1f
+      1c:      	lui	a2, 0x1
+      1e:      	addi	a2, a2, -0x2ff
+      22:      	and	a1, a1, a2
+      24:      	add	a0, a0, a1
+      26:      	slli	a0, a0, 0x30
+      28:      	srai	a0, a0, 0x30
+      2a:      	ret

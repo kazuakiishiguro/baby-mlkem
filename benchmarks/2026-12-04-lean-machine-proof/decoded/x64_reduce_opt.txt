@@ -1,0 +1,7 @@
+0000000000000000 <reduce_opt>:
+       0:      	movl	%edi, %eax
+       2:      	imulq	$0x13afb769, %rax, %rax # imm = 0x13AFB769
+       9:      	shrq	$0x28, %rax
+       d:      	imull	$0xf2ff, %eax, %eax     # imm = 0xF2FF
+      13:      	addl	%edi, %eax
+      15:      	retq

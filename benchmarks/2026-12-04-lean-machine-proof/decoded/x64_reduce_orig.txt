@@ -1,0 +1,13 @@
+x86-64 (clang -O3, objdump):
+0000000000000000 <mod_q_reduce_ntt_u32>:
+       0:      	imull	$0x13b, %edi, %eax      # imm = 0x13B
+       6:      	shrl	$0x14, %eax
+       9:      	imull	$0xfffff2ff, %eax, %ecx # imm = 0xFFFFF2FF
+       f:      	leal	(%rcx,%rdi), %eax
+      12:      	addl	$0xd01, %eax            # imm = 0xD01
+      17:      	addl	%edi, %ecx
+      19:      	cmovnsl	%ecx, %eax
+      1c:      	retq
+      1d:      	nopl	(%rax)
+
+0000000000000020 <compress_coeff_d10>:

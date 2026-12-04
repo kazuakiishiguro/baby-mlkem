@@ -1,0 +1,11 @@
+0000000000000000 <compress_coeff_d10_alt2>:
+       0:      	lui	a1, 0x275f7
+       4:      	slli	a1, a1, 0xe
+       8:      	slli	a0, a0, 0x30
+       c:      	mulhu	a0, a0, a1
+      10:      	lui	a2, 0xffec
+      14:      	addiw	a2, a2, 0x580
+      18:      	add	a0, a0, a2
+      1c:      	srli	a0, a0, 0x1d
+      20:      	andi	a0, a0, 0x3ff
+      24:      	ret

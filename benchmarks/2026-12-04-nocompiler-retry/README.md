@@ -166,6 +166,24 @@ That is the final answer to "can we prove a machine-code optimisation here":
 compile and measure yes, prove algebraic rewrites yes, prove a rewritten
 instruction schedule no — not with this checker, on any of the pairs tried.
 
+## Fourth round: the same two pairs, proved without NoCompiler
+
+The two pairs that NoCompiler rejected are provable directly.  See
+[`benchmarks/2026-12-04-lean-machine-proof/`](../2026-12-04-lean-machine-proof/README.md):
+an RV64 subset is modelled in Lean, both bodies of each pair are transcribed
+from their assembled bytes, and `bv_decide` closes
+
+- `d10_machine_equiv` — the clang body against the `srli 29; andi 1023` variant,
+  for every 64-bit input (rejected by the relational checker above);
+- `reduce_machine_equiv` — the 32-bit reciprocal plus fixup against the 40-bit
+  reciprocal without fixup, for `x < 11075585` (rejected above even with the
+  `where` range).
+
+So the answer to "can this be done without NoCompiler" is yes, for the
+straight-line pairs: `bv_decide` with `acNf := true` closes the reciprocal pair
+in about 20 s.  The trade-off is the trusted base: a small hand-written model and
+a manual transcription replace the tool's proved checker.
+
 ## What to do next
 
 1. Report the silent `.attribute` acceptance upstream (a rejection or a warning
