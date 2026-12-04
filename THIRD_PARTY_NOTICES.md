@@ -1,15 +1,24 @@
 # Third-Party Notices
 
-## Educational scalar ML-KEM-768 tutorial
+## Vendored sources
 
-The independent teaching implementation under `tutorial/scalar-mlkem/` follows
-the algorithms and constants specified by NIST FIPS 203. Its compact scalar
-Keccak permutation uses the conventional 25-lane rho/pi cycle form described
-by public-domain Keccak implementations retained in this repository, including
-`include/kyber_upstream/ref/fips202.c`; the tutorial code is separately written
-and does not link that object. The scalar NTT is a direct ordinary-residue
-rendering of FIPS 203 Algorithms 9 through 11 rather than a copy of the
-Montgomery implementation used by the product path.
+The comparison and test harnesses keep these upstream sources under
+`include/`.  They are not compiled into the product artifact; they are built
+separately and linked into the comparison binaries.
+
+| Path | Source | Licence | Licence file |
+|---|---|---|---|
+| `include/kyber_upstream/` | pq-crystals/kyber | Public Domain (CC0) or Apache-2.0 | `include/kyber_upstream/LICENSE` |
+| `include/pqclean/` | PQClean (common files) | MIT | upstream PQClean repository |
+| `include/pqclean_avx2/` | PQClean ML-KEM-768 AVX2 | MIT (per implementation) | `include/pqclean_avx2/ml-kem-768-avx2/LICENSE` |
+| `include/pqclean_avx2/randombytes.c` | Daan Sprenkels, 2017 | MIT (text in the file) | — |
+| `include/*/keccak4x/*brg_endian*.h` | Brian Gladman's Keccak code | Gladman licence terms (copyright notice, conditions and disclaimer must be retained) | text in the header |
+| `include/kyber_upstream/ref/fips202.c` | Keccak team / Ronny Van Keer (public domain) | public domain | text in the file |
+
+Test vectors: the SHA-2/SHA-3/SHAKE vectors in `test.c` come from
+<https://www.di-mgt.com.au/sha_testvectors.html> and
+<https://core.tcl-lang.org/tcltls/file?name=tests/test_vectors/Hash/SHAKE128.txt>;
+the ML-KEM-768 vector is a NIST ACVP internal projection vector.
 
 ## AVX2 16-bit Montgomery forward and inverse NTTs
 

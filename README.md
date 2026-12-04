@@ -103,6 +103,20 @@ make check-ntt-roots             # NTT root tables match their generator
 and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
 `make bench-keccak` and `make bench-stages` build the cycle benchmarks.
 
+Two build rules to know:
+
+- **Start from `make clean`.** The object name does not encode `CC` or
+  `ARCH_CFLAGS`, so changing either without cleaning reuses objects compiled for
+  the previous configuration.
+- **Profiles are selected by `ARCH_CFLAGS`, not by the compiler.** Tested here:
+  clang 18 and gcc 13, x86-64 with `-mno-avx` (scalar), `-mavx2 -mbmi2
+  -mpopcnt -mno-avx512f` (AVX2) and the default native build (AVX-512F/BW);
+  the code also cross-compiles for `riscv64` and `aarch64`. The AVX2 profile
+  needs `-march=x86-64-v3` or an explicit feature set; a bare `-mavx2` is not
+  enough because the kernels use `-mbmi2`-level instructions in places.
+  Freestanding links need `memcpy` in every configuration and `memset` for the
+  clang AVX2 object; other toolchains can also emit `memcmp`.
+
 ## Using it
 
 Build the artifact for the profile you ship:
@@ -113,8 +127,9 @@ make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
 ```
 
 That writes `baby_mlkem768_product.o`, a relocatable object defining the three
-functions below and leaving only `memcpy` and `bcmp` undefined, so it links into
-ordinary applications and into freestanding images that provide those two.
+functions below. What it leaves undefined, measured here: `memcpy` in every
+configuration, and `memset` as well for the clang AVX2 build. It links into
+ordinary applications directly, and into freestanding images that provide those.
 
 ```c
 #include "baby_mlkem_api.h"
@@ -216,7 +231,7 @@ baby-mlkem.c              the core: Keccak, NTT, sampling, K-PKE, ML-KEM-768
 baby_mlkem_api.{c,h}      product API
 test.c, test_product.c    vector/cross-path and product tests
 bench*.c                  cycle benchmarks
-include/                  vendored comparator sources (PQClean, Kyber, libjade)
+include/                  vendored comparator sources (PQClean, Kyber)
 scripts/                  comparator builds, size/speed gates, statistics
 benchmarks/               dated runs: reports, raw logs, A/B records
 note.md                   engineering log (question, change, measurement, verdict)
