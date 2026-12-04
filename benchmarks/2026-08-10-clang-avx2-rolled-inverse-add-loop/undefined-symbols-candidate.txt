@@ -1,3 +1,0 @@
-U bcmp
-U memcpy
-U memset

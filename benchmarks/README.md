@@ -1,0 +1,37 @@
+# benchmarks
+
+Every claim in `README.md` has a recorded measurement here.  Each directory is
+one experiment or one verification run; the directory name is its date and
+subject.
+
+## Kept here
+
+| Directory | What it evidences |
+|---|---|
+| `2026-11-18-current-comparator-refresh/` | primary-object size and per-operation cycles for every comparator (the size table in `README.md`), with the paired-run logs the numbers came from |
+| `2026-12-03-world-fastest-verification/` | the speed table in `README.md`: one log per comparator, plus the summary |
+| `2026-11-19-avx2-permutation-inventory/` | the permutation-count analysis behind the AVX2 matrix-sampling work |
+| `2026-11-23-fil-c-portability/` | the Fil-C port, its measurements and the rejected alternatives |
+| `2026-12-03-nocompiler-feasibility/` | the NoCompiler study: what its checkers do and do not prove here, and the exhaustively checked Lean proof of the reciprocal reduction |
+| `2026-12-04-nocompiler-retry/` | the corrected NoCompiler study (compressed-instruction finding), the distinct-body attempts and the Codex review |
+| `2026-12-04-lean-machine-proof/` | machine-code equivalence proofs for RV64 and x86-64 done with `bv_decide`, without NoCompiler |
+| `2026-12-04-target-isa-measurements/` | the RV64 and AArch64 measurements under qemu (the only ISA-level data we have for those targets) |
+
+## Historical A/B records
+
+The tuning era left 78 dated A/B directories (2026-08) recording each
+optimisation that led to the current core, including the rejected ones.  They
+are not needed to substantiate the current claims, so they were removed from the
+tree to keep the repository small; they remain in the history:
+
+```
+# list them
+git ls-tree --name-only 8e7f49d benchmarks/
+
+# restore one, or all of them
+git checkout 8e7f49d -- benchmarks/2026-08-21-clang-native-keygen-ntt-minsize
+git checkout 8e7f49d -- benchmarks/
+```
+
+(`8e7f49d` is the commit before the removal; `ae584ed` is the one that added
+them.)

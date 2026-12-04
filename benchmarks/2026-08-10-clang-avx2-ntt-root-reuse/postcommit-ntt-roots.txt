@@ -1,1 +1,0 @@
-ntt_root_reproducibility=PASS
