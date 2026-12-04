@@ -10,22 +10,30 @@ Command, per comparator:
 PIN_CPU=0 C_COMPILER=clang ./scripts/bench_compare_<name>.sh 600 2
 ```
 
-600 iterations per run, one CPU pinned.  Each comparator script accepts an
-iteration count and a second argument that these scripts ignore, so every log
-holds a single `local-first` sample: the figures below are single paired runs,
-not medians of two orders.  `results.txt` holds the numbers, the host, the
+Two passes are recorded.  The per-comparator logs (`<name>.log`) are single
+`local-first` runs.  `paired_two_orders.log` is the two-order pass:
+
+```sh
+BENCH_SUITES=kyber_upstream_avx2,kyber_upstream_avx2_fair,mlkem_native,pqclean_avx2,liboqs,boringssl,openssl_mlkem \
+PIN_CPU=0 C_COMPILER=clang ./scripts/bench_compare_all_stats.sh 600 2
+```
+
+which measures each comparator twice with the opposite order (local-first, then
+competitor-first) and reports the median of the two.  The medians below are the
+figures the README table quotes.  `results.txt` holds the numbers, the host, the
 comparator revisions and the reason for every comparator that could not be
 rebuilt.
 
 | Comparator | revision | speedup |
 |---|---|---:|
-| Kyber reference (AVX2) | `3edd5af` | 1.37x |
-| mlkem-native | `4455f8d` | 1.58x |
-| PQClean (AVX2) | `0586a82` | 1.89x (9.68x for its clean C build) |
-| liboqs | `43f2367` | 1.73x |
-| BoringSSL | `20687c7` | 2.48x |
-| OpenSSL | `78cbc7a` | 2.27x |
-| libcrux | `0.0.10` (crates.io) | not rebuilt: the script requires the pinned version to be the latest, which it no longer is |
+| Kyber reference (AVX2) | `3edd5af` | 1.36x |
+| Kyber reference, fair flags | `3edd5af` | 1.36x |
+| mlkem-native | `4455f8d` | 1.57x |
+| PQClean (AVX2) | `0586a82` | 1.83x (9.68x for its clean C build, single run) |
+| liboqs | `43f2367` | 1.72x |
+| BoringSSL | `20687c7` | 2.44x |
+| OpenSSL | `78cbc7a` (fallback clone) | 2.27x |
+| libcrux | `0.0.10` / `0.0.12` | not rebuilt: 0.0.10 is no longer the latest crate (the script refuses it) and 0.0.12 does not compile with the installed rustc (E0133) |
 | libjade | distribution | not rebuilt: the distribution directory was not retained |
 | Botan | `71c2475b` | not built: the script's cache audit rejects the checkout |
 

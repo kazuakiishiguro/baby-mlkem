@@ -27,18 +27,18 @@ better.
 
 ### Roundtrip speed
 
-All values are from the 2026-12-04 run; each is a single paired run (one local-first sample per comparator), not a median of two orders. The speedup is local over comparator.
+Speedups are the median of two paired runs in opposite orders (2026-12-04, 600 iterations, one CPU pinned); the local and comparator nanosecond figures are from the same pass. The speedup is local over comparator.
 
 | Comparator | local (ns) | comparator (ns) | speedup |
 | --- | ---: | ---: | ---: |
-| Kyber reference (AVX2) | 11,689 | 15,980 | **1.37x** |
-| mlkem-native | 11,715 | 18,538 | **1.58x** |
-| PQClean (AVX2) | 11,695 | 22,058 | **1.89x** |
+| Kyber reference (AVX2) | 11,689 | 15,980 | **1.36x** |
+| mlkem-native | 11,715 | 18,538 | **1.57x** |
+| PQClean (AVX2) | 11,695 | 22,058 | **1.83x** |
 | PQClean (clean C) | 11,695 | 113,259 | **9.68x** |
-| liboqs | 11,780 | 20,326 | **1.73x** |
-| BoringSSL | 11,692 | 29,017 | **2.48x** |
+| liboqs | 11,780 | 20,326 | **1.72x** |
+| BoringSSL | 11,692 | 29,017 | **2.44x** |
 | OpenSSL | 11,688 | 26,575 | **2.27x** |
-| libcrux | — | — | not re-verified (crate version audit) |
+| libcrux | — | — | not re-verified (0.0.10 no longer latest; 0.0.12 fails to build here) |
 | libjade | — | — | not re-verified (distribution not retained) |
 | Botan | — | — | not built here (cache audit) |
 

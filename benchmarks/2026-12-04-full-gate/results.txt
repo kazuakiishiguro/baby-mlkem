@@ -25,10 +25,29 @@ boringssl        2.482x   (local 11692 ns; comparator 29017 ns)
 openssl_mlkem    2.274x   (local 11688 ns; comparator 26575 ns)
 
 ## Not built in this run
-libcrux    the build script requires the pinned crate version to be the
-           latest on crates.io; 0.0.10 is no longer latest (0.0.12) and the
-           script refuses instead of silently comparing mismatched versions.
+libcrux    0.0.10 is rejected by the build script because it is no longer the
+           latest crate on crates.io; 0.0.12 fails to compile with the rustc
+           installed here (error E0133, unsafe operations in unsafe fn are
+           deny-by-default in this toolchain).  Not re-verified.
 libjade    the distribution directory (/tmp/libjade-src-amd64) was not
            retained; the earlier 1.94x came from that build.
 botan      the build script's cache audit rejected the checkout
            ("Botan product retained persistent key or matrix cache metadata").
+
+## Two-order medians (2026-12-04, second pass)
+
+Command:
+  BENCH_SUITES=kyber_upstream_avx2,kyber_upstream_avx2_fair,mlkem_native,pqclean_avx2,liboqs,boringssl,openssl_mlkem \
+  PIN_CPU=0 C_COMPILER=clang ./scripts/bench_compare_all_stats.sh 600 2
+
+Each comparator is measured twice with the opposite order (run 1 local-first, run 2
+competitor-first) and the median of the two is reported.  This is the record the
+README table now quotes; the per-comparator logs above are the single-pair runs.
+
+kyber_upstream_avx2        roundtrip median 1.3589x
+kyber_upstream_avx2_fair   roundtrip median 1.3627x
+mlkem_native               roundtrip median 1.5741x
+pqclean_avx2               roundtrip median 1.8311x
+liboqs                     roundtrip median 1.7204x
+boringssl                  roundtrip median 2.4374x
+openssl_mlkem              roundtrip median 2.2718x
