@@ -1,0 +1,33 @@
+# Full comparator gate, 2026-12-04 (after the constant-time decapsulation change)
+# Host: AMD Ryzen Threadripper 7980X 64-Cores, 128 threads, Pinned to CPU 0.
+# Build: clang 18, native profile for the local side (make bench), 600 iterations x 2 runs,
+#        median, warmup 1 run, local-first and competitor-first paired order.
+# Command: PIN_CPU=0 C_COMPILER=clang <script> 600 2
+
+## Comparator revisions
+boringssl      20687c7
+botan          71c2475b
+kyber          3edd5af
+liboqs         43f2367
+mlkem-native   4455f8d
+openssl        78cbc7a
+PQClean        0586a82
+libcrux        0.0.10 (crates.io, not the latest 0.0.12)
+libjade        asm/mlkem/avx2 from the libjade distribution (not retained here)
+
+## Results (roundtrip speedup, >=1.000x required)
+kyber_upstream   1.367x   (local 11689 ns; comparator 15980 ns)
+mlkem_native     1.582x   (local 11715 ns; comparator 18538 ns)
+pqclean_avx2     1.886x   (local 11695 ns; comparator 22058 ns; clean C build 9.684x)
+liboqs           1.725x   (local 11780 ns; comparator 20326 ns)
+boringssl        2.482x   (local 11692 ns; comparator 29017 ns)
+openssl_mlkem    2.274x   (local 11688 ns; comparator 26575 ns)
+
+## Not built in this run
+libcrux    the build script requires the pinned crate version to be the
+           latest on crates.io; 0.0.10 is no longer latest (0.0.12) and the
+           script refuses instead of silently comparing mismatched versions.
+libjade    the distribution directory (/tmp/libjade-src-amd64) was not
+           retained; the earlier 1.94x came from that build.
+botan      the build script's cache audit rejected the checkout
+           ("Botan product retained persistent key or matrix cache metadata").

@@ -17,7 +17,7 @@ Other targets (RISC-V, AArch64) cross-compile from the same file; on any
 non-x86 target the scalar reductions switch to a 40-bit reciprocal
 automatically (see "Portability" below).
 
-## Verified results (2026-12-03, this branch)
+## Verified results (2026-12-04, this branch)
 
 Speed and size against every comparator that builds in this environment. Speed
 is the median of two runs of 600 iterations with the CPU pinned to core 0,
@@ -27,28 +27,35 @@ better.
 
 ### Roundtrip speed
 
-Values are the per-comparator runs unless noted; see the caveats below.
+All values are from the 2026-12-04 run; the speedup is local over comparator.
 
 | Comparator | local (ns) | comparator (ns) | speedup |
 | --- | ---: | ---: | ---: |
-| Kyber reference (AVX2) | 10,273 | 16,199 | **1.58x** |
-| Kyber reference, fair flags | 10,312 | 15,963 | **1.55x** |
-| mlkem-native | 10,285 | 18,544 | **1.80x** |
-| PQClean (AVX2) | 10,254 | 21,568 | **2.10x** |
-| PQClean (clean C) | 10,254 | 113,407 | **11.06x** |
-| liboqs | 11,474 | 20,462 | **1.78x** |
-| BoringSSL | 10,304 | 29,306 | **2.84x** |
-| libcrux | 10,268 | 20,691 | **2.02x** |
-| libjade | 10,519 | 20,409 | **1.94x** |
-| OpenSSL | 11,464 | 28,506 | **2.49x** |
-| Botan | — | — | not verified here |
+| Kyber reference (AVX2) | 11,689 | 15,980 | **1.37x** |
+| mlkem-native | 11,715 | 18,538 | **1.58x** |
+| PQClean (AVX2) | 11,695 | 22,058 | **1.89x** |
+| PQClean (clean C) | 11,695 | 113,259 | **9.68x** |
+| liboqs | 11,780 | 20,326 | **1.73x** |
+| BoringSSL | 11,692 | 29,017 | **2.48x** |
+| OpenSSL | 11,688 | 26,575 | **2.27x** |
+| libcrux | — | — | not re-verified (crate version audit) |
+| libjade | — | — | not re-verified (distribution not retained) |
+| Botan | — | — | not built here (cache audit) |
 
-Every comparator that could be built is slower than this implementation, by
-1.55x to 11x.  The values above come from the per-comparator runs; the paired
-suite run (`fair.log`) completed four of them and reports Kyber reference 1.55x,
-mlkem-native 1.81x and PQClean 2.06x, so treat PQClean as 2.06x-2.10x rather
-than a single figure.  There is no recorded passing run of the full gate over
-all ten comparators.
+Measured 2026-12-04 after the constant-time decapsulation change: 600
+iterations, two paired runs, median, one CPU pinned. Comparator revisions and
+the raw logs are in `benchmarks/2026-12-04-full-gate/`; the earlier table (which
+did not pay for the unconditional rejection key) is kept there as the previous
+record. libcrux and libjade could not be rebuilt here (the libcrux script
+requires the pinned crate version to be the latest on crates.io, and the libjade
+distribution directory was not retained), so they are not part of this run.
+
+Every comparator that was rebuilt for this run is slower than this
+implementation, by 1.37x to 9.68x, and this includes paying for the
+unconditional rejection key that the constant-time decapsulation requires.  The
+gate therefore covers seven of the ten comparators; libcrux, libjade and Botan
+are listed as not re-verified with the reason, rather than carried over from the
+earlier run.
 
 Botan is reported as not verified: its build script refused the checkout during
 its cache audit (`botan_mlkem.log`: "Botan product retained persistent key or

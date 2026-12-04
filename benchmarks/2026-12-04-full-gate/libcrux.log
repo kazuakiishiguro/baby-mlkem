@@ -1,0 +1,18 @@
+[1/4] Building local benchmark
+local_AVX2_BACKEND=core (Makefile default)
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+pin_cpu=0
+c_compiler=clang
+update_repos=1
+libcrux_product_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libcrux-mlkem-bench
+libcrux_crate_version=0.0.10
+libcrux_enable_simd256=1
+libcrux_product_profile=native
+rustflags_bench=-C target-cpu=native -C codegen-units=1
+libcrux_harness_cflags=-O3 -march=native
+skip_local_build=0
+[2/4] Building normalized libcrux ML-KEM-768 product
+note: to learn more about a package, run `cargo info <name>`
+libcrux-ml-kem = "0.0.12"    # Libcrux ML-KEM & Kyber implementations
+... and 20 crates more (use --limit N to see more)
+configured libcrux version is not the crates.io latest: configured=0.0.10 latest=0.0.12

@@ -1,0 +1,72 @@
+[1/4] Building local benchmark
+local_AVX2_BACKEND=core (Makefile default)
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+pin_cpu=0
+c_compiler=clang
+update_repos=0
+pqclean_fallback_clone_on_update_fail=1
+pqclean_clean_cflags=-O3 -march=native -std=c99
+pqclean_avx2_cflags=-mavx2 -mbmi2 -mpopcnt -O3 -Wall -Wextra -Wpedantic -Werror -Wmissing-prototypes -Wredundant-decls -Wpointer-arith -Wshadow -std=c99 -I../../../common
+pqclean_harness_cflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c99
+skip_local_build=0
+[2/4] Building PQClean clean benchmark
+[3/4] Building normalized PQClean avx2 product and benchmark
+pqclean_product_profile=native
+pqclean_product_compiler=clang
+pqclean_product_compiler_version=Ubuntu clang version 18.1.3 (1ubuntu1)
+pqclean_product_pqclean_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+pqclean_product_pqclean_remote=https://github.com/PQClean/PQClean.git
+pqclean_product_pqclean_cflags=-mavx2 -mbmi2 -mpopcnt -O3 -Wall -Wextra -Wpedantic -Werror -Wmissing-prototypes -Wredundant-decls -Wpointer-arith -Wshadow -std=c99 -I../../../common
+pqclean_product_normalization_cflags=-ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables
+pqclean_product_cache_audit=pass
+pqclean_product_reachable_randombytes_audit=pass
+pqclean_product_avx512_audit=pass
+pqclean_product_correctness_smoke=pass
+pqclean_product_artifact=/tmp/baby-mlkem-compare.VcEOSO/pqclean_avx2_product.o
+pqclean_product_artifact_sha256=35b4b13392d42ae3bf0504e6f724ee037d05bddd5bf8923c1cff51a77c5d1afd
+pqclean_product_artifact_file_bytes=88584
+pqclean_product_required_symbols=goal_mlkem768_keypair_derand goal_mlkem768_encaps_derand goal_mlkem768_decaps
+pqclean_product_undefined_symbol_count=7
+pqclean_product_code_bytes=58060
+pqclean_product_readonly_data_bytes=2890
+pqclean_product_unwind_bytes=0
+pqclean_product_exception_table_bytes=0
+pqclean_product_primary_bytes=60950
+pqclean_product_initialized_writable_bytes=0
+pqclean_product_zero_fill_bytes=0
+pqclean_product_writable_bytes=0
+pqclean_product_max_stack_bytes=unmeasured
+bench_pair_order=local-first
+[4/4] Results
+--- local (baby-mlkem) ---
+mlkem_bench_iterations=600
+mlkem_keygen_ns_per_op=3929.45
+mlkem_keygen_ops_per_s=254488.43
+mlkem_encaps_ns_per_op=3485.78
+mlkem_encaps_ops_per_s=286879.97
+mlkem_decaps_ns_per_op=4180.93
+mlkem_decaps_ops_per_s=239181.52
+mlkem_roundtrip_ns_per_op=11695.23
+mlkem_roundtrip_ops_per_s=85504.96
+mlkem_keygen_core_ns_per_op=3929.45
+mlkem_keygen_core_ops_per_s=254488.43
+mlkem_encaps_core_ns_per_op=3485.78
+mlkem_encaps_core_ops_per_s=286879.97
+mlkem_decaps_core_ns_per_op=4180.93
+mlkem_decaps_core_ops_per_s=239181.52
+mlkem_roundtrip_core_ns_per_op=11695.23
+mlkem_roundtrip_core_ops_per_s=85504.96
+--- pqclean clean ---
+ML-KEM-768_iterations=600
+keygen_ns_per_op=31080.41
+encaps_ns_per_op=34881.30
+decaps_ns_per_op=45150.51
+roundtrip_ns_per_op=113259.21
+--- pqclean avx2 ---
+iterations=600
+keygen_ns_per_op=7198.06
+encaps_ns_per_op=6716.96
+decaps_ns_per_op=7840.39
+roundtrip_ns_per_op=22058.33
+local_vs_clean_speedup=9.684x
+local_vs_avx2_speedup=1.886x
