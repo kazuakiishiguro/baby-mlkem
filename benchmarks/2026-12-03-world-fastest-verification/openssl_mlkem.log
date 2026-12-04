@@ -1,11 +1,11 @@
-Cloning into '/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/openssl'...
+Cloning into '/home/user/fun/baby-mlkem/.verify-work/comparators/openssl'...
 [1/4] Building local benchmark
 local_AVX2_BACKEND=core (Makefile default)
 local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
 pin_cpu=0
 c_compiler=clang
 update_repos=1
-openssl_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/openssl
+openssl_dir=/home/user/fun/baby-mlkem/.verify-work/comparators/openssl
 openssl_fallback_clone_on_update_fail=1
 openssl_config_target=linux-x86_64
 openssl_config_opts=no-shared no-tests

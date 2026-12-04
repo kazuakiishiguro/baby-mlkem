@@ -5,7 +5,7 @@ pin_cpu=0
 c_compiler=clang
 update_repos=1
 mlkem_native_auto=1
-mlkem_native_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/mlkem-native
+mlkem_native_dir=/home/user/fun/baby-mlkem/.verify-work/comparators/mlkem-native
 mlkem_native_product_profile=native
 mlkem_native_cflags=-march=native -mavx2 -mbmi2 -mpopcnt -maes
 mlkem_native_harness_cflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -maes -fomit-frame-pointer -std=c99

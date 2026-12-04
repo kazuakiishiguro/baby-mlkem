@@ -6,8 +6,8 @@ c_compiler=clang
 update_repos=1
 libjade_release_tag=90ba5dc4d9da2b6950589c58a52282caa1dbfdfd
 libjade_dist_url=https://github.com/formosa-crypto/formosa-libjade.git
-libjade_dist_root=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libjade-dist
-libjade_kem_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libjade-dist/asm/mlkem/avx2
+libjade_dist_root=/home/user/fun/baby-mlkem/.verify-work/comparators/libjade-dist
+libjade_kem_dir=/home/user/fun/baby-mlkem/.verify-work/comparators/libjade-dist/asm/mlkem/avx2
 libjade_product_profile=native
 libjade_semantics=FIPS-203-ML-KEM-768
 libjade_harness_cflags=-D_GNU_SOURCE -O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -std=c99

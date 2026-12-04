@@ -44,3 +44,9 @@ B1 (constant-time decapsulation) is addressed in the commit that follows this
 file: the ciphertext check no longer exits early, the rejection key is computed
 unconditionally and the selection is a mask.  The other items are still open.  The transcript
 is in [`codex-review.txt`](codex-review.txt).
+
+## Hygiene
+
+The recorded build logs contain absolute paths (`/home/<user>/...`); they
+were normalised to `/home/user/...` before publication.  No credentials, keys or
+private material were found in the tracked tree.

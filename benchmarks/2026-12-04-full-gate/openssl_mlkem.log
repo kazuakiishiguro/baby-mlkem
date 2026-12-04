@@ -10,7 +10,7 @@ hint: 	git rebase
 hint: 
 hint: Disable this message with "git config advice.diverging false"
 fatal: Not possible to fast-forward, aborting.
-warning: failed to update OPENSSL_DIR, using existing checkout: /home/kishiguro/fun/baby-mlkem/.verify-work/comparators/openssl
+warning: failed to update OPENSSL_DIR, using existing checkout: /home/user/fun/baby-mlkem/.verify-work/comparators/openssl
 info: using fallback fresh clone: /tmp/baby-mlkem-openssl.CmtcNJ/openssl-fallback
 [1/4] Building local benchmark
 local_AVX2_BACKEND=core (Makefile default)

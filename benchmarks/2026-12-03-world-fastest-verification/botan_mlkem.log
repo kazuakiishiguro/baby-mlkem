@@ -5,7 +5,7 @@ pin_cpu=0
 c_compiler=clang
 cxx_compiler=/usr/bin/clang++
 update_repos=0
-botan_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/botan-mlkem
+botan_dir=/home/user/fun/baby-mlkem/.verify-work/comparators/botan-mlkem
 botan_modules=ml_kem,keccak_perm_bmi2
 botan_product_profile=native
 botan_cxxflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -fno-semantic-interposition --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13

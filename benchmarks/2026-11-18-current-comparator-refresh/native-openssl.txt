@@ -61,7 +61,7 @@ openssl_build_comparator_update=skipped
 openssl_build_openssl_commit=a1bd8501eb5d3d265285f62206742e72c7410895
 openssl_build_openssl_remote=https://github.com/openssl/openssl.git
 openssl_build_openssl_config_target=linux-x86_64
-openssl_build_openssl_cflags=-O3 -fno-semantic-interposition -march=native -mavx2 -mbmi2 -mpopcnt -ffunction-sections -fdata-sections -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-pic -fno-PIE -ffile-prefix-map=/home/kishiguro/fun/baby-mlkem/.verify-work/repos/openssl=/openssl -ffile-prefix-map=/home/kishiguro/fun/baby-mlkem=/baby-mlkem
+openssl_build_openssl_cflags=-O3 -fno-semantic-interposition -march=native -mavx2 -mbmi2 -mpopcnt -ffunction-sections -fdata-sections -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-pic -fno-PIE -ffile-prefix-map=/home/user/fun/baby-mlkem/.verify-work/repos/openssl=/openssl -ffile-prefix-map=/home/user/fun/baby-mlkem=/baby-mlkem
 openssl_build_openssl_config_no_cached_fetch=pass
 openssl_build_adapter_mode=internal-core-selected-objects
 openssl_build_selected_object_count=4

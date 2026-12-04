@@ -4,7 +4,7 @@ local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
 pin_cpu=0
 c_compiler=clang
 update_repos=0
-libcrux_product_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libcrux-mlkem-bench
+libcrux_product_dir=/home/user/fun/baby-mlkem/.verify-work/comparators/libcrux-mlkem-bench
 libcrux_crate_version=0.0.10
 libcrux_enable_simd256=1
 libcrux_product_profile=native
@@ -40,7 +40,7 @@ libcrux_product_latest_crate_version=unchecked
 libcrux_product_latest_version_audit=skipped
 libcrux_product_libcrux_enable_simd256=1
 libcrux_product_rustflags_bench=-C target-cpu=native -C codegen-units=1
-libcrux_product_normalization_rustflags=-C codegen-units=1 -C debuginfo=0 -C panic=abort --remap-path-prefix=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/libcrux-mlkem-bench=/libcrux-product --remap-path-prefix=/home/kishiguro/fun/baby-mlkem/.verify-work/cargo-home=/cargo
+libcrux_product_normalization_rustflags=-C codegen-units=1 -C debuginfo=0 -C panic=abort --remap-path-prefix=/home/user/fun/baby-mlkem/.verify-work/comparators/libcrux-mlkem-bench=/libcrux-product --remap-path-prefix=/home/user/fun/baby-mlkem/.verify-work/cargo-home=/cargo
 libcrux_product_build_jobs=128
 libcrux_product_api_count=3
 libcrux_product_cache_audit=pass

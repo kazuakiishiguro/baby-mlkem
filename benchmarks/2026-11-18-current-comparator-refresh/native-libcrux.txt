@@ -70,7 +70,7 @@ libcrux_build_latest_crate_version=unchecked
 libcrux_build_latest_version_audit=skipped
 libcrux_build_libcrux_enable_simd256=1
 libcrux_build_rustflags_bench=-C target-cpu=native -C codegen-units=1
-libcrux_build_normalization_rustflags=-C codegen-units=1 -C debuginfo=0 -C panic=abort --remap-path-prefix=/home/kishiguro/fun/baby-mlkem/.verify-work/repos/libcrux-bench-patched=/libcrux-product --remap-path-prefix=/home/kishiguro/fun/baby-mlkem/.verify-work/cargo-home=/cargo
+libcrux_build_normalization_rustflags=-C codegen-units=1 -C debuginfo=0 -C panic=abort --remap-path-prefix=/home/user/fun/baby-mlkem/.verify-work/repos/libcrux-bench-patched=/libcrux-product --remap-path-prefix=/home/user/fun/baby-mlkem/.verify-work/cargo-home=/cargo
 libcrux_build_build_jobs=128
 libcrux_build_api_count=3
 libcrux_build_cache_audit=pass

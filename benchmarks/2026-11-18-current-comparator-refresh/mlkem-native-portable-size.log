@@ -122,4 +122,4 @@ local_minus_mlkem_native_primary_bytes=-23682
 local_over_mlkem_native_stack_ratio=0.223366
 local_minus_mlkem_native_stack_bytes=-15688
 mlkem_native_size_gate=PASS
-goal_mlkem_native_size_report=/home/kishiguro/fun/baby-mlkem/.verify-work/size/avx2-mlkem-native-portablec.txt
+goal_mlkem_native_size_report=/home/user/fun/baby-mlkem/.verify-work/size/avx2-mlkem-native-portablec.txt

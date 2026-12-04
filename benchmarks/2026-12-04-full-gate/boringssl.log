@@ -4,7 +4,7 @@ local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
 pin_cpu=0
 c_compiler=clang
 update_repos=0
-boringssl_dir=/home/kishiguro/fun/baby-mlkem/.verify-work/comparators/boringssl
+boringssl_dir=/home/user/fun/baby-mlkem/.verify-work/comparators/boringssl
 boringssl_product_profile=native
 boringssl_c_flags=-O3 -march=native
 boringssl_cxx_flags=-O3 -march=native --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13

@@ -4,3 +4,6 @@ bench_productc
 product_testc
 *.o
 .bench-compare.lock
+
+# local verification workspace (toolchains, comparator checkouts)
+.verify-work/

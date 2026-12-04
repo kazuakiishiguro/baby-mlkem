@@ -74,7 +74,7 @@ botan_build_botan_modules_requested=ml_kem,keccak_perm_bmi2
 botan_build_botan_modules_resolved=asn1,base,base64,bigint,codec,cpuid,cpuid_x86,hash,hash_engine,hex,kdf,keccak_perm,keccak_perm_bmi2,kyber_common,mac,math,ml_kem,module_lattice,mp,numbertheory,pem,pubkey,rng,sha3,shake,shake_xof,sponge,utils,xof
 botan_build_botan_disabled_modules=keccak_perm_avx512
 botan_build_botan_cxxflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -fno-semantic-interposition --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
-botan_build_normalization_cxxflags=-ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -fno-pic -fno-PIE -ffile-prefix-map=/home/kishiguro/fun/baby-mlkem/.verify-work/repos/botan=/botan -ffile-prefix-map=/home/kishiguro/fun/baby-mlkem=/baby-mlkem -ffile-prefix-map=/tmp/baby-mlkem-botan-product.JuAlKF=/botan-build
+botan_build_normalization_cxxflags=-ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -fno-pic -fno-PIE -ffile-prefix-map=/home/user/fun/baby-mlkem/.verify-work/repos/botan=/botan -ffile-prefix-map=/home/user/fun/baby-mlkem=/baby-mlkem -ffile-prefix-map=/tmp/baby-mlkem-botan-product.JuAlKF=/botan-build
 botan_build_botan_build_jobs=128
 botan_build_botan_archive_member_count=86
 botan_build_adapter_mode=internal-core-direct
