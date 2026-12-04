@@ -5,7 +5,8 @@ This directory re-verifies the two "fastest and smallest" claims against the
 (`benchmarks/2026-08-22-goal-native-speed-c8`,
 `benchmarks/2026-08-22-goal-avx2-speed-c8`,
 `benchmarks/2026-08-22-goal-size-c8`). The candidate under test is unchanged
-product source: the tree's core inputs are identical to `400dbe4`, and the local
+product source: the tree's core inputs are identical to `400dbe4` in the
+history before the 2026-12-04 cleanup (tag `pre-history-cleanup`), and the local
 product artifact is byte-for-byte the same size as recorded in c8.
 
 ## Why this run exists

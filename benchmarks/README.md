@@ -26,12 +26,13 @@ tree to keep the repository small; they remain in the history:
 
 ```
 # list them
-git ls-tree --name-only 8e7f49d benchmarks/
+git ls-tree --name-only b3c4f6e benchmarks/
 
 # restore one, or all of them
-git checkout 8e7f49d -- benchmarks/2026-08-21-clang-native-keygen-ntt-minsize
-git checkout 8e7f49d -- benchmarks/
+git checkout b3c4f6e -- benchmarks/2026-08-21-clang-native-keygen-ntt-minsize
+git checkout b3c4f6e -- benchmarks/
 ```
 
-(`8e7f49d` is the commit before the removal; `ae584ed` is the one that added
-them.)
+(`b3c4f6e` is the commit before the removal, and the tag
+`benchmarks-full` points at it; the commit that added them is unchanged in the
+first part of the history.)
