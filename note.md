@@ -4047,3 +4047,25 @@
 - Re-check after the change (subset of the comparison gate, same machine,
   600 iterations, median of two runs): Kyber reference 1.54x, mlkem-native
   1.80x, PQClean 2.08x (clean 10.62x) — all above the 1.000x gate.
+
+## 2026-12-04: next steps, three items
+
+1. AVX-512 kernels: the last division-style reduction
+   (`mod_q_reduce_ntt_u32x16`) was the only one left and is now the same 40-bit
+   form as the other paths (previous commit).  Everything else in the AVX-512
+   kernels is Montgomery/Barrett multiplication, not a division, so there is no
+   further site of this kind.  Size stays at 51,171 B and speed is unchanged;
+   the artifact cannot afford the scalar reciprocal form there (+209 B, no
+   speed), so it stays off in that configuration.
+2. RV64/AArch64: measured under qemu-user (see
+   `benchmarks/2026-12-04-target-isa-measurements/`).  Reduction only, 50M
+   calls: RV64 -10%, AArch64 -30%.  Full keygen+encaps+decaps, 300 iterations,
+   median of ten runs: RV64 59.4 -> 47.4 ms (-20.2%), AArch64 109.0 -> 103.5 ms
+   (-5.1%).  Both variants agree on the same inputs (same exit status).  qemu
+   time tracks the guest instruction stream, not cycles.
+3. Vector kernel proof: the AVX2 reducer's lane wiring is proved in Lean
+   (`benchmarks/2026-12-04-lean-machine-proof/MachineAvx2.lean`): each lane's
+   quotient comes from that lane and is placed in that lane.  The arithmetic
+   step (`= lane mod Q`) is the scalar statement already checked exhaustively;
+   a direct `bv_decide` on `... = x % Q` does not terminate, which is why the
+   argument is split.

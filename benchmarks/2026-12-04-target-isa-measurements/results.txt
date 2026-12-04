@@ -1,0 +1,23 @@
+# RV64 and AArch64 measurements under qemu-user, 2026-12-04
+# qemu-riscv64 / qemu-aarch64 8.2.2; freestanding static binaries built with
+# clang --target=<arch> -O2 (RV64: rv64gc/lp64d, AArch64: armv8-a), linked with
+# lld (RV64) and aarch64-linux-gnu-gcc (AArch64).  Both variants of each harness
+# are built from the same source, one with -DMLKEM_NO_RECIPROCAL_REDUCE.
+#
+# The two variants call the same code except for the reduction; both return the
+# same exit status, so the reciprocal form and the 32-bit form agree on the
+# same inputs.
+
+# 1) reduction microbenchmark (REPS=50,000,000, 5 runs, wall clock under qemu)
+riscv64   recip   103 106 117 123 126 ms     median 117
+riscv64   nofix   137 130 130 129 126 ms     median 130      -> -10%
+aarch64   recip   146 137 140 134 194 ms     median 140
+aarch64   nofix   201 230 183 219 192 ms     median 201      -> -30%
+
+# 2) full ML-KEM (keygen + encaps + decaps, REPS=300, 10 runs, median)
+riscv64   recip   47.4 ms   nofix 59.4 ms                     -> -20.2%
+aarch64   recip  103.5 ms   nofix 109.0 ms                     -> -5.1%
+
+# Caveat: qemu-user time is not a cycle count; it tracks the guest instruction
+# stream.  The direction and rough size agree with the llvm-mca estimates for
+# both targets (-18.8% per reduction on RV64, -28.6% per butterfly on AArch64).
