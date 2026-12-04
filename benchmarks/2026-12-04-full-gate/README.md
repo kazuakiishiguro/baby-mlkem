@@ -10,8 +10,10 @@ Command, per comparator:
 PIN_CPU=0 C_COMPILER=clang ./scripts/bench_compare_<name>.sh 600 2
 ```
 
-600 iterations per run, two paired runs (local-first and competitor-first),
-median, one CPU pinned.  `results.txt` holds the numbers, the host, the
+600 iterations per run, one CPU pinned.  Each comparator script accepts an
+iteration count and a second argument that these scripts ignore, so every log
+holds a single `local-first` sample: the figures below are single paired runs,
+not medians of two orders.  `results.txt` holds the numbers, the host, the
 comparator revisions and the reason for every comparator that could not be
 rebuilt.
 

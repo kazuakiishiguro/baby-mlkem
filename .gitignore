@@ -7,3 +7,8 @@ product_testc
 
 # local verification workspace (toolchains, comparator checkouts)
 .verify-work/
+
+# test binaries built by the verification scripts
+test_threads
+product_testc
+benchc

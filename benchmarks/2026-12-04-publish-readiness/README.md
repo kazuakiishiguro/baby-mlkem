@@ -40,9 +40,31 @@ blockers.  This directory keeps the transcript and records what was checked.
 
 ## Status
 
-B1 (constant-time decapsulation) is addressed in the commit that follows this
-file: the ciphertext check no longer exits early, the rejection key is computed
-unconditionally and the selection is a mask.  The other items are still open.  The transcript
+Follow-up work, all verified with `make test` (clang and gcc, native/AVX2/scalar),
+`make test-product`, `scripts/verify_thread_safety.sh` and
+`scripts/verify_cross_path_corpus.sh`:
+
+- B1 constant-time decapsulation: done (no early exit, unconditional rejection
+  key, mask selection).
+- B2 reentrancy: the contract is now explicit.  Scratch is thread-local under
+  `-DMLKEM_THREAD_SAFE`, the cache buffers are thread-local in that
+  configuration, both lazy initialisers are atomic onces, and the default build
+  is documented as single-threaded.  ThreadSanitizer is clean.
+- B3 evidence: records and revisions are in
+  `benchmarks/2026-12-04-full-gate/` and the README table follows it.  The
+  remaining gaps (libcrux version audit, libjade distribution, Botan cache
+  audit) are stated as not re-verified, and each per-comparator log is a
+  single paired run, which the record says.
+- S1/S2 licensing and build instructions: done.
+- N1 hygiene: done (paths normalised, `.verify-work/` ignored, no tracked
+  binaries).
+
+A second review of this state found one real bug, now fixed with a regression
+test: the message recovery treated `Compress_1(833)` as 0, while FIPS 203 says
+1 (see the fix commit and `test_recover_message_boundary`).  It also asked for
+the constant-time claim to be narrowed: the selection compiles to a masked
+load, which is branch-free, but the README now leaves the guarantee to the
+FIPS 203 comparison and the rejection key rather than claiming more.  The transcript
 is in [`codex-review.txt`](codex-review.txt).
 
 ## Hygiene

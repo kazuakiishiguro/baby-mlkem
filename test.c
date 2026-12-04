@@ -1131,6 +1131,57 @@ void test_mlkem() {
 }
 
 /* NIST ACVP ML-KEM-768 keyGen internalProjection vector. */
+
+
+/* The fused SIMD recovery helpers are what decapsulation calls on AVX2 and
+   AVX-512; check every coefficient in every lane position, not just bit zero of
+   the message. */
+static void test_recover_bits_helpers(void) {
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+  for (int x = 0; x < Q; x++) {
+    __m512i v = _mm512_set1_epi16((int16_t)x);
+    uint32_t bits = ntt_recover_bits_i16x32_avx512(v);
+    int expected = ((2 * x + (Q / 2)) / Q) & 1;
+    if (bits != (expected ? 0xffffffffu : 0u)) {
+      fprintf(stderr, "recover_bits_avx512(%d) = %08x\n", x, bits);
+      exit(1);
+    }
+  }
+#elif defined(__AVX2__)
+  for (int x = 0; x < Q; x++) {
+    __m256i v = _mm256_set1_epi32(x);
+    uint8_t bits = recover_bits_i32x8_avx2(v);
+    int expected = ((2 * x + (Q / 2)) / Q) & 1;
+    if (bits != (expected ? 0xffu : 0u)) {
+      fprintf(stderr, "recover_bits_avx2(%d) = %02x\n", x, bits);
+      exit(1);
+    }
+  }
+#endif
+}
+
+/* FIPS 203 4.2.1: Compress_1(x) = 1 exactly for 833 <= x <= 2496, i.e. for
+   every coefficient the message recovery must reproduce
+   ((2x + 1664) / 3329) & 1.  This walks all 3329 values in all three code
+   paths (scalar, AVX2, AVX-512) that the build enables. */
+static void test_recover_message_boundary(void) {
+  poly256 w;
+  uint8_t bits[32];
+  for (int x = 0; x < Q; x++) {
+    for (int i = 0; i < N; i++) w[i] = 0;
+    w[0] = (int16_t)x;
+    mlkem_recover_message(w, bits);
+    int expected = ((2 * x + (Q / 2)) / Q) & 1;
+    int got = bits[0] & 1;
+    if (got != expected) {
+      fprintf(stderr,
+              "recover_message(%d) = %d, FIPS 203 says %d\n", x, got, expected);
+      exit(1);
+    }
+  }
+  printf("recover_message: all %d coefficients match Compress_1\n", Q);
+}
+
 static void test_mlkem_fips203_keygen(void) {
   static const uint8_t d[32] = {
     0xe3, 0x4a, 0x70, 0x1c, 0x4c, 0x87, 0x58, 0x2f,
@@ -1407,6 +1458,8 @@ int main(void) {
   test_kpke();
   test_mlkem();
   test_mlkem_fips203_keygen();
+  test_recover_message_boundary();
+  test_recover_bits_helpers();
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
     !defined(__clang__)
   test_gcc_avx512_ntt_head_fusion();

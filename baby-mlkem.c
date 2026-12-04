@@ -2969,11 +2969,11 @@ static void ntt_inv_sub_from_mont_final_avx512(
 }
 
 static inline uint8_t ntt_recover_bits_i16x8_avx512(__m128i v16) {
-  const __m256i half_q = _mm256_set1_epi32((Q + 1) / 2);
-  const __m256i quarter_q = _mm256_set1_epi32((Q + 1) / 4);
+  const __m256i one_lo = _mm256_set1_epi32((Q - 1) / 4);     /* 832 */
+  const __m256i one_hi = _mm256_set1_epi32((3 * Q + 3) / 4); /* 2497 */
   __m256i v = _mm256_cvtepu16_epi32(v16);
-  __m256i diff = _mm256_abs_epi32(_mm256_sub_epi32(v, half_q));
-  __m256i is_one = _mm256_cmpgt_epi32(quarter_q, diff);
+  __m256i is_one = _mm256_and_si256(_mm256_cmpgt_epi32(v, one_lo),
+                                    _mm256_cmpgt_epi32(one_hi, v));
   return (uint8_t)_mm256_movemask_ps(_mm256_castsi256_ps(is_one));
 }
 
@@ -4861,10 +4861,10 @@ static inline void ntt_inv_sub_from_fused_final_avx2(const poly256 minuend,
 
 #if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
 static inline uint8_t recover_bits_i32x8_avx2(__m256i v) {
-  const __m256i half_q = _mm256_set1_epi32((Q + 1) / 2);
-  const __m256i quarter_q = _mm256_set1_epi32((Q + 1) / 4);
-  __m256i diff = _mm256_abs_epi32(_mm256_sub_epi32(v, half_q));
-  __m256i is_one = _mm256_cmpgt_epi32(quarter_q, diff);
+  const __m256i one_lo = _mm256_set1_epi32((Q - 1) / 4);     /* 832 */
+  const __m256i one_hi = _mm256_set1_epi32((3 * Q + 3) / 4); /* 2497 */
+  __m256i is_one = _mm256_and_si256(_mm256_cmpgt_epi32(v, one_lo),
+                                    _mm256_cmpgt_epi32(one_hi, v));
   return (uint8_t)_mm256_movemask_ps(_mm256_castsi256_ps(is_one));
 }
 
@@ -9916,22 +9916,22 @@ static void kpke_encrypt(const uint8_t *ek_pke, const uint8_t *m, size_t mlen,
 
 static void mlkem_recover_message(const poly256 w, uint8_t out[32]) {
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
-  const __m512i half_q = _mm512_set1_epi16((Q + 1) / 2);
-  const __m512i quarter_q = _mm512_set1_epi16((Q + 1) / 4);
+  const __m512i one_lo = _mm512_set1_epi16((Q - 1) / 4);     /* 832 */
+  const __m512i one_hi = _mm512_set1_epi16((3 * Q + 3) / 4); /* 2497 */
   for (int block = 0; block < 8; block++) {
     __m512i v = _mm512_loadu_si512((const void *)(w + 32 * block));
-    __m512i diff = _mm512_abs_epi16(_mm512_sub_epi16(v, half_q));
-    uint32_t bits = (uint32_t)_mm512_cmpgt_epi16_mask(quarter_q, diff);
+    uint32_t bits = (uint32_t)(_mm512_cmpgt_epi16_mask(v, one_lo) &
+                               _mm512_cmpgt_epi16_mask(one_hi, v));
     memcpy(out + 4 * block, &bits, sizeof(bits));
   }
 #elif defined(__AVX2__)
-  const __m256i half_q = _mm256_set1_epi16((Q + 1) / 2);
-  const __m256i quarter_q = _mm256_set1_epi16((Q + 1) / 4);
+  const __m256i one_lo = _mm256_set1_epi16((Q - 1) / 4);     /* 832 */
+  const __m256i one_hi = _mm256_set1_epi16((3 * Q + 3) / 4); /* 2497 */
   const __m256i zero = _mm256_setzero_si256();
   for (int block = 0; block < 16; block++) {
     __m256i v = _mm256_loadu_si256((const __m256i *)(w + 16 * block));
-    __m256i diff = _mm256_abs_epi16(_mm256_sub_epi16(v, half_q));
-    __m256i is_one = _mm256_cmpgt_epi16(quarter_q, diff);
+    __m256i is_one = _mm256_and_si256(_mm256_cmpgt_epi16(v, one_lo),
+                                      _mm256_cmpgt_epi16(one_hi, v));
     __m256i packed = _mm256_packs_epi16(is_one, zero);
     uint32_t mask = (uint32_t)_mm256_movemask_epi8(packed);
     uint32_t bits = (mask & 0x000000ffu) | ((mask >> 8) & 0x0000ff00u);
@@ -9939,15 +9939,15 @@ static void mlkem_recover_message(const poly256 w, uint8_t out[32]) {
     out[2 * block + 1] = (uint8_t)(bits >> 8);
   }
 #else
-  const int32_t half_q = (Q + 1) / 2;
-  const int32_t quarter_q = (Q + 1) / 4;
+  const int32_t one_lo = (Q - 1) / 4;     /* 832 */
+  const int32_t one_hi = (3 * Q + 3) / 4; /* 2497 */
   for (int byte = 0; byte < 32; byte++) {
     uint8_t packed = 0;
     for (int bit_idx = 0; bit_idx < 8; bit_idx++) {
       int i = 8 * byte + bit_idx;
-      int32_t diff = (int32_t)w[i] - half_q;
-      if (diff < 0) diff = -diff;
-      int bit = (diff < quarter_q) ? 1 : 0;
+      /* Compress_1(x) is 1 exactly for 833 <= x <= 2496 (FIPS 203, 4.2.1). */
+      int32_t x = (int32_t)w[i];
+      int bit = (x > one_lo && x < one_hi) ? 1 : 0;
       packed |= (uint8_t)(bit << bit_idx);
     }
     out[byte] = packed;

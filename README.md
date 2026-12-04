@@ -27,7 +27,7 @@ better.
 
 ### Roundtrip speed
 
-All values are from the 2026-12-04 run; the speedup is local over comparator.
+All values are from the 2026-12-04 run; each is a single paired run (one local-first sample per comparator), not a median of two orders. The speedup is local over comparator.
 
 | Comparator | local (ns) | comparator (ns) | speedup |
 | --- | ---: | ---: | ---: |
@@ -81,7 +81,7 @@ conservative.
 
 | Comparator | AVX2-only | native |
 | --- | ---: | ---: |
-| **baby-mlkem** | **44,081** | **52,468** |
+| **baby-mlkem** | **44,081** | **52,204** |
 | mlkem-native | 51,325 | 51,244 |
 | OpenSSL | 59,794 | 118,277 |
 | Kyber reference | 62,970 | 61,032 |
@@ -94,7 +94,7 @@ conservative.
 | Botan | 172,308 | 204,536 |
 
 So the artifact is the smallest of the set in the AVX2 profile.  In the native
-profile it is now 1,224 bytes larger than mlkem-native (51,244): the
+profile it is now 960 bytes larger than mlkem-native (51,244): the
 constant-time decapsulation of 2026-12-04 costs about 1.1 KB of code and 1.5 us
 per decapsulation, and that is a deliberate trade (both candidates are computed
 and selected with a mask).  mlkem-native is 7,244 bytes larger than
@@ -104,8 +104,8 @@ this implementation in the AVX2 profile.
 
 ```sh
 make clean && make test          # correctness vectors, native profile
-make test ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
-make test CC=gcc                 # the scalar and AVX2 paths are compiler-agnostic
+make clean && make test ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
+make clean && make test CC=gcc   # the scalar and AVX2 paths are compiler-agnostic
 make check-ntt-roots             # NTT root tables match their generator
 ```
 
@@ -132,9 +132,12 @@ Two build rules to know:
 Build the artifact for the profile you ship:
 
 ```sh
-make product                     # native (AVX-512)
-make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
+make clean && make product       # native (AVX-512)
+make clean && make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
 ```
+
+(`make clean` matters between profiles: the object name does not encode the
+compiler or the architecture flags.)
 
 That writes `baby_mlkem768_product.o`, a relocatable object defining the three
 functions below. What it leaves undefined, measured here: `memcpy` in every
@@ -172,15 +175,21 @@ thread-local storage; together with the internal caches that the product build
 already compiles out, the artifact is then safe to call from several threads
 (checked with ThreadSanitizer and by `scripts/verify_thread_safety.sh`).  The
 cost is a larger artifact (about 4.4 KB in the native profile) and one
-thread-local block per thread.
+thread-local block per thread.  Freestanding builds (`__STDC_HOSTED__ == 0`)
+cannot use thread-local storage, so `MLKEM_THREAD_SAFE` has no effect there and
+the build stays single-threaded.
 
-Decapsulation is constant time with respect to the secret: the ciphertext check
-folds over all bytes with no early exit, the rejection key `J(z || c)` is
-computed unconditionally, and the two candidate secrets are combined with a
-mask.  The unconditional rejection key costs about 1.5 µs per decapsulation on
-a desktop core (2.7 → 4.2 µs here); mlkem-native and the reference
-implementation pay the same cost, so the comparison in this repository is
-like-for-like.
+Decapsulation avoids branches on the secret.  The ciphertext check folds over
+all 1,088 bytes with no early exit and the length difference is folded in as
+well; the rejection key `J(z || c)` is computed unconditionally; and the two
+candidate secrets are combined with a mask.  What that does *not* claim: the
+compiler is free to turn the masked selection into a masked load (clang does, for
+the native profile: a fixed stack slot, masked by the comparison result), and any
+timing property beyond "no data-dependent branch and no data-dependent address"
+would need to be established on the target's microarchitecture.  The
+unconditional rejection key costs about 1.5 µs per decapsulation on a desktop
+core (2.7 → 4.2 µs here); mlkem-native and the reference implementation pay the
+same cost, so the comparison in this repository is like-for-like.
 
 The implementation is one C file: copying `baby-mlkem.c`, `baby_mlkem_api.c`,
 `baby_mlkem_api.h`, `keccakf1600_avx2.h`, `ntt_roots_generated.h` and the

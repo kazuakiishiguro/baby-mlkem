@@ -10,7 +10,8 @@ botan          71c2475b
 kyber          3edd5af
 liboqs         43f2367
 mlkem-native   4455f8d
-openssl        78cbc7a
+openssl        78cbc7a (the build log records a fallback clone; its HEAD was not
+               recorded, so this revision is from the retained checkout)
 PQClean        0586a82
 libcrux        0.0.10 (crates.io, not the latest 0.0.12)
 libjade        asm/mlkem/avx2 from the libjade distribution (not retained here)

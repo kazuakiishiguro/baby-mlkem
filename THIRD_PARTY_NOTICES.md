@@ -9,11 +9,12 @@ separately and linked into the comparison binaries.
 | Path | Source | Licence | Licence file |
 |---|---|---|---|
 | `include/kyber_upstream/` | pq-crystals/kyber | Public Domain (CC0) or Apache-2.0 | `include/kyber_upstream/LICENSE` |
-| `include/pqclean/` | PQClean (common files) | MIT | upstream PQClean repository |
-| `include/pqclean_avx2/` | PQClean ML-KEM-768 AVX2 | MIT (per implementation) | `include/pqclean_avx2/ml-kem-768-avx2/LICENSE` |
+| `include/pqclean/` | PQClean common files (Keccak, compat) | public domain (Keccak team) | text in the files |
+| `include/pqclean_avx2/` | PQClean ML-KEM-768 AVX2 | public domain (CC0) | `include/pqclean_avx2/ml-kem-768-avx2/LICENSE` |
 | `include/pqclean_avx2/randombytes.c` | Daan Sprenkels, 2017 | MIT (text in the file) | — |
-| `include/*/keccak4x/*brg_endian*.h` | Brian Gladman's Keccak code | Gladman licence terms (copyright notice, conditions and disclaimer must be retained) | text in the header |
+| `include/pqclean_avx2/keccak4x/`, `include/kyber_upstream/avx2/keccak4x/` | Brian Gladman's Keccak endian headers (`brg_endian.h`, `KeccakP-brg_endian.h`) | Gladman licence terms (copyright notice, conditions and disclaimer must be retained) | text in the headers |
 | `include/kyber_upstream/ref/fips202.c` | Keccak team / Ronny Van Keer (public domain) | public domain | text in the file |
+| `include/kyber_upstream/ref/nistkat/rng.h` | NIST KAT rng, with the Bassham/Graham notices it carries | as stated in the header | text in the header |
 
 Test vectors: the SHA-2/SHA-3/SHAKE vectors in `test.c` come from
 <https://www.di-mgt.com.au/sha_testvectors.html> and
