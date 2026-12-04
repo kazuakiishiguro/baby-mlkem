@@ -27,6 +27,8 @@ better.
 
 ### Roundtrip speed
 
+Values are the per-comparator runs unless noted; see the caveats below.
+
 | Comparator | local (ns) | comparator (ns) | speedup |
 | --- | ---: | ---: | ---: |
 | Kyber reference (AVX2) | 10,273 | 16,199 | **1.58x** |
@@ -42,11 +44,17 @@ better.
 | Botan | — | — | not verified here |
 
 Every comparator that could be built is slower than this implementation, by
-1.55x to 11x. Botan could not be built in this environment: the benchmark
-adapter targets Botan's internal ML-KEM API as of the pinned revision
-`71c2475`, and the cloned source no longer provides that constructor
-(`ML_KEM_Encryptor(key, "Raw")` became `ML_KEM_Encryptor(key, PK_KEM_Options_Reader)`).
-The previous recorded result (larger than this implementation) is in
+1.55x to 11x.  The values above come from the per-comparator runs; the paired
+suite run (`fair.log`) completed four of them and reports Kyber reference 1.55x,
+mlkem-native 1.81x and PQClean 2.06x, so treat PQClean as 2.06x-2.10x rather
+than a single figure.  There is no recorded passing run of the full gate over
+all ten comparators.
+
+Botan is reported as not verified: its build script refused the checkout during
+its cache audit (`botan_mlkem.log`: "Botan product retained persistent key or
+matrix cache metadata"), and an earlier attempt also hit an internal-API change
+(`ML_KEM_Encryptor(key, "Raw")` becoming `ML_KEM_Encryptor(key, PK_KEM_Options_Reader)`).
+The previous recorded result is in
 `benchmarks/2026-11-18-current-comparator-refresh/avx2-botan.txt`.
 
 The logs for the run above are in
@@ -95,21 +103,49 @@ make check-ntt-roots             # NTT root tables match their generator
 and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
 `make bench-keccak` and `make bench-stages` build the cycle benchmarks.
 
-## API
+## Using it
 
-`baby_mlkem_api.h` exposes the FIPS 203 interface used by the product artifact:
+Build the artifact for the profile you ship:
 
-```c
-int baby_mlkem768_keypair_derand(uint8_t ek[1184], uint8_t dk[2400],
-                                 const uint8_t d[32], const uint8_t z[32]);
-int baby_mlkem768_encaps_derand(uint8_t ct[1088], uint8_t ss[32],
-                                const uint8_t ek[1184], const uint8_t m[32]);
-int baby_mlkem768_decaps(uint8_t ss[32], const uint8_t ct[1088],
-                         const uint8_t dk[2400]);
+```sh
+make product                     # native (AVX-512)
+make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
 ```
 
-`test_product.c` shows linking and usage; `test.c` holds the vector and
-cross-path tests against FIPS 203.
+That writes `baby_mlkem768_product.o`, a relocatable object defining the three
+functions below and leaving only `memcpy` and `bcmp` undefined, so it links into
+ordinary applications and into freestanding images that provide those two.
+
+```c
+#include "baby_mlkem_api.h"
+
+uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES];       /* 1184 */
+uint8_t dk[BABY_MLKEM768_SECRET_KEY_BYTES];       /* 2400 */
+uint8_t ct[BABY_MLKEM768_CIPHERTEXT_BYTES];       /* 1088 */
+uint8_t ss_enc[BABY_MLKEM768_SHARED_SECRET_BYTES];/* 32 */
+uint8_t ss_dec[BABY_MLKEM768_SHARED_SECRET_BYTES];
+uint8_t keypair_coins[BABY_MLKEM768_KEYPAIR_COINS_BYTES]; /* 64: d || z */
+uint8_t encaps_coins[BABY_MLKEM768_ENCAPS_COINS_BYTES];   /* 32: m */
+
+/* fill the coins from a CSPRNG first */
+baby_mlkem768_keypair_derand(ek, dk, keypair_coins);
+baby_mlkem768_encaps_derand(ct, ss_enc, ek, encaps_coins);
+baby_mlkem768_decaps(ss_dec, ct, dk);             /* ss_dec == ss_enc */
+```
+
+All three functions return `void`. The only randomness is the caller's: 64 bytes
+for a key pair and 32 for an encapsulation, so the same coins give the same
+output — that is what the known-answer tests use. A ciphertext that does not
+re-encrypt decapsulates to the FIPS 203 implicit-rejection value rather than
+failing, so a mismatch is reported by comparing `ss_dec` with the expected
+secret, not by an error code. Zeroise `dk`, the coins and the shared secret in
+the caller when they are no longer needed.
+
+The implementation is one C file: copying `baby-mlkem.c`, `baby_mlkem_api.c`,
+`baby_mlkem_api.h`, `keccakf1600_avx2.h`, `ntt_roots_generated.h` and the
+`*.S` files substitutes for the object. `make test-product` links the object and
+runs a roundtrip through exactly this interface; `test.c` holds the FIPS 203
+vector and cross-path tests.
 
 ## Verification gates
 
