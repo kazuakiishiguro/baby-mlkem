@@ -93,9 +93,12 @@ conservative.
 | libcrux | 142,302 | 137,086 |
 | Botan | 172,308 | 204,536 |
 
-So the artifact is the smallest of the set in both profiles. The closest
-competitor is mlkem-native, 7,559 bytes larger in the AVX2 profile and 73 bytes
-larger in the native one.
+So the artifact is the smallest of the set in the AVX2 profile. In the native
+profile it is now 1,2xx bytes larger than mlkem-native: the constant-time
+decapsulation of 2026-12-04 costs about 1.1 KB of code and 1.5 us per
+decapsulation, and that is a deliberate trade (both candidates are computed and
+selected with a mask). The closest competitor in the AVX2 profile is
+mlkem-native, several kilobytes larger.
 
 ## Build and test
 
@@ -162,6 +165,14 @@ re-encrypt decapsulates to the FIPS 203 implicit-rejection value rather than
 failing, so a mismatch is reported by comparing `ss_dec` with the expected
 secret, not by an error code. Zeroise `dk`, the coins and the shared secret in
 the caller when they are no longer needed.
+
+Threading: the default build keeps the call scratch in plain statics and is
+single-threaded.  Build with `-DMLKEM_THREAD_SAFE` to move that scratch to
+thread-local storage; together with the internal caches that the product build
+already compiles out, the artifact is then safe to call from several threads
+(checked with ThreadSanitizer and by `scripts/verify_thread_safety.sh`).  The
+cost is a larger artifact (about 4.4 KB in the native profile) and one
+thread-local block per thread.
 
 Decapsulation is constant time with respect to the secret: the ciphertext check
 folds over all bytes with no early exit, the rejection key `J(z || c)` is

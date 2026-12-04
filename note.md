@@ -4083,3 +4083,24 @@
   SHAKE256 over 1120 bytes per decapsulation, which the comparators also pay.
 - `make test`, `make test-product` (including its implicit-rejection check) and
   the cross-path corpus all pass.
+
+## 2026-12-04: reentrancy contract
+
+- The K-PKE workspace lived in file-scope and function-scope statics, and the
+  matrix sampler writes `kpke_public_cache_ahat` on every key generation, so
+  concurrent calls on one process shared it (ThreadSanitizer confirmed the race
+  and the failing concurrent roundtrip test).
+- The root tables and the AVX2 parse table were initialised lazily without
+  synchronisation; both are now a three-state atomic once (0 = not started,
+  1 = initialising, 2 = ready).
+- Scratch is `_Thread_local`/`__thread` when the build defines
+  `MLKEM_THREAD_SAFE`, and the cache buffers are thread-local in that case too
+  because they are used as scratch whenever the caches are compiled out.  The
+  default build stays with statics: it is smaller and documented as
+  single-threaded.
+- Verified: ThreadSanitizer reports no races, `scripts/verify_thread_safety.sh`
+  (4 threads x 200 roundtrips) passes, and `make test` passes for clang and gcc
+  in the native, AVX2 and scalar profiles.
+- Size: native 51,171 -> 52,468 B (the constant-time decapsulation is about
+  1.1 KB of it; the atomic initialisers are about 160 B).  With
+  `-DMLKEM_THREAD_SAFE` the native artifact is 56,842 B.

@@ -24,6 +24,26 @@
 #include <linux/random.h>
 #endif
 #include <stdint.h>
+
+/* Scratch space that a call fills in.  The default build keeps it in plain
+   statics: that is the smallest artifact and is single-threaded.  Building
+   with -DMLKEM_THREAD_SAFE moves it to thread-local storage, so concurrent
+   calls on the same process do not share it; combined with the internal caches
+   being compiled out (the product build does that), that makes the artifact
+   safe to call from several threads.  Freestanding builds and compilers
+   without thread-local storage fall back to statics, and
+   -DMLKEM_NO_THREAD_LOCAL forces that. */
+#if !defined(MLKEM_THREAD_SAFE) || defined(MLKEM_NO_THREAD_LOCAL) || \
+    (defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 0))
+#define MLKEM_SCRATCH
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#define MLKEM_SCRATCH _Thread_local
+#elif defined(__GNUC__) || defined(__clang__)
+#define MLKEM_SCRATCH __thread
+#else
+#define MLKEM_SCRATCH
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1976,7 +1996,7 @@ static __m512i ZETA_NTT_TAIL_L2X2[8];
 static int16_t GAMMA_MONT_HI_GCC_AVX512[128];
 #endif
 #endif
-static int NTT_ROOTS_READY = 0;
+static int NTT_ROOTS_READY = 0; /* 0 = not started, 1 = initialising, 2 = ready */
 #endif
 
 #if defined(__AVX2__)
@@ -3887,12 +3907,27 @@ static void init_ntt_roots(void) {
   }
 #endif
 #endif
-  NTT_ROOTS_READY = 1;
 }
 
+/* One-time initialisation of the root tables.  The state is 0 (not started),
+   1 (a thread is filling the tables) and 2 (ready), so that concurrent first
+   calls neither see half-written tables nor initialise twice.  The tables are
+   plain arrays, so this needs no other synchronisation. */
 static inline void ensure_ntt_roots(void) {
-  if (!NTT_ROOTS_READY) {
-    init_ntt_roots();
+  if (__atomic_load_n(&NTT_ROOTS_READY, __ATOMIC_ACQUIRE) == 2) {
+    return;
+  }
+  {
+    int expected = 0;
+    if (__atomic_compare_exchange_n(&NTT_ROOTS_READY, &expected, 1, 0,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      init_ntt_roots();
+      __atomic_store_n(&NTT_ROOTS_READY, 2, __ATOMIC_RELEASE);
+      return;
+    }
+  }
+  while (__atomic_load_n(&NTT_ROOTS_READY, __ATOMIC_ACQUIRE) != 2) {
+    /* another thread is initialising the tables */
   }
 }
 #endif
@@ -6730,10 +6765,22 @@ static void sample_poly_cbd(int eta, const uint8_t *data, poly256 out) {
 
 #if defined(__AVX2__)
 static uint8_t sample_ntt_parse_idx_avx2[256][8];
-static int sample_ntt_parse_idx_ready = 0;
+static int sample_ntt_parse_idx_ready = 0; /* 0 = not started, 1 = initialising, 2 = ready */
 
 static void sample_ntt_parse_init_avx2(void) {
-  if (sample_ntt_parse_idx_ready) return;
+  if (__atomic_load_n(&sample_ntt_parse_idx_ready, __ATOMIC_ACQUIRE) == 2) {
+    return;
+  }
+  {
+    int expected = 0;
+    if (!__atomic_compare_exchange_n(&sample_ntt_parse_idx_ready, &expected, 1,
+                                     0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+      while (__atomic_load_n(&sample_ntt_parse_idx_ready, __ATOMIC_ACQUIRE) != 2) {
+        /* another thread is filling the table */
+      }
+      return;
+    }
+  }
   for (int mask = 0; mask < 256; mask++) {
     int pos = 0;
     for (int lane = 0; lane < 8; lane++) {
@@ -6745,7 +6792,7 @@ static void sample_ntt_parse_init_avx2(void) {
       sample_ntt_parse_idx_avx2[mask][pos++] = 0xffu;
     }
   }
-  sample_ntt_parse_idx_ready = 1;
+  __atomic_store_n(&sample_ntt_parse_idx_ready, 2, __ATOMIC_RELEASE);
 }
 
 static inline uint32_t sample_ntt_cmpmask16_to_8(uint32_t mask16) {
@@ -7165,7 +7212,7 @@ static void sample_ntt4(const uint8_t *seed,
   __m256i parity[5];
   /* Keep the x4 stream scratch off the stack; this file already uses global
      scratch/caches. */
-  static uint8_t stream[4][504];
+  static MLKEM_SCRATCH uint8_t stream[4][504];
   int16_t *outs[4] = {out0, out1, out2, out3};
 
   for (int i = 0; i < 25; i++) {
@@ -8906,18 +8953,29 @@ static void decompress_decode_poly(int d, const uint8_t *in, poly256 out) {
  * 6) K-PKE (Keygen, Encrypt, Decrypt)
  * =============================================================================
  */
-static poly256 kpke_public_cache_that[K];
-static poly256 kpke_public_cache_ahat[K][K];
-static uint8_t kpke_public_cache_ek[K * 384 + 32];
+/* With the internal caches compiled out (the product build) these buffers are
+   only scratch: the matrix sampler writes the ahat matrix into
+   kpke_public_cache_ahat on every call.  They are then thread-local, so
+   concurrent calls do not share them.  With the caches enabled they are a
+   cache and stay shared, which is why that configuration is single-threaded. */
+#if defined(BABY_MLKEM_DISABLE_INTERNAL_CACHES)
+#define MLKEM_CACHE_BUF MLKEM_SCRATCH
+#else
+#define MLKEM_CACHE_BUF
+#endif
+
+static MLKEM_CACHE_BUF poly256 kpke_public_cache_that[K];
+static MLKEM_CACHE_BUF poly256 kpke_public_cache_ahat[K][K];
+static MLKEM_CACHE_BUF uint8_t kpke_public_cache_ek[K * 384 + 32];
 static int kpke_public_cache_valid = 0;
 static uint64_t kpke_public_cache_generation = 0;
 
-static poly256 kpke_secret_cache_shat[K];
-static uint8_t kpke_secret_cache_dk[K * 384];
+static MLKEM_CACHE_BUF poly256 kpke_secret_cache_shat[K];
+static MLKEM_CACHE_BUF uint8_t kpke_secret_cache_dk[K * 384];
 static int kpke_secret_cache_valid = 0;
 
-static uint8_t mlkem_ek_hash_cache_input[K * 384 + 32];
-static uint8_t mlkem_ek_hash_cache_output[32];
+static MLKEM_CACHE_BUF uint8_t mlkem_ek_hash_cache_input[K * 384 + 32];
+static MLKEM_CACHE_BUF uint8_t mlkem_ek_hash_cache_output[32];
 static int mlkem_ek_hash_cache_valid = 0;
 static uint64_t mlkem_ek_hash_cache_generation = 0;
 static uint64_t mlkem_cache_generation_counter = 1;
@@ -9128,7 +9186,7 @@ static void kpke_keygen(const uint8_t *seed, uint8_t *ek_pke, uint8_t *dk_pke) {
   const uint8_t *sigma = ghash + 32;
 
   /* s-hat, e-hat => each K polynomials => ntt(...) */
-  static poly256 shat[K], ehat[K];
+  static MLKEM_SCRATCH poly256 shat[K], ehat[K];
 
 #if defined(__AVX2__) && defined(__AVX512F__)
   sample_ntt8_matrix(rho, kpke_public_cache_ahat[0][0],
@@ -9460,17 +9518,17 @@ static MLKEM_NOINLINE void mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx2(
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
     defined(__GNUC__) && !defined(__clang__)
 /* Shared with the uncached mixed matrix/noise producer below. */
-static poly256 rhat[K];
-static int8_t e1_i8[K][N];
-static int8_t e2_i8[N];
+static MLKEM_SCRATCH poly256 rhat[K];
+static MLKEM_SCRATCH int8_t e1_i8[K][N];
+static MLKEM_SCRATCH int8_t e2_i8[N];
 #elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
     defined(__clang__)
 /* Clang keeps canonical fallbacks and compact ML-KEM noise side by side. */
-static poly256 rhat[K];
-static poly256 e1[K];
-static poly256 e2;
-static int8_t e1_i8[K][N];
-static int8_t e2_i8[N];
+static MLKEM_SCRATCH poly256 rhat[K];
+static MLKEM_SCRATCH poly256 e1[K];
+static MLKEM_SCRATCH poly256 e2;
+static MLKEM_SCRATCH int8_t e1_i8[K][N];
+static MLKEM_SCRATCH int8_t e2_i8[N];
 static int eta2_i8_prepared;
 #endif
 
@@ -9480,8 +9538,8 @@ static MLKEM_NOINLINE void kpke_encrypt_finish_avx2(
     const uint8_t *restrict m, size_t mlen, uint8_t *restrict out_c,
     int16_t (*restrict rhat_arg)[N], int16_t (*restrict e1_arg)[N],
     int16_t *restrict e2_arg) {
-  static poly256 u[K];
-  static poly256 v;
+  static MLKEM_SCRATCH poly256 u[K];
+  static MLKEM_SCRATCH poly256 v;
 
   for (int i = 0; i < K; i++) {
     ntt_lazy_mul_input_avx2(rhat_arg[i], rhat_arg[i]);
@@ -9533,14 +9591,14 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
 #elif !(defined(__AVX2__) && defined(__AVX512F__) && \
         defined(__AVX512BW__) && defined(__clang__))
   /* rhat => K polynomials => ntt(...) */
-  static poly256 rhat[K];
+  static MLKEM_SCRATCH poly256 rhat[K];
 #endif
 #if !(defined(__AVX2__) && defined(__AVX512F__) && \
       defined(__AVX512BW__) && defined(__clang__))
   /* e1 => K polynomials => sample_poly_cbd(ETA2, prf(r,i+K)) */
-  static poly256 e1[K];
+  static MLKEM_SCRATCH poly256 e1[K];
   /* e2 => 1 polynomial => sample_poly_cbd(ETA2, prf(r,2K)) */
-  static poly256 e2;
+  static MLKEM_SCRATCH poly256 e2;
 #endif
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
     defined(__GNUC__)
@@ -9595,9 +9653,9 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
   kpke_encrypt_finish_avx2(m, mlen, out_c, rhat, e1, e2);
 #else
   /* u[i] = invntt( sum_j(ahat[i][j]*rhat[j]) ) + e1[i] */
-  static poly256 u[K];
+  static MLKEM_SCRATCH poly256 u[K];
   /* v = invntt( sum_i(that[i]*rhat[i]) ) + e2 + mu */
-  static poly256 v;
+  static MLKEM_SCRATCH poly256 v;
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
 #if defined(__GNUC__) && !defined(__clang__)
 #if defined(__AVX512VNNI__)
@@ -9716,8 +9774,8 @@ static inline void kpke_encrypt_prepared_public_with_noise_avx2(
 #if defined(__clang__)
   kpke_encrypt_finish_avx2(m, mlen, out_c, rhat_in, e1_in, e2_in);
 #else
-  static poly256 u[K];
-  static poly256 v;
+  static MLKEM_SCRATCH poly256 u[K];
+  static MLKEM_SCRATCH poly256 v;
 
   for (int i = 0; i < K; i++) {
     ntt_lazy_mul_input_avx2(rhat_in[i], rhat_in[i]);
@@ -9758,9 +9816,9 @@ static void kpke_encrypt(const uint8_t *ek_pke, const uint8_t *m, size_t mlen,
   int eta2_i8_prepared = 0;
 #endif
 #if defined(__AVX2__) && !defined(__AVX512F__)
-  static poly256 prepared_rhat[K];
-  static poly256 prepared_e1[K];
-  static poly256 prepared_e2;
+  static MLKEM_SCRATCH poly256 prepared_rhat[K];
+  static MLKEM_SCRATCH poly256 prepared_e1[K];
+  static MLKEM_SCRATCH poly256 prepared_e2;
   int noise_prepared = 0;
 #endif
 
@@ -9908,7 +9966,7 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
     return;
   }
 
-  static poly256 u[K], v;
+  static MLKEM_SCRATCH poly256 u[K], v;
   const uint8_t *p = c;
 #if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
   decompress_decode_poly_d10_ct_x3_avx2(p, &u);
@@ -9946,7 +10004,7 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
   }
 
   /* w = v - invntt( sum_i(s-hat[i]*ntt(u[i])) ) */
-  static poly256 w;
+  static MLKEM_SCRATCH poly256 w;
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
   ntt3_mul_acc3_fused_final_avx512(
       kpke_secret_cache_shat[0], u[0], kpke_secret_cache_shat[1], u[1],
@@ -10198,6 +10256,39 @@ shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
 }
 #endif
 
+/* kbar = SHAKE-256(z || c), kept out of line so that the constant-time
+   decapsulation stays small. */
+static __attribute__((noinline)) void mlkem_rejection_key(const uint8_t *z,
+                                                          const uint8_t *c,
+                                                          size_t clen,
+                                                          uint8_t out[32]) {
+  enum { CT_BYTES = K * ((N * DU) / 8) + (N * DV) / 8 };
+#if defined(__clang__)
+  if (clen == (size_t)CT_BYTES) {
+    shake256_mlkem768_rejection(z, c, out);
+    return;
+  }
+#endif
+  {
+    uint8_t stack_tmp[32 + CT_BYTES];
+    size_t tmp_len = 32 + clen;
+    uint8_t *tmp = stack_tmp;
+    if (clen > (size_t)CT_BYTES) {
+      tmp = (uint8_t *)malloc(tmp_len);
+    }
+    if (!tmp) {
+      memset(out, 0, 32);
+      return;
+    }
+    memcpy(tmp, z, 32);
+    memcpy(tmp + 32, c, clen);
+    pq_shake256(out, 32, tmp, tmp_len);
+    if (tmp != stack_tmp) {
+      free(tmp);
+    }
+  }
+}
+
 static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
                          uint8_t *k_out) {
 #if defined(USE_PQCLEAN_AVX2_BACKEND)
@@ -10247,9 +10338,9 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   int eta2_i8_prepared = 0;
 #endif
 #if defined(__AVX2__) && !defined(__AVX512F__)
-  static poly256 prepared_rhat[K];
-  static poly256 prepared_e1[K];
-  static poly256 prepared_e2;
+  static MLKEM_SCRATCH poly256 prepared_rhat[K];
+  static MLKEM_SCRATCH poly256 prepared_e1[K];
+  static MLKEM_SCRATCH poly256 prepared_e2;
   int noise_prepared = 0;
 #endif
   if (!MLKEM_INTERNAL_CACHES_ENABLED) {
@@ -10352,29 +10443,7 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     fail = (uint8_t)((diff | (0u - diff)) >> 31); /* 1 if the check failed */
     mask = (uint8_t)(0u - fail);                  /* 0xff if it failed */
     /* kbar = shake256(z||c) => 32, always computed */
-#if defined(__clang__)
-    if (clen == (size_t)CT_BYTES) {
-      shake256_mlkem768_rejection(z, c, kbar);
-    } else
-#endif
-    {
-      uint8_t stack_tmp[32 + CT_BYTES];
-      size_t tmp_len = 32 + clen;
-      uint8_t *tmp = stack_tmp;
-      if (clen > (size_t)CT_BYTES) {
-        tmp = (uint8_t *)malloc(tmp_len);
-      }
-      if (!tmp) {
-        memset(k_out, 0, 32);
-        return;
-      }
-      memcpy(tmp, z, 32);
-      memcpy(tmp + 32, c, clen);
-      pq_shake256(kbar, 32, tmp, tmp_len);
-      if (tmp != stack_tmp) {
-        free(tmp);
-      }
-    }
+    mlkem_rejection_key(z, c, clen, kbar);
     for (size_t i = 0; i < 32; i++) {
       k_out[i] = (uint8_t)((kdash[i] & (uint8_t)~mask) | (kbar[i] & mask));
     }
