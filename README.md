@@ -272,6 +272,28 @@ baby-mlkem is licensed under the Apache License, Version 2.0 (see `LICENSE`);
 `NOTICE` carries the attribution, and `THIRD_PARTY_NOTICES.md` lists the
 vendored comparator sources with their licenses.
 
+## How to read the history
+
+The commits are meant to be read in order; they are grouped so that each step is
+self-contained:
+
+1. **Core, in six parts** — randomness and Keccak, ring arithmetic and the NTT,
+   CBD sampling and the matrix, compression and byte encodings, K-PKE, then
+   ML-KEM-768 itself.
+2. **Tests and API** — the FIPS 203 vectors and cross-path checks, then the
+   three-function product API and its test.
+3. **Benchmarks and gates** — the cycle benchmarks, the vendored comparators, the
+   comparison harness with its size and speed gates, and the recorded evidence.
+4. **Verification studies** — the NoCompiler assessment and its retry, the
+   machine-code equivalence proofs in Lean, and the RV64/AArch64 measurements.
+   `benchmarks/README.md` says which claim each directory supports.
+5. **Hardening for release** — constant-time decapsulation, the `Compress_1`
+   boundary fix, reentrancy, licence inventory, CI, and the final gate record.
+
+Two tags mark older states: `benchmarks-full` is the tree before the benchmark
+directories were trimmed, and `pre-history-cleanup` is the tip before the
+history was reorganised in 2026-12-04.
+
 ## Provenance
 
 The comparator sources under `include/` are vendored from their upstream
