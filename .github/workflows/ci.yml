@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: test (${{ matrix.compiler }}, ${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+        profile: [native, avx2, scalar]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a recent clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+      - name: Select architecture flags
+        id: arch
+        run: |
+          case "${{ matrix.profile }}" in
+            native) echo "flags=" >> "$GITHUB_OUTPUT" ;;
+            avx2)   echo "flags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f" >> "$GITHUB_OUTPUT" ;;
+            scalar) echo "flags=-mno-avx -mno-avx2 -mno-avx512f -mno-avx512bw -mno-bmi2 -mno-popcnt" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Correctness vectors
+        run: make clean && make test CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
+      - name: NTT root tables match their generator
+        run: make clean && make check-ntt-roots CC=${{ matrix.compiler }}
+
+  product:
+    name: product artifact
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a recent clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+      - name: Build, link and run the product
+        run: make clean && make test-product CC=clang
+      - name: Product size
+        run: make clean && make product CC=clang && ./scripts/measure_product_size.sh
+      - name: Concurrent calls
+        run: make clean && ./scripts/verify_thread_safety.sh
+
+  cross-path:
+    name: cross-path corpus
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a recent clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+      - name: Run the corpus
+        run: make clean && ./scripts/verify_cross_path_corpus.sh
