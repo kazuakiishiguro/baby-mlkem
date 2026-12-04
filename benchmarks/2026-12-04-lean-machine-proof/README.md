@@ -44,6 +44,22 @@ product artifact uses on x86-64 are not covered — extending this file means
 modelling the vector registers as `BitVec 128/256/512` and the vector
 instructions the kernels use, which is the same method.
 
+## The AVX2 reducer's lane wiring
+
+`MachineAvx2.lean` models the 40-bit AVX2 reducer (`mod_q_reduce_ntt_u32x8`)
+element by element: a 256-bit register is four 64-bit elements holding two
+32-bit lanes, and the file proves that the even lane of the result uses the even
+lane's own quotient and the odd lane uses the odd lane's own quotient, i.e. that
+`_mm256_srli_epi64(., 32)` and `_mm256_blend_epi32(., ., 0xaa)` place every lane
+correctly.  `step_lo` is closed by simplification, `step_hi` by `bv_decide`.
+
+The remaining step — that this per-lane expression is the lane modulo Q — is the
+scalar statement, which `benchmarks/2026-12-03-nocompiler-feasibility/lean/MlkemReduce.lean`
+checks exhaustively over the domain (the same expression, one lane at a time).
+A direct `bv_decide` on `... = x % Q` does not terminate in reasonable time
+(the `umod` by 3329 is what the SAT encoding struggles with), which is why the
+argument is split this way.
+
 ## Running it
 
 ```sh
