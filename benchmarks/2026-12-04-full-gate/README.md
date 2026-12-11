@@ -34,7 +34,7 @@ rebuilt.
 | BoringSSL | `20687c7` | 2.44x |
 | OpenSSL | `78cbc7a` (fallback clone) | 2.27x |
 | libcrux | `0.0.13` (crates.io) | **1.92x** (measured with the `unsafe_op_in_unsafe_fn` lint allowed) |
-| libjade | distribution | not rebuilt: the distribution directory was not retained |
+| libjade | `90ba5dc4d9da` (formosa-libjade) | **1.80x** (committed generation matches the pinned SHA-256s) |
 | Botan | `71c2475b` | **6.50x** (cache audit bypassed explicitly; adapter updated to the current internal KEM-options API) |
 
 The local roundtrip is 11,69x ns in every row, i.e. the change moved it from

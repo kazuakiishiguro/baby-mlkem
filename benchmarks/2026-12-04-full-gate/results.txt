@@ -71,3 +71,16 @@ the installed rustc (E0133).  Measured at 0.0.13 with the lint allowed:
 
 libjade remains unverified: its distribution directory was not retained and a
 rebuild needs the Jasmin toolchain.
+
+## libjade, measured the same day
+
+The earlier gap was procedural, not technical: formosa-libjade has no release
+assets, but its generated AVX2 assembly is committed to the repository alongside
+the Jasmin source and the header.  A checkout at the commit the harness pins
+(90ba5dc4d9da...) gives files whose SHA-256 values match the expected ones
+exactly (assembly 13ef94bf..., header 80ed6a45..., source be5b05bf...), so the
+harness accepts them as the dist:
+
+  LIBJADE_DIST_ROOT=$PWD/.verify-work/libjade-src ./scripts/bench_compare_libjade.sh 600
+  libjade_mlkem768_avx2_roundtrip_ns_per_op=21144.21
+  local_vs_libjade_speedup=1.800x

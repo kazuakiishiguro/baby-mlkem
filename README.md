@@ -39,7 +39,7 @@ Speedups are the median of two paired runs in opposite orders (2026-12-04, 600 i
 | BoringSSL | 11,692 | 29,017 | **2.44x** |
 | OpenSSL | 11,688 | 26,575 | **2.27x** |
 | libcrux (0.0.13) | — | 22,424 | **1.92x** |
-| libjade | — | — | not re-verified (distribution not retained) |
+| libjade | — | 21,144 | **1.80x** |
 | Botan | — | 76,294 | **6.50x** (cache audit bypassed, see the record) |
 
 Measured 2026-12-04 after the constant-time decapsulation change: 600
@@ -58,7 +58,10 @@ distribution directory was not retained and rebuilding it needs the Jasmin
 toolchain).  Botan and libcrux needed explicit work to be measured at all:
 Botan's cache audit is bypassed with `BOTAN_SKIP_CACHE_AUDIT=1` and its
 benchmark adapter was updated to its current internal KEM-options API, and
-libcrux is measured at 0.0.13 with the `unsafe_op_in_unsafe_fn` lint allowed.
+libcrux is measured at 0.0.13 with the `unsafe_op_in_unsafe_fn` lint allowed,
+and libjade is measured from a checkout of `formosa-libjade` at the commit the
+harness pins, whose committed assembly, header and Jasmin source all match the
+expected SHA-256 values.
 
 Botan is reported as not verified: its build script refused the checkout during
 its cache audit (`botan_mlkem.log`: "Botan product retained persistent key or
