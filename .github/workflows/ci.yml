@@ -49,6 +49,20 @@ jobs:
       - name: Concurrent calls
         run: make clean && ./scripts/verify_thread_safety.sh
 
+  sanitizers:
+    name: sanitizers and fuzzing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a recent clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm gcc
+      - name: AddressSanitizer and UBSan
+        run: ./scripts/verify_sanitizers.sh
+      - name: Fuzz decapsulation for 60 seconds
+        run: ./scripts/verify_fuzz.sh 60
+
   cross-path:
     name: cross-path corpus
     runs-on: ubuntu-24.04
