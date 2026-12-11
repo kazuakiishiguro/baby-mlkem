@@ -1160,6 +1160,72 @@ static void test_recover_bits_helpers(void) {
 #endif
 }
 
+
+/* FIPS 203 ACVP vectors (NIST ACVP-Server, ML-KEM-768 internalProjection):
+   key generation from d || z, encapsulation from m, and decapsulation
+   including the implicit-rejection cases.  The vectors are generated into
+   acvp_mlkem768_vectors.h by scripts/generate_acvp_vectors.py. */
+#include "acvp_mlkem768_vectors.h"
+
+static void hex_to_bytes(uint8_t *out, const char *hex, size_t len) {
+  for (size_t i = 0; i < len; i++) {
+    unsigned hi = (unsigned)(hex[2 * i] <= '9' ? hex[2 * i] - '0'
+                                               : (hex[2 * i] | 32) - 'a' + 10);
+    unsigned lo = (unsigned)(hex[2 * i + 1] <= '9' ? hex[2 * i + 1] - '0'
+                                                   : (hex[2 * i + 1] | 32) - 'a' + 10);
+    out[i] = (uint8_t)((hi << 4) | lo);
+  }
+}
+
+static void test_acvp_vectors(void) {
+  uint8_t ek[1184], dk[2400], ct[1088], ss[32], want[2400], coins[64];
+  enum { KG = sizeof(acvp_keygen_cases) / sizeof(acvp_keygen_cases[0]),
+         EN = sizeof(acvp_encaps_cases) / sizeof(acvp_encaps_cases[0]),
+         DE = sizeof(acvp_decaps_cases) / sizeof(acvp_decaps_cases[0]) };
+
+  for (size_t i = 0; i < KG; i++) {
+    hex_to_bytes(coins, acvp_keygen_cases[i][0], 32);      /* d */
+    hex_to_bytes(coins + 32, acvp_keygen_cases[i][1], 32); /* z */
+    mlkem_keygen_derand(coins, ek, dk);
+    hex_to_bytes(want, acvp_keygen_cases[i][2], sizeof(ek));
+    if (memcmp(ek, want, sizeof(ek)) != 0) {
+      fprintf(stderr, "ACVP keygen %zu: public key mismatch\n", i);
+      exit(1);
+    }
+    hex_to_bytes(want, acvp_keygen_cases[i][3], sizeof(dk));
+    if (memcmp(dk, want, sizeof(dk)) != 0) {
+      fprintf(stderr, "ACVP keygen %zu: secret key mismatch\n", i);
+      exit(1);
+    }
+  }
+  for (size_t i = 0; i < EN; i++) {
+    hex_to_bytes(ek, acvp_encaps_cases[i][0], sizeof(ek));
+    hex_to_bytes(coins, acvp_encaps_cases[i][1], 32); /* m */
+    mlkem_encaps_derand(ek, coins, ss, ct, NULL);
+    hex_to_bytes(want, acvp_encaps_cases[i][2], sizeof(ct));
+    if (memcmp(ct, want, sizeof(ct)) != 0) {
+      fprintf(stderr, "ACVP encaps %zu: ciphertext mismatch\n", i);
+      exit(1);
+    }
+    hex_to_bytes(want, acvp_encaps_cases[i][3], 32);
+    if (memcmp(ss, want, 32) != 0) {
+      fprintf(stderr, "ACVP encaps %zu: shared secret mismatch\n", i);
+      exit(1);
+    }
+  }
+  for (size_t i = 0; i < DE; i++) {
+    hex_to_bytes(dk, acvp_decaps_cases[i][0], sizeof(dk));
+    hex_to_bytes(ct, acvp_decaps_cases[i][1], sizeof(ct));
+    mlkem_decaps(ct, sizeof(ct), dk, ss);
+    hex_to_bytes(want, acvp_decaps_cases[i][2], 32);
+    if (memcmp(ss, want, 32) != 0) {
+      fprintf(stderr, "ACVP decaps %zu: shared secret mismatch\n", i);
+      exit(1);
+    }
+  }
+  printf("ACVP: %zu keygen, %zu encaps, %zu decaps cases match\n", KG, EN, DE);
+}
+
 /* FIPS 203 4.2.1: Compress_1(x) = 1 exactly for 833 <= x <= 2496, i.e. for
    every coefficient the message recovery must reproduce
    ((2x + 1664) / 3329) & 1.  This walks all 3329 values in all three code
@@ -1459,6 +1525,7 @@ int main(void) {
   test_mlkem();
   test_mlkem_fips203_keygen();
   test_recover_message_boundary();
+  test_acvp_vectors();
   test_recover_bits_helpers();
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
     !defined(__clang__)
