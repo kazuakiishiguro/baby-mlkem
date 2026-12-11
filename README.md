@@ -84,7 +84,7 @@ conservative.
 
 | Comparator | AVX2-only | native |
 | --- | ---: | ---: |
-| **baby-mlkem** | **44,081** | **52,204** |
+| **baby-mlkem** | **43,898** | **51,201** |
 | mlkem-native | 51,325 | 51,244 |
 | OpenSSL | 59,794 | 118,277 |
 | Kyber reference | 62,970 | 61,032 |
@@ -96,12 +96,12 @@ conservative.
 | libcrux | 142,302 | 137,086 |
 | Botan | 172,308 | 204,536 |
 
-So the artifact is the smallest of the set in the AVX2 profile.  In the native
-profile it is now 960 bytes larger than mlkem-native (51,244): the
-constant-time decapsulation of 2026-12-04 costs about 1.1 KB of code and 1.5 us
-per decapsulation, and that is a deliberate trade (both candidates are computed
-and selected with a mask).  mlkem-native is 7,244 bytes larger than
-this implementation in the AVX2 profile.
+So the artifact is the smallest of the set in both profiles: 43,898 bytes in
+the AVX2 profile and 51,201 in the native one, i.e. 7,427 and 43 bytes smaller
+than mlkem-native.  The constant-time decapsulation of 2026-12-04 still costs
+about 1.1 KB of code, but moving its comparison and selection loops out of line
+with `minsize` recovered it: the roundtrip is 0.5 % slower than before that
+change, and the artifact is back under the previous size.
 
 ## Build and test
 

@@ -4117,3 +4117,18 @@
 - Measured with 200,000 samples per class: t = -0.60 .. -0.68 for (1) and
   -0.68 .. -0.75 for (2), in the native and AVX2 profiles over five runs, i.e.
   no measurable difference (the conventional threshold is |t| < 4.5).
+
+## 2026-12-04: recovering the size lost to the constant-time check
+
+- The constant-time decapsulation had grown `baby_mlkem768_decaps` by 845 bytes
+  (native artifact 51,171 -> 52,204), which put it 960 bytes above mlkem-native
+  in the native profile.
+- The comparison and the mask selection are now two `noinline` helpers with
+  `__attribute__((minsize))` (mlkem_ct_diff, mlkem_ct_select).  A plain split
+  made the artifact bigger (52,919): standalone vectorised loops are larger than
+  the inlined ones.  With minsize the helpers are 89 and 38 bytes and the
+  artifact drops to 51,201 bytes in the native profile and 43,898 in the AVX2
+  one, i.e. 43 and 7,427 bytes below mlkem-native.
+- Cost: decaps 4,151 -> 4,217 ns and roundtrip 11,807 -> 11,863 ns (+0.5 %) on
+  the desktop core; `test_timing.c` still reports t = -0.58 and -0.76, and the
+  correctness vectors pass in all three profiles.

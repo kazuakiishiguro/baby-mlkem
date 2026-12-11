@@ -10256,6 +10256,27 @@ shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
 }
 #endif
 
+/* Constant-time helpers for the FIPS 203 check, kept out of line so the
+   decapsulation stays small. */
+static __attribute__((noinline, minsize)) uint32_t mlkem_ct_diff(const uint8_t *a,
+                                                        const uint8_t *b,
+                                                        size_t len) {
+  uint32_t diff = 0;
+  for (size_t i = 0; i < len; i++) {
+    diff |= (uint32_t)(a[i] ^ b[i]);
+  }
+  return diff;
+}
+
+static __attribute__((noinline, minsize)) void mlkem_ct_select(uint8_t out[32],
+                                                      const uint8_t k[32],
+                                                      const uint8_t j[32],
+                                                      uint8_t mask) {
+  for (size_t i = 0; i < 32; i++) {
+    out[i] = (uint8_t)((k[i] & (uint8_t)~mask) | (j[i] & mask));
+  }
+}
+
 /* kbar = SHAKE-256(z || c), kept out of line so that the constant-time
    decapsulation stays small. */
 static __attribute__((noinline)) void mlkem_rejection_key(const uint8_t *z,
@@ -10433,20 +10454,18 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
      secret.  mlkem-native and the reference implementation do the same. */
   {
     size_t cmp_len = clen < (size_t)CT_BYTES ? clen : (size_t)CT_BYTES;
-    uint32_t diff = (clen == (size_t)CT_BYTES) ? 0u : 1u;
+    uint32_t diff = mlkem_ct_diff(c, cdash, cmp_len);
     uint8_t kbar[32];
     uint8_t fail;
     uint8_t mask;
-    for (size_t i = 0; i < cmp_len; i++) {
-      diff |= (uint32_t)(c[i] ^ cdash[i]);
+    if (clen != (size_t)CT_BYTES) {
+      diff |= 1u;
     }
     fail = (uint8_t)((diff | (0u - diff)) >> 31); /* 1 if the check failed */
     mask = (uint8_t)(0u - fail);                  /* 0xff if it failed */
     /* kbar = shake256(z||c) => 32, always computed */
     mlkem_rejection_key(z, c, clen, kbar);
-    for (size_t i = 0; i < 32; i++) {
-      k_out[i] = (uint8_t)((kdash[i] & (uint8_t)~mask) | (kbar[i] & mask));
-    }
+    mlkem_ct_select(k_out, kdash, kbar, mask);
     memset(kbar, 0, sizeof(kbar));
   }
 }

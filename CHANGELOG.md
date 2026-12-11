@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Decapsulation timing statistics (`test_timing.c`,
+  `scripts/verify_constant_time.sh`): Welch's t of -0.6 to -0.8 for the two
+  comparisons it makes.
+- Interoperability test against vendored PQClean in both directions
+  (`test_interop.c`, `scripts/verify_interop.sh`).
+- Botan and libcrux measured (6.50x and 1.92x); nine of the ten comparators are
+  now re-verified.
+- The constant-time comparison and selection moved out of line with `minsize`:
+  native artifact 51,201 B and AVX2 43,898 B, both again below mlkem-native, at
+  a roundtrip cost of 0.5 %.
+- Nightly measurement workflow; migration note for the rewritten history.
+
 ## 1.0.0 — 2026-12-04
 
 First public release.
