@@ -7,6 +7,7 @@ extern "C" {
 #include <botan/internal/kyber_constants.h>
 #include <botan/internal/kyber_keys.h>
 #include <botan/internal/ml_kem_impl.h>
+#include <botan/internal/pk_options_impl.h>
 #include <botan/rng.h>
 
 #include <algorithm>
@@ -103,7 +104,11 @@ extern "C" int goal_mlkem768_encaps_derand(uint8_t *ct, uint8_t *ss,
         mlkem768_constants(),
         Botan::KyberSerializedPublicKey(std::span<const uint8_t>(
             ek, GOAL_MLKEM768_PUBLIC_KEY_BYTES)));
-    Botan::ML_KEM_Encryptor operation(std::move(public_key), "Raw");
+    Botan::PK_KEM_Options kem_options;
+    kem_options.with_raw_shared_key();
+    const auto kem_options_reader =
+        Botan::PK_Options_Reader_Access::read(kem_options);
+    Botan::ML_KEM_Encryptor operation(std::move(public_key), kem_options_reader);
     FixedInputRng rng{std::span<const uint8_t>(
         coins, GOAL_MLKEM768_ENCAPS_COINS_BYTES)};
     operation.raw_kem_encrypt(
@@ -121,7 +126,12 @@ extern "C" int goal_mlkem768_decaps(uint8_t *ss, const uint8_t *ct,
     auto keypair = Botan::Expanded_Keypair_Codec().decode_keypair(
         std::span<const uint8_t>(dk, GOAL_MLKEM768_SECRET_KEY_BYTES),
         mlkem768_constants());
-    Botan::ML_KEM_Decryptor operation(keypair.second, keypair.first, "Raw");
+    Botan::PK_KEM_Options kem_options;
+    kem_options.with_raw_shared_key();
+    const auto kem_options_reader =
+        Botan::PK_Options_Reader_Access::read(kem_options);
+    Botan::ML_KEM_Decryptor operation(keypair.second, keypair.first,
+                                      kem_options_reader);
     operation.raw_kem_decrypt(
         std::span<uint8_t>(ss, GOAL_MLKEM768_SHARED_SECRET_BYTES),
         std::span<const uint8_t>(ct, GOAL_MLKEM768_CIPHERTEXT_BYTES));

@@ -33,9 +33,9 @@ rebuilt.
 | liboqs | `43f2367` | 1.72x |
 | BoringSSL | `20687c7` | 2.44x |
 | OpenSSL | `78cbc7a` (fallback clone) | 2.27x |
-| libcrux | `0.0.10` / `0.0.12` | not rebuilt: 0.0.10 is no longer the latest crate (the script refuses it) and 0.0.12 does not compile with the installed rustc (E0133) |
+| libcrux | `0.0.13` (crates.io) | **1.92x** (measured with the `unsafe_op_in_unsafe_fn` lint allowed) |
 | libjade | distribution | not rebuilt: the distribution directory was not retained |
-| Botan | `71c2475b` | not built: the script's cache audit rejects the checkout |
+| Botan | `71c2475b` | **6.50x** (cache audit bypassed explicitly; adapter updated to the current internal KEM-options API) |
 
 The local roundtrip is 11,69x ns in every row, i.e. the change moved it from
 about 10.3 µs to 11.7 µs.  The previous numbers (with the conditional rejection

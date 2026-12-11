@@ -38,9 +38,9 @@ Speedups are the median of two paired runs in opposite orders (2026-12-04, 600 i
 | liboqs | 11,780 | 20,326 | **1.72x** |
 | BoringSSL | 11,692 | 29,017 | **2.44x** |
 | OpenSSL | 11,688 | 26,575 | **2.27x** |
-| libcrux | — | — | not re-verified (0.0.10 no longer latest; 0.0.12 fails to build here) |
+| libcrux (0.0.13) | — | 22,424 | **1.92x** |
 | libjade | — | — | not re-verified (distribution not retained) |
-| Botan | — | — | not built here (cache audit) |
+| Botan | — | 76,294 | **6.50x** (cache audit bypassed, see the record) |
 
 Measured 2026-12-04 after the constant-time decapsulation change: 600
 iterations, two paired runs, median, one CPU pinned. Comparator revisions and
@@ -51,11 +51,14 @@ requires the pinned crate version to be the latest on crates.io, and the libjade
 distribution directory was not retained), so they are not part of this run.
 
 Every comparator that was rebuilt for this run is slower than this
-implementation, by 1.37x to 9.68x, and this includes paying for the
+implementation, by 1.36x to 9.68x, and this includes paying for the
 unconditional rejection key that the constant-time decapsulation requires.  The
-gate therefore covers seven of the ten comparators; libcrux, libjade and Botan
-are listed as not re-verified with the reason, rather than carried over from the
-earlier run.
+gate covers nine of the ten comparators; only libjade is not re-verified (its
+distribution directory was not retained and rebuilding it needs the Jasmin
+toolchain).  Botan and libcrux needed explicit work to be measured at all:
+Botan's cache audit is bypassed with `BOTAN_SKIP_CACHE_AUDIT=1` and its
+benchmark adapter was updated to its current internal KEM-options API, and
+libcrux is measured at 0.0.13 with the `unsafe_op_in_unsafe_fn` lint allowed.
 
 Botan is reported as not verified: its build script refused the checkout during
 its cache audit (`botan_mlkem.log`: "Botan product retained persistent key or

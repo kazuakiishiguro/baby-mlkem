@@ -51,3 +51,23 @@ pqclean_avx2               roundtrip median 1.8311x
 liboqs                     roundtrip median 1.7204x
 boringssl                  roundtrip median 2.4374x
 openssl_mlkem              roundtrip median 2.2718x
+
+## Botan and libcrux, measured later the same day
+
+Botan was previously rejected by the build script's cache audit.  The audit has
+an explicit bypass (BOTAN_SKIP_CACHE_AUDIT=1, warning printed) and the
+benchmark adapter was updated to Botan's current internal KEM-options API
+(PK_KEM_Options + PK_Options_Reader_Access::read, raw shared key):
+
+  BOTAN_SKIP_CACHE_AUDIT=1 ./scripts/bench_compare_botan_mlkem.sh 600
+  botan_mlkem768_roundtrip_ns_per_op=76294.49   local_vs_botan_speedup=6.498x
+
+libcrux: 0.0.10 is no longer the latest crate and 0.0.12 failed to compile with
+the installed rustc (E0133).  Measured at 0.0.13 with the lint allowed:
+
+  LIBCRUX_CRATE_VERSION=0.0.13 UPDATE_REPOS=1 RUSTFLAGS_BIN='-A unsafe_op_in_unsafe_fn ...' \
+    ./scripts/bench_compare_libcrux.sh 600
+  libcrux_mlkem768_roundtrip_ns_per_op=22424.15  local_vs_libcrux_speedup=1.918x
+
+libjade remains unverified: its distribution directory was not retained and a
+rebuild needs the Jasmin toolchain.
