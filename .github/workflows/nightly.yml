@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  measurements:
+    name: cycle measurements and timing statistics
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a recent clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm
+      - name: Core cycle benchmarks
+        run: make clean && make bench CC=clang && ./benchc 20000 | tee benchc.log
+      - name: Decapsulation timing statistics
+        run: make clean && ./scripts/verify_constant_time.sh | tee timing.log
+      - name: Product size
+        run: make clean && make product CC=clang && ./scripts/measure_product_size.sh | tee size.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-measurements
+          path: |
+            benchc.log
+            timing.log
+            size.log

@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.0.0 — 2026-12-04
+
+First public release.
+
+- ML-KEM-768 (FIPS 203) in one C file, with a three-entry-point product API
+  (`baby_mlkem768_keypair_derand`, `baby_mlkem768_encaps_derand`,
+  `baby_mlkem768_decaps`).
+- Profiles: x86-64 scalar, AVX2 and AVX-512; cross-compiled for `rv64gc` and
+  `aarch64`.  Product artifact: 44,081 B (AVX2) and 52,204 B (native).
+- Roundtrip is 1.36x to 2.44x faster than six rebuilt comparators (median of two
+  paired runs in opposite orders); libcrux, libjade and Botan are not
+  re-verified, with the reasons in `benchmarks/2026-12-04-full-gate/`.
+- Constant-time decapsulation: no early exit in the ciphertext comparison, the
+  rejection key is computed unconditionally, and the selection is a mask.
+  `test_timing.c` reports Welch's t between -0.6 and -0.8 for the comparisons it
+  makes.
+- The reciprocal reduction and its machine code are checked in Lean 4
+  (`benchmarks/2026-12-04-lean-machine-proof/`), and the message-recovery
+  boundary is covered by an exhaustive test over all 3,329 coefficients.
+- Threading: single-threaded by default; `-DMLKEM_THREAD_SAFE` makes concurrent
+  calls safe (thread-local scratch, atomic one-time initialisation).
+- CI: correctness vectors for clang/gcc in three profiles, the product link
+  path, the cross-path corpus, concurrent calls, and a nightly measurement job.
