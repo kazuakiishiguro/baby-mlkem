@@ -16,3 +16,8 @@ benchc
 # fuzz and sanitizer binaries
 fuzz_decaps
 test_asan
+
+# libFuzzer artifacts
+crash-*
+leak-*
+timeout-*
