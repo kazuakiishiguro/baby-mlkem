@@ -27,30 +27,37 @@ better.
 
 ### Roundtrip speed
 
-Speedups are the median of two paired runs in opposite orders (2026-12-04, 600 iterations, one CPU pinned); the local and comparator nanosecond figures are from the same pass. The speedup is local over comparator.
+Each row is one paired run (local first) and the speedup is the comparator's
+time divided by the local time.  The first seven were also measured in the
+opposite order; the medians are in
+`benchmarks/2026-12-04-full-gate/paired_two_orders.log` (Kyber 1.36x,
+mlkem-native 1.57x, PQClean AVX2 1.83x, liboqs 1.72x, BoringSSL 2.44x,
+OpenSSL 2.27x).
 
 | Comparator | local (ns) | comparator (ns) | speedup |
 | --- | ---: | ---: | ---: |
-| Kyber reference (AVX2) | 11,689 | 15,980 | **1.36x** |
-| mlkem-native | 11,715 | 18,538 | **1.57x** |
-| PQClean (AVX2) | 11,695 | 22,058 | **1.83x** |
-| PQClean (clean C) | 11,695 | 113,259 | **9.68x** |
-| liboqs | 11,780 | 20,326 | **1.72x** |
-| BoringSSL | 11,692 | 29,017 | **2.44x** |
+| Kyber reference (AVX2) | 11,689 | 15,980 | **1.37x** |
+| mlkem-native | 11,715 | 18,538 | **1.58x** |
+| PQClean (AVX2) | 11,695 | 22,058 | **1.89x** |
+| PQClean (clean C, same build) | 11,695 | 113,259 | **9.68x** |
+| liboqs | 11,780 | 20,326 | **1.73x** |
+| BoringSSL | 11,692 | 29,017 | **2.48x** |
 | OpenSSL | 11,688 | 26,575 | **2.27x** |
-| libcrux (0.0.13) | — | 22,424 | **1.92x** |
-| libjade | — | 21,144 | **1.80x** |
-| Botan | — | 76,294 | **6.50x** (cache audit bypassed, see the record) |
+| libcrux (0.0.13) | 11,690 | 22,424 | **1.92x** |
+| libjade | 11,748 | 21,144 | **1.80x** |
+| Botan | 11,740 | 76,294 | **6.50x** |
 
-Measured 2026-12-04 after the constant-time decapsulation change: 600
-iterations, two paired runs in opposite orders, median, one CPU pinned.
+Measured on 2026-12-04 (and on 2026-12-11 for libcrux, libjade and Botan),
+600 iterations, one CPU pinned, after the constant-time decapsulation change.
 Comparator revisions, the conditions and the raw logs are in
 `benchmarks/2026-12-04-full-gate/`; the earlier table (which did not pay for the
 unconditional rejection key) is kept there as the previous record.
 
-Every comparator is slower than this implementation, by 1.36x to 9.68x, and that
-already includes paying for the unconditional rejection key.  All ten were
-rebuilt or measured here, three of them needing explicit work: Botan's cache
+Every comparator is slower than this implementation, by 1.37x to 9.68x, and that
+already includes paying for the unconditional rejection key.  All ten gate
+configurations (nine projects; Kyber is entered twice, once with the comparator's
+own flags and once with ours) were rebuilt or measured here, three of them
+needing explicit work: Botan's cache
 audit is bypassed with `BOTAN_SKIP_CACHE_AUDIT=1` and its benchmark adapter was
 updated to the current internal KEM-options API; libcrux is measured at 0.0.13
 with the `unsafe_op_in_unsafe_fn` lint allowed; and libjade is measured from a
@@ -207,8 +214,10 @@ PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0 \
 
 `scripts/` builds each comparator from source at the revision recorded under
 `benchmarks/`, normalizes it to the same product interface, and measures both
-sides in alternating order. `benchmarks/2026-12-03-world-fastest-verification/`
-records the run summarized above, one log per comparator.
+sides in alternating order.  `benchmarks/2026-12-04-full-gate/` holds the
+current run, one log per comparator plus the two-order medians;
+`benchmarks/2026-12-03-world-fastest-verification/` is the earlier run, before
+the constant-time change.
 
 Notes for reproducing in a restricted environment:
 

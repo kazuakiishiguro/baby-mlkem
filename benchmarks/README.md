@@ -9,7 +9,8 @@ subject.
 | Directory | What it evidences |
 |---|---|
 | `2026-11-18-current-comparator-refresh/` | primary-object size and per-operation cycles for every comparator (the size table in `README.md`), with the paired-run logs the numbers came from |
-| `2026-12-03-world-fastest-verification/` | the speed table in `README.md`: one log per comparator, plus the summary |
+| `2026-12-04-full-gate/` | the speed table in `README.md`: one log per comparator, the two-order medians, and the reasons for the exclusions |
+| `2026-12-03-world-fastest-verification/` | the earlier speed run, before the constant-time change: one log per comparator, plus the summary |
 | `2026-11-19-avx2-permutation-inventory/` | the permutation-count analysis behind the AVX2 matrix-sampling work |
 | `2026-11-23-fil-c-portability/` | the Fil-C port, its measurements and the rejected alternatives |
 | `2026-12-03-nocompiler-feasibility/` | the NoCompiler study: what its checkers do and do not prove here, and the exhaustively checked Lean proof of the reciprocal reduction |

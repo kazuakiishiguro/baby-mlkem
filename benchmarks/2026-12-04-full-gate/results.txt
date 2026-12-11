@@ -13,8 +13,8 @@ mlkem-native   4455f8d
 openssl        78cbc7a (the build log records a fallback clone; its HEAD was not
                recorded, so this revision is from the retained checkout)
 PQClean        0586a82
-libcrux        0.0.10 (crates.io, not the latest 0.0.12)
-libjade        asm/mlkem/avx2 from the libjade distribution (not retained here)
+libcrux        0.0.10 (crates.io; superseded below by 0.0.13)
+libjade        90ba5dc4d9da (formosa-libjade); see the note at the end
 
 ## Results (roundtrip speedup, >=1.000x required)
 kyber_upstream   1.367x   (local 11689 ns; comparator 15980 ns)
@@ -24,7 +24,7 @@ liboqs           1.725x   (local 11780 ns; comparator 20326 ns)
 boringssl        2.482x   (local 11692 ns; comparator 29017 ns)
 openssl_mlkem    2.274x   (local 11688 ns; comparator 26575 ns)
 
-## Not built in this run
+## Not built in the first pass (all three were measured later; see below)
 libcrux    0.0.10 is rejected by the build script because it is no longer the
            latest crate on crates.io; 0.0.12 fails to compile with the rustc
            installed here (error E0133, unsafe operations in unsafe fn are
@@ -52,7 +52,7 @@ liboqs                     roundtrip median 1.7204x
 boringssl                  roundtrip median 2.4374x
 openssl_mlkem              roundtrip median 2.2718x
 
-## Botan and libcrux, measured later the same day
+## Botan and libcrux, measured later
 
 Botan was previously rejected by the build script's cache audit.  The audit has
 an explicit bypass (BOTAN_SKIP_CACHE_AUDIT=1, warning printed) and the
@@ -69,8 +69,10 @@ the installed rustc (E0133).  Measured at 0.0.13 with the lint allowed:
     ./scripts/bench_compare_libcrux.sh 600
   libcrux_mlkem768_roundtrip_ns_per_op=22424.15  local_vs_libcrux_speedup=1.918x
 
-libjade remains unverified: its distribution directory was not retained and a
-rebuild needs the Jasmin toolchain.
+libjade, measured later: formosa-libjade commits the generated assembly, so a
+checkout at the pinned commit supplies the dist and the harness accepts it after
+verifying the pinned SHA-256 values (assembly, header and Jasmin source all
+match).  The number is in the libjade section above.
 
 ## libjade, measured the same day
 

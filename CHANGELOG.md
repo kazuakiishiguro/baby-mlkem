@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3 — 2026-12-12
+
+- libjade measured (1.80x), so every gate configuration now has a measurement on
+  the same machine and method: nine projects, with Kyber entered twice.  The
+  libjade checkout at the pinned commit carries the generated AVX2 assembly and
+  its SHA-256 values match the ones the harness expects.
+- The speed table is internally consistent: each row is one paired run and the
+  speedup is the comparator's time divided by the local time; the two-order
+  medians are recorded separately.
+- Documentation only otherwise; the library and the measured artifact sizes are
+  unchanged (43,898 B AVX2, 51,201 B native).
+
 ## 1.0.2 — 2026-12-11
 
 - AddressSanitizer and UBSan run in CI (`scripts/verify_sanitizers.sh`), and the
