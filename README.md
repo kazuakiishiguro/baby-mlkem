@@ -186,7 +186,12 @@ candidate secrets are combined with a mask.  What that does *not* claim: the
 compiler is free to turn the masked selection into a masked load (clang does, for
 the native profile: a fixed stack slot, masked by the comparison result), and any
 timing property beyond "no data-dependent branch and no data-dependent address"
-would need to be established on the target's microarchitecture.  The
+would need to be established on the target's microarchitecture.  As evidence at
+this level, `test_timing.c` (run by `scripts/verify_constant_time.sh`) compares
+two rejected ciphertexts that differ in the first and in the last byte, and a
+valid ciphertext against an invalid one: with 200,000 samples per class and the
+slowest 10 % dropped, Welch's t is between -0.6 and -0.8 in the native and AVX2
+profiles (five runs), i.e. no measurable difference at this sample size.  The
 unconditional rejection key costs about 1.5 µs per decapsulation on a desktop
 core (2.7 → 4.2 µs here); mlkem-native and the reference implementation pay the
 same cost, so the comparison in this repository is like-for-like.
@@ -293,6 +298,10 @@ self-contained:
 Two tags mark older states: `benchmarks-full` is the tree before the benchmark
 directories were trimmed, and `pre-history-cleanup` is the tip before the
 history was reorganised in 2026-12-04.
+
+The history was rewritten once (2026-12-04) to group the commits, so a clone
+made before then needs `git fetch --all --tags && git reset --hard origin/main`;
+`pre-history-cleanup` keeps the old tip reachable.
 
 ## Provenance
 

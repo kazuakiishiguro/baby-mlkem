@@ -4104,3 +4104,16 @@
 - Size: native 51,171 -> 52,468 B (the constant-time decapsulation is about
   1.1 KB of it; the atomic initialisers are about 160 B).  With
   `-DMLKEM_THREAD_SAFE` the native artifact is 56,842 B.
+
+## 2026-12-04: timing tests for decapsulation
+
+- `test_timing.c` (run by `scripts/verify_constant_time.sh`) uses a
+  dudect-style Welch t-test on cycle counts taken in random order, dropping the
+  slowest 10 % of each class.
+- Two classes: (1) rejected ciphertexts whose only difference is in the first
+  byte vs the last byte, which would expose an early-exit comparison, and
+  (2) a valid ciphertext vs one with a flipped bit, which would expose a
+  different amount of work on the valid path.
+- Measured with 200,000 samples per class: t = -0.60 .. -0.68 for (1) and
+  -0.68 .. -0.75 for (2), in the native and AVX2 profiles over five runs, i.e.
+  no measurable difference (the conventional threshold is |t| < 4.5).
