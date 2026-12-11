@@ -43,38 +43,23 @@ Speedups are the median of two paired runs in opposite orders (2026-12-04, 600 i
 | Botan | — | 76,294 | **6.50x** (cache audit bypassed, see the record) |
 
 Measured 2026-12-04 after the constant-time decapsulation change: 600
-iterations, two paired runs, median, one CPU pinned. Comparator revisions and
-the raw logs are in `benchmarks/2026-12-04-full-gate/`; the earlier table (which
-did not pay for the unconditional rejection key) is kept there as the previous
-record. libcrux and libjade could not be rebuilt here (the libcrux script
-requires the pinned crate version to be the latest on crates.io, and the libjade
-distribution directory was not retained), so they are not part of this run.
+iterations, two paired runs in opposite orders, median, one CPU pinned.
+Comparator revisions, the conditions and the raw logs are in
+`benchmarks/2026-12-04-full-gate/`; the earlier table (which did not pay for the
+unconditional rejection key) is kept there as the previous record.
 
-Every comparator that was rebuilt for this run is slower than this
-implementation, by 1.36x to 9.68x, and this includes paying for the
-unconditional rejection key that the constant-time decapsulation requires.  The
-gate covers nine of the ten comparators; only libjade is not re-verified (its
-distribution directory was not retained and rebuilding it needs the Jasmin
-toolchain).  Botan and libcrux needed explicit work to be measured at all:
-Botan's cache audit is bypassed with `BOTAN_SKIP_CACHE_AUDIT=1` and its
-benchmark adapter was updated to its current internal KEM-options API, and
-libcrux is measured at 0.0.13 with the `unsafe_op_in_unsafe_fn` lint allowed,
-and libjade is measured from a checkout of `formosa-libjade` at the commit the
-harness pins, whose committed assembly, header and Jasmin source all match the
-expected SHA-256 values.
+Every comparator is slower than this implementation, by 1.36x to 9.68x, and that
+already includes paying for the unconditional rejection key.  All ten were
+rebuilt or measured here, three of them needing explicit work: Botan's cache
+audit is bypassed with `BOTAN_SKIP_CACHE_AUDIT=1` and its benchmark adapter was
+updated to the current internal KEM-options API; libcrux is measured at 0.0.13
+with the `unsafe_op_in_unsafe_fn` lint allowed; and libjade is measured from a
+checkout of `formosa-libjade` at the commit the harness pins, whose committed
+assembly, header and Jasmin source match the expected SHA-256 values.
 
-Botan is reported as not verified: its build script refused the checkout during
-its cache audit (`botan_mlkem.log`: "Botan product retained persistent key or
-matrix cache metadata"), and an earlier attempt also hit an internal-API change
-(`ML_KEM_Encryptor(key, "Raw")` becoming `ML_KEM_Encryptor(key, PK_KEM_Options_Reader)`).
-The previous recorded result is in
-`benchmarks/2026-11-18-current-comparator-refresh/avx2-botan.txt`.
-
-The logs for the run above are in
-`benchmarks/2026-12-03-world-fastest-verification/`.  After the 2026-12-04
-reduction change (40-bit reciprocal in the scalar and AVX2 paths) a subset was
-re-measured on the same machine: Kyber reference 1.54x, mlkem-native 1.80x,
-PQClean 2.08x (10.62x for its clean build), all above the 1.000x gate.
+The current record is `benchmarks/2026-12-04-full-gate/`; the previous
+verification run, taken before the constant-time change, is in
+`benchmarks/2026-12-03-world-fastest-verification/`.
 
 ### Primary object size
 
