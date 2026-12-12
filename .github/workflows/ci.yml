@@ -16,10 +16,17 @@ jobs:
         profile: [native, avx2, scalar]
     steps:
       - uses: actions/checkout@v4
-      - name: Install a recent clang
+      - name: Check the toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang llvm
+          if ! command -v clang >/dev/null || ! command -v gcc >/dev/null; then
+            for attempt in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y clang llvm gcc && break
+              echo "apt attempt $attempt failed; retrying" >&2
+              sleep 10
+            done
+          fi
+          clang --version | head -1
+          gcc --version | head -1
       - name: Select architecture flags
         id: arch
         run: |
@@ -38,10 +45,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install a recent clang
+      - name: Check the toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang llvm
+          if ! command -v clang >/dev/null || ! command -v gcc >/dev/null; then
+            for attempt in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y clang llvm gcc && break
+              echo "apt attempt $attempt failed; retrying" >&2
+              sleep 10
+            done
+          fi
+          clang --version | head -1
+          gcc --version | head -1
       - name: Build, link and run the product
         run: make clean && make test-product CC=clang
       - name: Product size
@@ -68,9 +82,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install a recent clang
+      - name: Check the toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang llvm
+          if ! command -v clang >/dev/null || ! command -v gcc >/dev/null; then
+            for attempt in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y clang llvm gcc && break
+              echo "apt attempt $attempt failed; retrying" >&2
+              sleep 10
+            done
+          fi
+          clang --version | head -1
+          gcc --version | head -1
       - name: Run the corpus
         run: make clean && ./scripts/verify_cross_path_corpus.sh
