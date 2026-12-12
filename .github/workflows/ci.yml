@@ -31,7 +31,9 @@ jobs:
         id: arch
         run: |
           case "${{ matrix.profile }}" in
-            native) echo "flags=" >> "$GITHUB_OUTPUT" ;;
+            # An explicit empty ARCH_CFLAGS would override the Makefile default and
+            # build the generic x86-64 path (no AVX2/AVX-512 at all).
+            native) echo "flags=-march=native" >> "$GITHUB_OUTPUT" ;;
             avx2)   echo "flags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f" >> "$GITHUB_OUTPUT" ;;
             scalar) echo "flags=-mno-avx -mno-avx2 -mno-avx512f -mno-avx512bw -mno-bmi2 -mno-popcnt" >> "$GITHUB_OUTPUT" ;;
           esac
