@@ -7,6 +7,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MAKE_BIN="${MAKE:-make}"
 JOBS="${JOBS:-$(nproc)}"
 KEEP_DIR="${CROSS_PATH_KEEP_DIR:-0}"
+EXPECTED_SHA256="${EXPECTED_SHA256:-e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67}"
 EXPECTED_BYTES=381228
 AVX2_FLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
 SCALAR_FLAGS="-mno-avx -mno-avx2 -mno-avx512f -mno-avx512bw -mno-bmi2"
@@ -119,3 +120,8 @@ reference_hash="$(sha256sum "$reference")"
 reference_hash="${reference_hash%% *}"
 printf 'cross_path_corpus_verified=%s\n' "$verified"
 printf 'cross_path_corpus_sha256=%s\n' "$reference_hash"
+printf 'cross_path_corpus_expected_sha256=%s\n' "$EXPECTED_SHA256"
+if [ "$reference_hash" != "$EXPECTED_SHA256" ]; then
+  echo "cross-path corpus SHA-256 mismatch: expected $EXPECTED_SHA256, got $reference_hash" >&2
+  exit 1
+fi

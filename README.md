@@ -200,6 +200,23 @@ The implementation is one C file: copying `baby-mlkem.c`, `baby_mlkem_api.c`,
 runs a roundtrip through exactly this interface; `test.c` holds the FIPS 203
 vector and cross-path tests.
 
+## Reproducible checks
+
+Two checks produce byte-exact outputs that a downstream user can verify:
+
+- **Cross-path corpus.** `scripts/verify_cross_path_corpus.sh` builds sixteen
+  configurations (the three core profiles and the two vendored backends, each
+  with clang and gcc) and compares the 381,228-byte corpus they emit.  The
+  digest is pinned in the script and checked by CI:
+  `e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67`.
+  A different digest fails the job, and `EXPECTED_SHA256=...` overrides it for a
+  deliberate change.
+- **NIST ACVP vectors.** `acvp_mlkem768_vectors.h` records the SHA-256 of the two
+  ACVP-Server files it was generated from and the test-case ids it uses
+  (key generation 26 and 27, encapsulation 26 and 27, decapsulation 86 and 87).
+  `scripts/generate_acvp_vectors.py` warns when regenerating from files with a
+  different hash, so a changed vector source is a visible decision.
+
 ## Verification gates
 
 `AGENT.md` defines what counts as evidence in this repository. The gates are:
