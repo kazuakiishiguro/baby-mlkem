@@ -90,9 +90,15 @@ checked against the generator's output.
   saturates here) and that a vectorised step is the pointwise butterfly.  With
   M2 the head layers need no bound argument at all, because their identity was
   proved for every 16-bit lane value; the tail layer's bound comes from M3b.
-- **M3d not started.** The index mapping (which coefficient of which block each
-  lane holds), the inverse NTT's `ZETA_NTT_INV_*` families, and the Montgomery
-  pairs used by the GCC AVX-512 path are still to be modelled.
+- **M3d part 1 done.** The identity in M2 assumes `zeta_lo = zeta_hi * QINV
+  (mod 2^16)` for the generated tables.  `scripts/verify_zeta_precomp.py` parses
+  every LO/HI pair in `ntt_roots_generated.h` — vector and scalar, forward,
+  tail and inverse, including the AVX-512 dense/compact families — and checks
+  the relation for every lane: **1,951 lanes across 12 families, no mismatch**.
+  CI runs it, so a regenerated table that breaks the relation fails the build.
+- **M3d part 2 not started.** The index mapping (which coefficient of which
+  block each lane holds) and the GCC AVX-512 asymmetric accumulator still need
+  their own models.
 - **M4 done.** `scripts/verify_ntt_butterfly_asm.sh` builds the core, records the
   object's SHA-256 and checks the disassembly for both butterflies: the
   Montgomery form (`vpmullw`, two `vpmulhw`, then `vpsubw`, in that order) and

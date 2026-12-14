@@ -96,6 +96,8 @@ jobs:
           clang --version | head -1
       - name: The build contains both butterfly patterns
         run: OBJDUMP=llvm-objdump ./scripts/verify_ntt_butterfly_asm.sh
+      - name: The twiddle tables satisfy the precomputation relation
+        run: python3 scripts/verify_zeta_precomp.py
 
   cross-path:
     name: cross-path corpus
