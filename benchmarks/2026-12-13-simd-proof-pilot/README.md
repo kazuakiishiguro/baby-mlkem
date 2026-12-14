@@ -65,9 +65,20 @@ checked against the generator's output.
   `native_decide` (about 28 s), the same technique the scalar reduction proof
   uses.  So for every shipped forward twiddle and every 16-bit lane value, the
   three instructions compute the scalar Montgomery reduction.
-- **M3 not started.** The whole layer needs the call sites' bounds and the
-  transposed/inverse tables (`ZETA_NTT_INV_*`, the Montgomery pairs), which are
-  different constant families.
+- **M3a done.** `ButterflyBounds.lean` proves two things the layer needs.
+  First, for every shipped twiddle and every 16-bit lane value the butterfly
+  result is strictly between `-q` and `q` (`kernel_in_q_range`, exhaustive,
+  `native_decide`).  Second, adding such a value to a coefficient of magnitude
+  at most `2^15 - q` does not wrap the 16-bit add (`add_no_wrap`,
+  `bv_decide`): the sign-extended output equals the sum of the sign-extended
+  inputs, so the layer's add and subtract compute the integer operations.
+  A first statement of `add_no_wrap` was refuted by `bv_decide` with
+  `a = 32768`, because a one-sided bound does not exclude a very negative
+  coefficient; both directions are needed.
+- **M3b not started.** The whole layer still needs the range schedule (the
+  bound each layer's inputs satisfy), the index/transposition pattern, and the
+  other constant families (`ZETA_NTT_INV_*`, the Montgomery pairs), which are
+  checked by the same method once extracted.
 - **M4 not started.** Linking the theorem to a pinned build (build id plus the
   disassembly of the kernel) is what makes this a statement about the artifact
   rather than about the model.
