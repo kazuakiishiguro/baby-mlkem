@@ -102,10 +102,15 @@ checked against the generator's output.
   inputs.  What remains is not data arithmetic: the address mapping (lane `i` is
   coefficient `start + i`, `start + 8 + i`) is checked against the build by the
   instruction-pattern job and by review.
-- **M3e not started.** The GCC AVX-512 path uses a different accumulator
-  (`ntt_acc4_asym_*`, with `gamma_hi` as a 32-bit value and
-  `gamma_lo = mulhi(gamma_hi, qinv)`); its precomputation relation is included
-  in the check above, but the accumulator itself is not modelled.
+- **M3e done.** `Asym.lean` models the GCC AVX-512 accumulator: the mask
+  `0xaaaaaaaa` selects exactly the odd 16-bit lanes (checked for every lane
+  index), odd lanes take the Montgomery product and even lanes keep `y`, and a
+  lane's output depends only on that lane.  The per-lane product is the same
+  three-instruction form M2 proves for every 16-bit value; the `GAMMA_MONT_*`
+  precomputation relation is covered by `verify_zeta_precomp.py`.
+- **What is not modelled.** The address arithmetic (which coefficient a lane
+  holds) and the compiler's choice of instruction are checked against the build
+  by the instruction-pattern job, not proved.
 - **M4 done.** `scripts/verify_ntt_butterfly_asm.sh` builds the core, records the
   object's SHA-256 and checks the disassembly for both butterflies: the
   Montgomery form (`vpmullw`, two `vpmulhw`, then `vpsubw`, in that order) and
