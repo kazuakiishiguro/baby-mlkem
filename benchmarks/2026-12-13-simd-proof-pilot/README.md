@@ -54,6 +54,20 @@ checked against the generator's output.
 
 ## Status
 
-Scoped, not started.  M1 is the first step: write the model and check that the
-scalar and the intrinsic forms agree on the NTT's input range, before proving
-anything about a whole layer.
+- **M1 done.** `ButterflyShipped.lean` models `mullo_epi16`, `mulhi_epi16`, the
+  three-instruction sequence, the twiddle precomputation and the scalar
+  Montgomery reduction, and states the per-lane identity.
+- **M2 done for the shipped table.** The general statement (two free 16-bit
+  variables) is *not* closed by `bv_decide`: two variable-by-variable 32-bit
+  products did not finish in thirty minutes.  The identity is therefore proved
+  for the twiddles the ship actually uses: the 127 entries of `ZETA[128]` in
+  `ntt_roots_generated.h`, each checked against all 65,536 lane values, with
+  `native_decide` (about 28 s), the same technique the scalar reduction proof
+  uses.  So for every shipped forward twiddle and every 16-bit lane value, the
+  three instructions compute the scalar Montgomery reduction.
+- **M3 not started.** The whole layer needs the call sites' bounds and the
+  transposed/inverse tables (`ZETA_NTT_INV_*`, the Montgomery pairs), which are
+  different constant families.
+- **M4 not started.** Linking the theorem to a pinned build (build id plus the
+  disassembly of the kernel) is what makes this a statement about the artifact
+  rather than about the model.
