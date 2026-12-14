@@ -96,9 +96,16 @@ checked against the generator's output.
   tail and inverse, including the AVX-512 dense/compact families — and checks
   the relation for every lane: **1,951 lanes across 12 families, no mismatch**.
   CI runs it, so a regenerated table that breaks the relation fails the build.
-- **M3d part 2 not started.** The index mapping (which coefficient of which
-  block each lane holds) and the GCC AVX-512 asymmetric accumulator still need
-  their own models.
+- **M3d part 2 done.** `LayerModel.lean` models a block as eight lanes, each
+  with its own pair and twiddle, proves that the two outputs are the pair's sum
+  and difference, and proves that a lane's output depends only on that lane's
+  inputs.  What remains is not data arithmetic: the address mapping (lane `i` is
+  coefficient `start + i`, `start + 8 + i`) is checked against the build by the
+  instruction-pattern job and by review.
+- **M3e not started.** The GCC AVX-512 path uses a different accumulator
+  (`ntt_acc4_asym_*`, with `gamma_hi` as a 32-bit value and
+  `gamma_lo = mulhi(gamma_hi, qinv)`); its precomputation relation is included
+  in the check above, but the accumulator itself is not modelled.
 - **M4 done.** `scripts/verify_ntt_butterfly_asm.sh` builds the core, records the
   object's SHA-256 and checks the disassembly for both butterflies: the
   Montgomery form (`vpmullw`, two `vpmulhw`, then `vpsubw`, in that order) and
