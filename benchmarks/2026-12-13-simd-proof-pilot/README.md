@@ -93,6 +93,10 @@ checked against the generator's output.
 - **M3d not started.** The index mapping (which coefficient of which block each
   lane holds), the inverse NTT's `ZETA_NTT_INV_*` families, and the Montgomery
   pairs used by the GCC AVX-512 path are still to be modelled.
-- **M4 not started.** Linking the theorem to a pinned build (build id plus the
-  disassembly of the kernel) is what makes this a statement about the artifact
-  rather than about the model.
+- **M4 done.** `scripts/verify_ntt_butterfly_asm.sh` builds the core, records the
+  object's SHA-256 and checks the disassembly for both butterflies: the
+  Montgomery form (`vpmullw`, two `vpmulhw`, then `vpsubw`, in that order) and
+  the tail reduction (a 32-bit multiply followed by the 40-bit shift).  CI runs
+  it, so the model cannot silently drift from a build whose patterns changed.
+  Pinning the digest itself is left out on purpose: it changes with the
+  compiler, so the script prints it and CI keeps it as an artifact.

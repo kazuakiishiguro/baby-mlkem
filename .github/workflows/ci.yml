@@ -79,6 +79,24 @@ jobs:
       - name: Fuzz decapsulation for 60 seconds
         run: ./scripts/verify_fuzz.sh 60
 
+  asm-patterns:
+    name: butterfly instruction patterns
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the toolchain
+        run: |
+          if ! command -v clang >/dev/null || ! command -v llvm-objdump >/dev/null; then
+            for attempt in 1 2 3; do
+              sudo apt-get update && sudo apt-get install -y clang llvm && break
+              echo "apt attempt $attempt failed; retrying" >&2
+              sleep 10
+            done
+          fi
+          clang --version | head -1
+      - name: The build contains both butterfly patterns
+        run: OBJDUMP=llvm-objdump ./scripts/verify_ntt_butterfly_asm.sh
+
   cross-path:
     name: cross-path corpus
     runs-on: ubuntu-24.04
