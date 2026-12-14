@@ -75,10 +75,19 @@ checked against the generator's output.
   A first statement of `add_no_wrap` was refuted by `bv_decide` with
   `a = 32768`, because a one-sided bound does not exclude a very negative
   coefficient; both directions are needed.
-- **M3b not started.** The whole layer still needs the range schedule (the
-  bound each layer's inputs satisfy), the index/transposition pattern, and the
-  other constant families (`ZETA_NTT_INV_*`, the Montgomery pairs), which are
-  checked by the same method once extracted.
+- **M3b in progress.** The lazy tail layer is a different butterfly: it
+  multiplies 32-bit lanes and reduces with `mod_q_reduce_ntt_u32x8` (the 40-bit
+  reciprocal), not with the 16-bit Montgomery form.  `LayerL1.lean` states that
+  reduction in Lean and checks it over the shipped constants: for all 64
+  distinct twiddles of `ZETA_NTT_TAIL_L1[16]` and every coefficient in `[0, q)`,
+  `reduce32 (b * z) = (b * z) mod q` (about 213,000 cases, `native_decide`,
+  0.4 s), and the add/sub pair stays below `2^16`.  Two mistakes were caught
+  writing it: the reduction definition first returned only the quotient, and a
+  range statement was phrased over wrapped 32-bit subtraction; both are fixed
+  and recorded here.
+- **M3c not started.** The remaining layer work is the wiring (lane extraction
+  and packing, as in `MachineAvx2.lean`) and the head layers, which use the
+  Montgomery form with the `ZETA_NTT_*` tables, plus the inverse direction.
 - **M4 not started.** Linking the theorem to a pinned build (build id plus the
   disassembly of the kernel) is what makes this a statement about the artifact
   rather than about the model.
