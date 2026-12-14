@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.4 — 2026-12-15
+
+- **AVX2/AVX-512 butterfly proofs** (`benchmarks/2026-12-13-simd-proof-pilot/`).
+  For the shipped twiddles the 16-bit Montgomery butterfly is proved to compute
+  the scalar Montgomery reduction (127 twiddles x 65,536 lane values), its
+  output is proved to lie in `(-q, q)` and not to wrap when added, the lazy tail
+  layer's 32-bit reduction is proved over its 64 twiddles and every coefficient,
+  packing is proved exact below `2^16`, the layer is proved pointwise, the
+  GCC AVX-512 asymmetric accumulator's mask is proved to select the odd lanes,
+  and the twiddle precomputation relation is checked for all 1,951 lanes of the
+  generated tables.  Two checks tie this to the build: an instruction-pattern
+  job and the precomputation check, both in CI.
+- **CI fixes.** The native matrix row passed an empty `ARCH_CFLAGS`, which
+  overrode `-march=native` and built the generic x86-64 path (146 KB, no vector
+  instructions) instead of the native one; it now passes `-march=native`.  The
+  toolchain step no longer depends on a single apt mirror.
+- **Reproducible checks.** The cross-path corpus digest is pinned in the script
+  and enforced by CI (381,228 bytes, `e4d8f908...`), and the ACVP header records
+  the SHA-256 of its source files and the test-case ids it uses.
+
 ## 1.0.3 — 2026-12-12
 
 - libjade measured (1.80x), so every gate configuration now has a measurement on
