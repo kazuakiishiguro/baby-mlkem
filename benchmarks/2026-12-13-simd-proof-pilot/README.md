@@ -85,9 +85,14 @@ checked against the generator's output.
   writing it: the reduction definition first returned only the quotient, and a
   range statement was phrased over wrapped 32-bit subtraction; both are fixed
   and recorded here.
-- **M3c not started.** The remaining layer work is the wiring (lane extraction
-  and packing, as in `MachineAvx2.lean`) and the head layers, which use the
-  Montgomery form with the `ZETA_NTT_*` tables, plus the inverse direction.
+- **M3c done for the pointwise step.** `Wiring.lean` proves that packing a
+  32-bit lane into 16 bits is exact below `2^16` (so the saturating pack never
+  saturates here) and that a vectorised step is the pointwise butterfly.  With
+  M2 the head layers need no bound argument at all, because their identity was
+  proved for every 16-bit lane value; the tail layer's bound comes from M3b.
+- **M3d not started.** The index mapping (which coefficient of which block each
+  lane holds), the inverse NTT's `ZETA_NTT_INV_*` families, and the Montgomery
+  pairs used by the GCC AVX-512 path are still to be modelled.
 - **M4 not started.** Linking the theorem to a pinned build (build id plus the
   disassembly of the kernel) is what makes this a statement about the artifact
   rather than about the model.
