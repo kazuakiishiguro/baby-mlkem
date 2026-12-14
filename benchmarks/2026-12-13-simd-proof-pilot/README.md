@@ -108,9 +108,16 @@ checked against the generator's output.
   lane's output depends only on that lane.  The per-lane product is the same
   three-instruction form M2 proves for every 16-bit value; the `GAMMA_MONT_*`
   precomputation relation is covered by `verify_zeta_precomp.py`.
-- **What is not modelled.** The address arithmetic (which coefficient a lane
-  holds) and the compiler's choice of instruction are checked against the build
-  by the instruction-pattern job, not proved.
+- **M3f done.** `Address.lean` states the tail layer's address mapping as a
+  finite fact and checks it: the 128 pairs `(16k + i, 16k + 8 + i)` touch every
+  one of the 256 coefficients exactly once, both operands of every pair are
+  distinct, and the first operand always sits in the block's lower half while
+  the second sits in the upper half.  That is the partition the C pointers
+  induce, proved by exhaustive evaluation (the same technique as the rest).
+- **What is still not modelled.** The compiler's instruction selection, and the
+  correspondence between the Lean list indices and the actual pointer
+  arithmetic of the C source; the instruction-pattern job checks the latter
+  against the build.
 - **M4 done.** `scripts/verify_ntt_butterfly_asm.sh` builds the core, records the
   object's SHA-256 and checks the disassembly for both butterflies: the
   Montgomery form (`vpmullw`, two `vpmulhw`, then `vpsubw`, in that order) and
