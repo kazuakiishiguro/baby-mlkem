@@ -126,6 +126,14 @@ checked against the generator's output.
   Pinning the digest itself is left out on purpose: it changes with the
   compiler, so the script prints it and CI keeps it as an artifact.
 
+- **M3g done.** `AddressLanes.lean` states the lane-to-coefficient mapping of
+  the *three* tail layers separately, since the C pointers differ per layer
+  (`ntt_butterfly8_avx2` pairs `(i, 8+i)`; `ntt_butterfly4x2_avx2` pairs
+  `(i, 4+i)`; `ntt_butterfly2x4_lazy_avx2` pairs `(2j, 8+2j)` and
+  `(2j+1, 9+2j)`), and checks for each layer that its 128 pairs cover the 256
+  coefficients exactly once, that no pair has equal operands, and that L1's
+  even shape is the block-pair view of `Address.lean`.
+
 ## Summary
 
 | Milestone | Theorem / script | Proved by |
