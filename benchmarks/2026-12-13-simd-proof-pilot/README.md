@@ -134,6 +134,14 @@ checked against the generator's output.
   coefficients exactly once, that no pair has equal operands, and that L1's
   even shape is the block-pair view of `Address.lean`.
 
+- **M4b done.** `AsmShape.lean` records the instruction shape the compiler
+  emits for the Montgomery butterfly (`vpmullw`, two `vpmulhw`, `vpsubw`) and
+  its basic properties (starts with the multiply-low, ends with the subtract,
+  two multiply-highs), so the pattern job's target is itself a checked object.
+  Two false statements were tried and dropped on the way: `hasShape` is not
+  stable under insertion at the front (a prefix search consumes the inserted
+  instruction), which the README records rather than papering over.
+
 ## Summary
 
 | Milestone | Theorem / script | Proved by |
