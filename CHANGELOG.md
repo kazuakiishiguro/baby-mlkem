@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.5 — 2026-12-17
+
+- **Address partition proof.** `Address.lean` checks the tail layer's address
+  mapping as a finite fact: the 128 pairs touch every one of the 256
+  coefficients exactly once, the two operands of every pair are distinct, and
+  the first operand is in the block's lower half while the second is in the
+  upper half.
+- **Pilot summary.** `benchmarks/2026-12-13-simd-proof-pilot/README.md` now
+  tabulates the milestones, the theorems and how each is proved, the
+  reproducing commands, and the boundary: the Lean list indices versus the
+  pointer arithmetic, and the compiler's instruction selection, are checked
+  against the build by the instruction-pattern job and by review.
+- Documentation only; the library and the artifact are unchanged.
+
 ## 1.0.4 — 2026-12-15
 
 - **AVX2/AVX-512 butterfly proofs** (`benchmarks/2026-12-13-simd-proof-pilot/`).
