@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6 — 2026-12-17
+
+- **Per-layer lane mapping proof.** `AddressLanes.lean` states the mapping of
+  each of the three tail layers separately (their C pointers differ) and checks
+  that each layer's 128 pairs cover the 256 coefficients exactly once and that
+  no pair has equal operands.
+- Documentation only; the library and the artifact are unchanged.
+
 ## 1.0.5 — 2026-12-17
 
 - **Address partition proof.** `Address.lean` checks the tail layer's address
