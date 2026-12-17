@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.7 — 2026-12-17
+
+- **Instruction-shape model.** `AsmShape.lean` records the shape the compiler
+  emits for the Montgomery butterfly (`vpmullw`, two `vpmulhw`, `vpsubw`) and
+  its basic properties, so the instruction-pattern job's target is a checked
+  object.
+- Documentation only; the library and the artifact are unchanged.
+
 ## 1.0.6 — 2026-12-17
 
 - **Per-layer lane mapping proof.** `AddressLanes.lean` states the mapping of
