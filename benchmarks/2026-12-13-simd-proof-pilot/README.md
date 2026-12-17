@@ -125,3 +125,45 @@ checked against the generator's output.
   it, so the model cannot silently drift from a build whose patterns changed.
   Pinning the digest itself is left out on purpose: it changes with the
   compiler, so the script prints it and CI keeps it as an artifact.
+
+## Summary
+
+| Milestone | Theorem / script | Proved by |
+|---|---|---|
+| M1 | `ButterflyShipped.lean` — models `mullo`, `mulhi`, the scalar reduction | — |
+| M2 | `shipped_twiddles_ok` — 127 twiddles × 65,536 lane values | `native_decide` |
+| M3a | `kernel_in_q_range`, `add_no_wrap` | `native_decide`, `bv_decide` |
+| M3b | `tail_reduce_correct`, `tail_add_sub_range` | `native_decide`, `omega` |
+| M3c | `pack_exact`, `layer_pointwise` | `simp`/`omega` |
+| M3d | `verify_zeta_precomp.py` — 1,951 lanes, 12 families; `blockStep_lanes`, `blockStep_lane_local` | CI, `simp` |
+| M3e | `mask_selects_odd`, `asym_even_unchanged`, `asym_odd_weighted`, `asym_lane_local` | `native_decide`, `simp` |
+| M3f | `partition`, `pairs_distinct`, `pair_count`, `halves_disjoint` | `native_decide` |
+| M4 | `verify_ntt_butterfly_asm.sh` — instruction patterns in the build | CI |
+
+All seven Lean files compile with no `error` and no `sorry` (checked on the
+`7878288` tree).
+
+## Reproducing
+
+```sh
+# Lean files: copy each into a Lean 4.35+ project that provides Std.Tactic.BVDecide
+cp ButterflyShipped.lean ButterflyBounds.lean LayerL1.lean Wiring.lean \
+   LayerModel.lean Asym.lean Address.lean $LEAN_DIR/
+cd "$LEAN_DIR" && for f in ButterflyShipped ButterflyBounds LayerL1 Wiring \
+  LayerModel Asym Address; do lake env lean $f.lean; done
+
+# build-facing checks
+python3 scripts/verify_zeta_precomp.py
+./scripts/verify_ntt_butterfly_asm.sh
+```
+
+## Trusted base and boundary
+
+The proofs cover the data arithmetic (products, reductions, sums and
+differences, packing, mask selection), the precomputation of the twiddle tables,
+and the address partition.  What is *not* proved: the correspondence between the
+Lean list indices and the pointer arithmetic of the C source, and the compiler's
+instruction selection.  Both are checked against the build by the
+instruction-pattern job and by review, and the pilot README states this
+boundary.  The proofs are about the model and the shipped constants, not about
+the C semantics of the pointer loads and stores.
