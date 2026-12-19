@@ -265,10 +265,11 @@ NoCompiler.
 
 The [SIMD pilot](benchmarks/2026-12-13-simd-proof-pilot/README.md) checks
 the forward Montgomery multiply for all 127 product factors and 65,536 lane
-inputs. For canonical inputs the seven-stage model proves that signed
+inputs. For canonical inputs the in-place model proves that signed
 operations stay in range and final outputs equal the scalar reference.
-The three tail layers are compared with instrumented GCC and Clang
-executions. Run `./scripts/verify_simd_proofs.sh` on an AVX2 host
+Checks cover all seven stages, buffer offsets and the byte order of the
+load and store helpers in isolated Clang builds. Run
+`./scripts/verify_simd_proofs.sh` on an AVX2 host
 with the pinned Lean toolchain. A separate disassembly check records
 instruction subsequences in the AVX2 product and the 32-bit benchmark.
 

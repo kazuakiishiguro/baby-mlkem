@@ -100,6 +100,15 @@ theorem head_sites : ∀ s : Fin 4,
     orderedSites ⟨s.val, by omega⟩ = headSchedule s := by
   native_decide
 
+/-- Export stage, vector, lane, operand indices, root and destinations in
+    physical order for the independent Clang syntax tree check. -/
+def emitHeadSchedule : IO Unit := do
+  for s in List.finRange 4 do
+    for (p, n) in (headSchedule s).zipIdx do
+      let block := n / 16
+      let lane := n % 16
+      IO.println s!"{s.val} {block} {lane} {p.a} {p.b} {p.zeta} {p.storeA} {p.storeB}"
+
 /-- The last three stages use the scalar schedule checked by M3g. -/
 theorem tail_sites (l : TailLayer) :
     let s : Fin 7 := ⟨7 - l.log2len, by cases l <;> decide⟩

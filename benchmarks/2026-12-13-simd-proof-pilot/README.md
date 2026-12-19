@@ -113,7 +113,28 @@ leave 3329 before the last subtraction. The theorem `forward_correct`
 combines this fact with the stage invariant. For every canonical input
 polynomial, each normalized output equals the scalar reference coefficient.
 
-### Tail schedules
+### In-place execution and buffer bounds
+
+`InPlace.lean` processes eight vectors of 16 pairs in each stage. Each
+vector reads the buffer left by earlier stores. The proof checks which
+vector writes each output in the normal and reversed layouts. Both inputs
+of a pair belong to the same vector, so neither has been overwritten when
+it is read. The induction in `block_invariant` establishes that earlier
+vectors contain the results of the current stage and later vectors still
+contain the inputs. An invalid read or an ambiguous write yields no value.
+
+`in_place_correct` combines all seven stages and the 16 consecutive
+normalization updates. For every input polynomial in [0, 3328] it proves
+that every output exists and equals the scalar model's result.
+
+`BufferSpans.lean` expands the coefficient accesses into byte offsets for
+a live array of 256 two-byte elements. Each stage covers all 512 bytes
+exactly once for reads and once for writes. The contiguous widths are
+32 bytes in the head and normalization loops and 16, 8 and 4 bytes per
+pointer in the three tail layers. If the base address plus 512 is at most
+2^64 in mathematical integers, no address of an accessed byte wraps.
+
+### C schedules and load/store helpers
 
 At distance `d`, scalar group `k` uses root `ZETA[128/d + k]` and reads
 and writes `(2*d*k + i, 2*d*k + i + d)` for `0 <= i < d`. L3, L2 and L1
@@ -121,13 +142,21 @@ use distances 8, 4 and 2. Lean compares this schedule with explicit gather
 offsets and table indices in physical lane order. It covers the normal and
 reversed 16-lane product layouts and the eight-lane benchmark layout.
 
-`scripts/check_ntt_tail_addresses.py` reads Clang's syntax trees for
-the three layouts. It expands the fixed loops and compares the source
-and destination offsets of 1,152 pairs against the Lean schedule. It
-checks that the spans stay within 256 coefficients, assuming a valid
-buffer and the documented contiguous access width of each helper.
-Clang parses the normal layout as well as the reversed layout. Runtime
-traces exercise the GCC and Clang builds separately.
+`scripts/check_ntt_tail_addresses.py` reads Clang's syntax trees and
+checks the order of calls to the head, tail and normalization functions.
+It compares 512 head pairs in each product layout and 384 tail pairs in
+each of the three layouts with the corresponding Lean schedules. The
+normalization loop must load and store the same 16 coefficients per
+iteration. Clang parses both product layouts. The runtime traces below
+exercise GCC and Clang separately.
+
+`scripts/check_ntt_helpers.py` compiles isolated wrappers for five pairs
+of AVX2 load and store helpers at `-O3`. It tracks a distinct label for
+each byte through the optimized LLVM IR. Each pointer must be accessed
+once at the expected width, and the labels must arrive in lane order.
+Checking loads and stores independently catches permutations that would
+cancel in a round trip. The checker rejects unknown operations. Run it
+alone with `python3 -B scripts/check_ntt_helpers.py`.
 
 `scripts/verify_ntt_tail_trace.sh` runs the comparison independently of
 the other proofs. Its instrumented C translation unit tags the 256 inputs,
@@ -157,7 +186,7 @@ matches split across symbols. No particular number of windows is required.
 
 ## Proof inventory
 
-The driver compiles all eleven files in a clean directory and checks for
+The driver compiles all thirteen files in a clean directory and checks for
 the expected theorem declarations and unfinished proofs.
 
 | File | Main checks |
@@ -172,6 +201,8 @@ the expected theorem declarations and unfinished proofs.
 | `AddressLanes.lean` | M3g. Exact schedules, coverage, distinct operands, rejection of the old L1 mapping and exchanged roots |
 | `Canonicalize.lean` | Signed Barrett residual range and final canonical residue for every 16-bit input |
 | `ForwardNTT.lean` | Seven-stage bounds, exact sums and differences, schedule checks and final equality with the scalar model |
+| `InPlace.lean` | In-place vector updates and final normalization agree with the scalar model in both product layouts |
+| `BufferSpans.lean` | Byte coverage, contiguous access widths, disjointness and 64-bit address bounds |
 | `AsmShape.lean` | M4b. Subsequence specification, prefix theorem, interleaving, symbol separation and shift examples |
 
 ## Verification boundary
@@ -179,9 +210,10 @@ the expected theorem declarations and unfinished proofs.
 The seven-stage theorem concerns the AVX2 forward model on canonical inputs.
 It does not cover the fused AVX-512 paths or the inverse NTT. The exhaustive
 `native_decide` results trust Lean's native evaluation machinery. The table
-parser, Clang syntax tree checker, C instrumentation, compilers, disassembler
-and Python matcher are outside the Lean proofs.
-The C traces test the selected executions. Opcode matches show presence
-and order within one symbol. They do not establish register dependencies,
-control flow, C pointer semantics or equivalence of the full binary to the
-model.
+parser, syntax tree checker, LLVM IR interpreter, C instrumentation,
+compilers and disassembler are outside the Lean proofs. The byte model
+assumes a valid buffer. It leaves C pointer provenance and alignment outside
+its scope. The IR checks cover isolated Clang wrappers on little-endian
+x86-64. The actual product may inline and optimize the same helpers
+differently. Opcode matches show presence and order within one symbol.
+Equivalence of the full binary to the model remains unproved.

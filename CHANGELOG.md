@@ -15,6 +15,10 @@
   to the scalar model after canonicalization for canonical inputs. Added
   Clang syntax tree checks for the tail helper arguments and C tests for
   intermediate values and all signed 16-bit inputs to the final reduction.
+- Proved that both AVX2 in-place schedules preserve the scalar result and
+  cover the 512-byte buffer exactly. Extended the source checks to the
+  head and final loops and checked the access widths and byte order of
+  ten isolated load and store helpers in Clang LLVM IR.
 
 ## 1.0.7 — 2026-12-17
 

@@ -20,11 +20,11 @@ commands. These checks are implemented and verified locally.
 | P1 | AVX2 Clang and GCC runtime factors and full NTT comparisons in both aliasing modes | `make test` in the AVX2 matrix |
 | P1 | Separate product and benchmark symbol matches, shift immediate, prefix property and retained disassembly evidence | `AsmShape.lean`, `verify_ntt_butterfly_asm.sh` |
 
-The follow-up proves the signed bounds and equality to the scalar model
-through all seven stages for canonical inputs. The Clang syntax tree check
-compares the tail helper arguments with the Lean schedule. The proof still
-assumes the helper access widths and a valid input array. Establishing C
-pointer semantics and compiler correctness remains separate work.
+For canonical inputs the model now covers in-place execution through all
+seven stages and final normalization. The byte spans cover a valid 512-byte
+buffer. CI checks the forward loops with Clang syntax trees and the helper
+access widths and lane order with isolated LLVM IR. Remaining work includes
+C pointer provenance and checking data flow after inlining in the product.
 
 ## Comparison Targets (as of 2026-05-09)
 

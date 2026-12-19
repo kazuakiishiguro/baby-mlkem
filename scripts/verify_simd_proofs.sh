@@ -55,6 +55,10 @@ check_module AddressLanes exact_schedule cover_all distinct_all counts \
 check_module Canonicalize canonicalize_all barrett_residual_range canonicalize_correct
 check_module ForwardNTT lane_product stage_no_wrap lane_step valid_sites paired_sites \
   head_sites tail_sites stage_invariant forward_correct
+check_module InPlace vector_partition same_owner block_invariant in_place_layer \
+  in_place_stages finish_prefix in_place_correct
+check_module BufferSpans head_byte_spans tail_byte_spans final_byte_spans \
+  byte_address_no_wrap span_address_no_wrap
 check_module AsmShape shape_self shape_ends shape_two_highs hasShape_iff \
   hasShape_prefix shape_interleaved shape_split_rejected tail_shift
 for src in *.lean; do
@@ -62,6 +66,8 @@ for src in *.lean; do
 done
 printf 'import AddressLanes\n' > Trace.lean
 lean --run Trace.lean > expected.txt
-python3 -B "$root/scripts/check_ntt_tail_addresses.py" "$work/expected.txt"
+printf 'import ForwardNTT\n#eval AVX2BF.emitHeadSchedule\n' | lean --stdin > head.txt
+python3 -B "$root/scripts/check_ntt_tail_addresses.py" "$work/expected.txt" "$work/head.txt"
+python3 -B "$root/scripts/check_ntt_helpers.py"
 "$root/scripts/verify_ntt_tail_trace.sh" "$work/expected.txt"
 echo 'simd_proofs_verified=1'

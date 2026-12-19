@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Compare AVX2 tail call sites in Clang's C AST with AddressLanes.lean.
+"""Compare the AVX2 forward C loops in Clang's AST with the Lean schedules.
 
 Expand only fixed loops over a valid 256-element int16_t buffer. The helper
 contracts supply the contiguous access widths. This checks their arguments,
 not their implementations, C pointer provenance or generated machine code.
 The normal layout is parsed by Clang too, independently of GCC code generation.
-The separate runtime trace checks the effective scalar ZETA index.
+The separate runtime trace checks the tail's effective scalar ZETA index.
+The optional head schedule comes from ForwardNTT.headSchedule.
 """
 import json
 import subprocess
@@ -13,6 +14,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+ENTRY = "ntt_mont_lazy_avx2"
+FINAL = "ntt_canonicalize_signed_avx2"
+HEAD = "ntt_head_mont_lazy_raw_avx2"
 BEFORE = "ntt_tail_before_l1_mont_lazy_raw_avx2"
 LAST = "ntt_tail_mont_lazy_raw_avx2"
 BENCH = "ntt_tail_avx2"
@@ -24,7 +28,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def functions(path):
+def functions(path, symbol=None):
     flags = ["-std=c99", "-O3", "-D_GNU_SOURCE", "-march=x86-64-v3",
              "-mavx2", "-mbmi2", "-mpopcnt", "-mno-avx512f"]
     if path != "benchmark":
@@ -33,10 +37,13 @@ def functions(path):
         flags += ["-DMLKEM_AVX2_EXTERNAL_INV_MONT", "-DMLKEM_AVX2_EXTERNAL_SHARED_CONSTANTS"]
     source = "bench_ntt.c" if path == "benchmark" else "baby_mlkem_api.c"
     names = [BENCH] if path == "benchmark" else [BEFORE, LAST]
+    if symbol:
+        names = [symbol]
+    pattern = symbol or "ntt_tail_"
     # Clang's substring filter emits a stream of JSON documents.
     data = subprocess.check_output(
         ["clang", *flags, "-fsyntax-only", "-Xclang", "-ast-dump=json",
-         "-Xclang", "-ast-dump-filter=ntt_tail_", source], cwd=ROOT, text=True)
+         "-Xclang", "-ast-dump-filter=" + pattern, source], cwd=ROOT, text=True)
     result = {}
     while data:
         node, end = json.JSONDecoder().raw_decode(data)
@@ -62,14 +69,20 @@ def syntax(node):
                             ("NoOp", "LValueToRValue", "FunctionToPointerDecay", "ArrayToPointerDecay")):
         child, = children
         return child
+    if k == "ImplicitCastExpr" and node["castKind"] == "IntegralCast":
+        return ("cast", node["type"]["qualType"], *children)
     if k == "IntegerLiteral":
         return int(node["value"])
     if k == "DeclRefExpr":
         return node["referencedDecl"]["name"]
     if k == "VarDecl":
         return (node["name"], node["type"]["qualType"], *children)
+    if k == "UnaryOperator" and not node["isPostfix"]:
+        return ("prefix", node["opcode"], *children)  # ++k differs from k++ in HI[k++]
     if k in ("BinaryOperator", "UnaryOperator", "CompoundAssignOperator"):
         return (node["opcode"], *children)
+    if k == "CStyleCastExpr" and node["castKind"] == "BitCast":
+        return ("cast", node["type"]["qualType"], *children)
     if k == "CStyleCastExpr" and node["castKind"] == "ToVoid" and children == (0,):
         return None  # disabled trace hook
     if k == "CompoundStmt":
@@ -158,30 +171,137 @@ def check(path, bodies, expected):
             require(actual == expected[key], f"{key} expected {expected[key]}, got {actual}")
 
 
-def regressions(bodies, expected):
-    """Mutate the parsed first loop in memory, leaving the source untouched."""
-    def walk(node):
-        yield node
-        for child in node.get("inner", []):
-            yield from walk(child)
+def fixed_loop(loop, var, init, test, update):
+    require(loop[:-1] == ("ForStmt", ("DeclStmt", (var, "int", init)), None, test, update),
+            f"unexpected loop for {var}")
+    return loop[-1]
 
-    nodes = list(walk(bodies[BEFORE]))
-    load = next(n for n in nodes if n.get("kind") == "CallExpr")
-    callee, a, b = load["inner"]
-    bound = next(n for n in nodes if n.get("kind") == "IntegerLiteral" and n["value"] == "256")
-    for node, key, bad in ((load, "inner", [callee, b, a]), (bound, "value", "288")):
+
+def head_pointer(ptr, qualifier):
+    # Pointer arithmetic must happen in units of int16_t before either cast.
+    require(ptr[:2] == ("cast", qualifier + "__m256i *") and
+            ptr[2][:2] == ("cast", qualifier + "void *"), "bad head pointer casts")
+    pos = ptr[2][2]
+    base = ("+", BASE, "j")
+    require(pos in (base, ("+", base, "length")), f"bad head address {pos}")
+    return int(pos != base)  # number of length-sized offsets from f + start + j
+
+
+def check_head(body, expected):
+    """Recognize the nested loops, then expand all four stages in lane order."""
+    init, stages = syntax(body)
+    require(init == ("DeclStmt", ("k", "int", 0)), "bad head factor counter")
+    length, groups = fixed_loop(stages, "log2len", 7, (">", "log2len", 3), ("--", "log2len"))
+    require(length == ("DeclStmt", ("length", "int", ("<<", 1, "log2len"))), "bad length")
+    lo, hi, vectors = fixed_loop(groups, "start", 0, ("<", "start", 256),
+                                ("+=", "start", ("*", 2, "length")))
+    for decl, part, row in ((lo, "lo", "k"), (hi, "hi", ("++", "k"))):
+        factor = ("ArraySubscriptExpr", "ZETA_NTT_HEAD_MONT_" + part.upper(), row)
+        require(decl == ("DeclStmt", ("zeta_" + part, "__m256i", factor)),
+                f"bad head {part} factor or counter order")
+    a, b, t, add, sub = fixed_loop(vectors, "j", 0, ("<", "j", "length"), ("+=", "j", 16))
+    offsets = []
+    for decl, var in ((a, "a"), (b, "b")):
+        require(decl[0] == "DeclStmt" and len(decl) == 2 and decl[1][:2] == (var, "__m256i"),
+                f"bad head load {var}")
+        ptr, = arguments(decl[1][2], "_mm256_loadu_si256", 1)
+        offsets.append(head_pointer(ptr, "const "))
+    product = ("CallExpr", "ntt_mont_mul_precomp_i16x16", "b", "zeta_lo", "zeta_hi")
+    require(t == ("DeclStmt", ("t", "__m256i", product)), "bad head Montgomery product")
+    for call, op in ((add, "add"), (sub, "sub")):
+        ptr, value = arguments(call, "_mm256_storeu_si256", 2)
+        require(value == ("CallExpr", f"_mm256_{op}_epi16", "a", "t"), f"bad head {op}")
+        offsets.append(head_pointer(ptr, ""))
+
+    k = 0
+    for stage, log2len in enumerate(range(7, 3, -1)):
+        length = 1 << log2len
+        block = 0
+        for start in range(0, 256, 2 * length):
+            k += 1  # ZETA index is one greater than the zero-based HI/LO row.
+            for j in range(0, length, 16):
+                for lane in range(16):
+                    pos = [start + j + lane + delta * length for delta in offsets]
+                    require(all(0 <= p < 256 for p in pos), "head outside coefficient array")
+                    actual = (stage, block, lane, *pos[:2], k, *pos[2:])
+                    want = expected[128 * stage + 16 * block + lane]
+                    require(actual == want, f"head expected {want}, got {actual}")
+                block += 1
+
+
+def check_pipeline(path, entry, final):
+    """Require all three calls on the same buffer and a final pointwise pass."""
+    require(syntax(entry) == tuple(("CallExpr", fn, "f") for fn in (HEAD, LAST, FINAL)),
+            "unexpected AVX2 forward call order or buffer")
+    *constants, loop = syntax(final)
+    values = (3329, ("-", 3329, 1), 20159)
+    names = ("q", "q_minus_1", "barrett")
+    require(len(constants) == len(names), "wrong final constant count")
+    for decl, var, value in zip(constants, names, values):
+        source = (f"MLKEM_AVX2_{var.upper()}_I16" if path == "reversed" else
+                  ("CallExpr", "_mm256_set1_epi16", ("cast", "short", value)))
+        require(decl == ("DeclStmt", (var, "const __m256i", source)), f"bad {var} source")
+
+    body = fixed_loop(loop, "i", 0, ("<", "i", 256), ("+=", "i", 16))
+    read = ("cast", "const __m256i *", ("cast", "const void *", ("+", "f", "i")))
+    write = ("cast", "__m256i *", ("cast", "void *", ("+", "f", "i")))
+
+    def op(name, *args):
+        return ("CallExpr", "_mm256_" + name, *args)
+
+    require(body == (
+        ("DeclStmt", ("v", "__m256i", op("loadu_si256", read))),
+        ("DeclStmt", ("quot", "__m256i", op("srai_epi16", op("mulhi_epi16", "v", "barrett"), 10))),
+        ("=", "v", op("sub_epi16", "v", op("mullo_epi16", "quot", "q"))),
+        ("DeclStmt", ("ge_q", "__m256i", op("cmpgt_epi16", "v", "q_minus_1"))),
+        ("=", "v", op("sub_epi16", "v", op("and_si256", "ge_q", "q"))),
+        op("storeu_si256", write, "v")), "unexpected final reduction or buffer access")
+
+
+def walk(node):
+    yield node
+    for child in node.get("inner", []):
+        yield from walk(child)
+
+
+def reject_mutations(validate, mutations):
+    """Mutate the parsed loops in memory, leaving the source untouched."""
+    for node, key, bad in mutations:
         original, node[key] = node[key], bad
         try:
-            check("normal", bodies, expected)
+            validate()
         except ValueError:
             pass
         else:
-            raise ValueError("accepted a mutated tail schedule")
+            raise ValueError(f"accepted mutated {node['kind']} {key}")
         finally:
             node[key] = original
 
 
-def main(schedule):
+def regressions(bodies, expected):
+    nodes = list(walk(bodies[BEFORE]))
+    load = next(n for n in nodes if n.get("kind") == "CallExpr")
+    callee, a, b = load["inner"]
+    bound = next(n for n in nodes if n.get("kind") == "IntegerLiteral" and n["value"] == "256")
+    reject_mutations(lambda: check("normal", bodies, expected),
+                     [(load, "inner", [callee, b, a]), (bound, "value", "288")])
+
+
+def head_regressions(body, expected):
+    nodes = list(walk(body))
+    counter = next(n for n in nodes if n.get("opcode") == "++")
+    bounds = {n["value"]: n for n in nodes if n.get("kind") == "IntegerLiteral"}
+    load_a, load_b, store_a, store_b = [
+        n for n in nodes if n.get("kind") == "CallExpr"
+        and syntax(n)[1] in ("_mm256_loadu_si256", "_mm256_storeu_si256")]
+    store, _, value = store_b["inner"]
+    reject_mutations(lambda: check_head(body, expected), [
+        (counter, "isPostfix", False), (bounds["3"], "value", "2"),
+        (bounds["16"], "value", "8"), (load_b, "inner", load_a["inner"]),
+        (store_b, "inner", [store, store_a["inner"][1], value])])
+
+
+def main(schedule, head_schedule=None):
     expected = {}
     for row in Path(schedule).read_text().splitlines():
         path, *fields = row.split()
@@ -196,12 +316,27 @@ def main(schedule):
         if path == "normal":
             regressions(bodies, expected)
         print(f"ntt_tail_addresses={path} pairs=384")
+    if head_schedule is not None:
+        rows = [tuple(map(int, line.split())) for line in Path(head_schedule).read_text().splitlines()]
+        require(len(rows) == 512, "expected four head stages of 128 pairs")
+        for path in ("normal", "reversed"):
+            body = functions(path, HEAD)[HEAD]
+            check_head(body, rows)
+            entry = functions(path, ENTRY)[ENTRY]
+            final = functions(path, FINAL)[FINAL]
+            check_pipeline(path, entry, final)
+            if path == "normal":
+                head_regressions(body, rows)
+                stride = next(n for n in walk(final) if n.get("value") == "16")
+                reject_mutations(lambda: check_pipeline(path, entry, final), [
+                    (entry, "inner", entry["inner"][::-1]), (stride, "value", "32")])
+            print(f"ntt_head_addresses={path} pairs=512 final_lanes=256")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(f"usage: {sys.argv[0]} ADDRESS_LANES_OUTPUT")
+    if len(sys.argv) not in (2, 3):
+        sys.exit(f"usage: {sys.argv[0]} ADDRESS_LANES_OUTPUT [HEAD_SCHEDULE_OUTPUT]")
     try:
-        main(sys.argv[1])
+        main(*sys.argv[1:])
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        sys.exit(f"NTT tail address mismatch: {exc}")
+        sys.exit(f"NTT address mismatch: {exc}")
