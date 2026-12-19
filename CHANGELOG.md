@@ -11,6 +11,10 @@
   test translation unit.
 - CI now runs the Lean pilot with a pinned toolchain and saves the AVX2
   product and benchmark disassembly evidence separately by symbol.
+- Proved signed bounds through all seven AVX2 forward stages and equality
+  to the scalar model after canonicalization for canonical inputs. Added
+  Clang syntax tree checks for the tail helper arguments and C tests for
+  intermediate values and all signed 16-bit inputs to the final reduction.
 
 ## 1.0.7 — 2026-12-17
 

@@ -35,6 +35,9 @@ The AVX2 tests check all 624 forward HI/LO positions after initialization,
 including the runtime GCC layout. The full NTT is compared with a scalar
 loop using integer remainder on 256 unit vectors, four boundary or structured
 inputs and 1,020 fixed-seed samples. Every case runs in place and out of place.
+On AVX2-only builds, the tests also compare the signed outputs after stages
+4, 6 and 7 with a widened scalar Montgomery calculation. The final reduction
+helper is tested separately over all 65,536 signed 16-bit inputs.
 
 ## What changed after v1.0.7
 
@@ -79,9 +82,36 @@ signed(r) mod 3329 = signed(b) * root mod 3329
 -3329 < signed(r) < 3329
 ```
 
-This covers 8,323,072 factor/input combinations. The add and subtract
-lemmas assume the other operand has magnitude at most 29,439. Establishing
-that precondition across every stage remains a separate proof obligation.
+This covers 8,323,072 factor/input combinations.
+
+### Seven-stage forward transform
+
+`ForwardNTT.lean` lifts the per-lane checks to a polynomial with 256
+coefficients initially in [0, 3328]. The two models use the same schedule.
+One performs signed 16-bit operations and defers reduction. The scalar
+reference uses ordinary roots and reduces after each sum and difference.
+The model checks every pair against the four head loops and the three
+tail schedules. The two outputs of a pair use the same inputs and root.
+
+After `s` stages, each lazy coefficient lies in
+`[-3328 * s, 3328 * (s + 1)]`. The induction starts with the canonical
+input interval. Each product contributes at most 3328 in magnitude. The
+proof checks that addition and subtraction are exact in 16 bits and
+preserve the scalar residue at every step.
+
+| Completed stages | Signed lower bound | Signed upper bound |
+|---|---:|---:|
+| 0 | 0 | 3,328 |
+| 4 | −13,312 | 16,640 |
+| 6 | −19,968 | 23,296 |
+| 7 | −23,296 | 26,624 |
+
+`Canonicalize.lean` models the signed high multiply by 20159, arithmetic
+shift by ten, low multiply by 3329 and final conditional subtraction.
+It checks all signed 16-bit inputs, including negative multiples that
+leave 3329 before the last subtraction. The theorem `forward_correct`
+combines this fact with the stage invariant. For every canonical input
+polynomial, each normalized output equals the scalar reference coefficient.
 
 ### Tail schedules
 
@@ -90,6 +120,14 @@ and writes `(2*d*k + i, 2*d*k + i + d)` for `0 <= i < d`. L3, L2 and L1
 use distances 8, 4 and 2. Lean compares this schedule with explicit gather
 offsets and table indices in physical lane order. It covers the normal and
 reversed 16-lane product layouts and the eight-lane benchmark layout.
+
+`scripts/check_ntt_tail_addresses.py` reads Clang's syntax trees for
+the three layouts. It expands the fixed loops and compares the source
+and destination offsets of 1,152 pairs against the Lean schedule. It
+checks that the spans stay within 256 coefficients, assuming a valid
+buffer and the documented contiguous access width of each helper.
+Clang parses the normal layout as well as the reversed layout. Runtime
+traces exercise the GCC and Clang builds separately.
 
 `scripts/verify_ntt_tail_trace.sh` runs the comparison independently of
 the other proofs. Its instrumented C translation unit tags the 256 inputs,
@@ -119,7 +157,7 @@ matches split across symbols. No particular number of windows is required.
 
 ## Proof inventory
 
-The driver compiles all nine files in a clean directory and checks for
+The driver compiles all eleven files in a clean directory and checks for
 the expected theorem declarations and unfinished proofs.
 
 | File | Main checks |
@@ -132,13 +170,17 @@ the expected theorem declarations and unfinished proofs.
 | `Asym.lean` | M3e. AVX-512 odd-lane mask selection with the weighted product supplied as input |
 | `Address.lean` | M3f. Distance-eight partition for L3 |
 | `AddressLanes.lean` | M3g. Exact schedules, coverage, distinct operands, rejection of the old L1 mapping and exchanged roots |
+| `Canonicalize.lean` | Signed Barrett residual range and final canonical residue for every 16-bit input |
+| `ForwardNTT.lean` | Seven-stage bounds, exact sums and differences, schedule checks and final equality with the scalar model |
 | `AsmShape.lean` | M4b. Subsequence specification, prefix theorem, interleaving, symbol separation and shift examples |
 
 ## Verification boundary
 
-Lean checks finite models. The exhaustive `native_decide` results trust
-Lean's native evaluation machinery. The table parser, C instrumentation,
-compilers, disassembler and Python matcher are outside the Lean proofs.
+The seven-stage theorem concerns the AVX2 forward model on canonical inputs.
+It does not cover the fused AVX-512 paths or the inverse NTT. The exhaustive
+`native_decide` results trust Lean's native evaluation machinery. The table
+parser, Clang syntax tree checker, C instrumentation, compilers, disassembler
+and Python matcher are outside the Lean proofs.
 The C traces test the selected executions. Opcode matches show presence
 and order within one symbol. They do not establish register dependencies,
 control flow, C pointer semantics or equivalence of the full binary to the

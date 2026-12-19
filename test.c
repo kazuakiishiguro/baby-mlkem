@@ -633,10 +633,61 @@ static void test_avx2_ntt_mont_factors(void) {
     }
   }
 }
+
+static void check_avx2_ntt_stages(const poly256 source) {
+  poly256 head, before_l1, tail;
+  memcpy(head, source, sizeof head);
+  ntt_head_mont_lazy_raw_avx2(head);
+  memcpy(before_l1, head, sizeof before_l1);
+  ntt_tail_before_l1_mont_lazy_raw_avx2(before_l1);
+  memcpy(tail, head, sizeof tail);
+  ntt_tail_mont_lazy_raw_avx2(tail);
+  const int16_t *observed[] = {[4] = head, [6] = before_l1, [7] = tail};
+
+  /* Keep the scalar sums wide and the exact signed Montgomery representative.
+   * A comparison modulo Q alone would miss changes to the lazy ranges. */
+  int32_t ref[N];
+  for (int i = 0; i < N; i++) ref[i] = source[i];
+  int k = 1;
+  for (int s = 1; s <= 7; s++) {
+    int d = N >> s;
+    for (int start = 0; start < N; start += 2 * d) {
+      int hi = (int)((ZETA[k++] * 65536u) % Q);
+      if (hi > Q / 2) hi -= Q;
+      for (int j = start; j < start + d; j++) {
+        int32_t product = ref[j + d] * hi;
+        int32_t low = (uint16_t)((int64_t)product * -3327);
+        if (low > INT16_MAX) low -= 65536;
+        int32_t t = (product - low * Q) / 65536;
+        ref[j + d] = ref[j] - t;
+        ref[j] += t;
+      }
+    }
+    for (int i = 0; i < N; i++) {
+      assert(-(Q - 1) * s <= ref[i] && ref[i] <= (Q - 1) * (s + 1));
+      if (observed[s]) assert(observed[s][i] == ref[i]);
+    }
+  }
+}
+
+static void test_avx2_ntt_canonicalize(void) {
+  poly256 values;
+  for (int start = INT16_MIN; start <= INT16_MAX; start += N) {
+    for (int i = 0; i < N; i++) values[i] = (int16_t)(start + i);
+    ntt_canonicalize_signed_avx2(values);
+    for (int i = 0; i < N; i++) {
+      int r = (start + i) % Q;
+      assert(values[i] == (r < 0 ? r + Q : r));
+    }
+  }
+}
 #endif
 
 static void check_simd_ntt(const poly256 source) {
   poly256 expected, actual;
+#if !(defined(__AVX512F__) && defined(__AVX512BW__))
+  check_avx2_ntt_stages(source);
+#endif
   test_ntt_scalar_reference(source, expected);
   ntt(source, actual);
   for (int i = 0; i < N; i++) assert(0 <= actual[i] && actual[i] < Q);
@@ -1593,6 +1644,7 @@ int main(void) {
   test_avx512_ntt_tail_fusion();
 #else
   test_avx2_ntt_mont_factors();
+  test_avx2_ntt_canonicalize();
 #endif
   test_simd_ntt_against_scalar();
 #endif

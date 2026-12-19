@@ -20,9 +20,11 @@ commands. These checks are implemented and verified locally.
 | P1 | AVX2 Clang and GCC runtime factors and full NTT comparisons in both aliasing modes | `make test` in the AVX2 matrix |
 | P1 | Separate product and benchmark symbol matches, shift immediate, prefix property and retained disassembly evidence | `AsmShape.lean`, `verify_ntt_butterfly_asm.sh` |
 
-Remaining proof obligations include propagating the signed bounds through
-all seven stages and establishing the C pointer semantics. The instruction
-checks establish opcode presence and order within a symbol.
+The follow-up proves the signed bounds and equality to the scalar model
+through all seven stages for canonical inputs. The Clang syntax tree check
+compares the tail helper arguments with the Lean schedule. The proof still
+assumes the helper access widths and a valid input array. Establishing C
+pointer semantics and compiler correctness remains separate work.
 
 ## Comparison Targets (as of 2026-05-09)
 
