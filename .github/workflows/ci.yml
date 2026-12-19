@@ -79,6 +79,19 @@ jobs:
       - name: Fuzz decapsulation for 60 seconds
         run: ./scripts/verify_fuzz.sh 60
 
+  simd-proofs:
+    name: SIMD proofs and AVX2 lane traces
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y elan clang gcc
+          elan toolchain install "$(cat benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain)"
+      - name: Check generated factors, Lean theorems and C traces
+        run: ./scripts/verify_simd_proofs.sh
+
   asm-patterns:
     name: butterfly instruction patterns
     runs-on: ubuntu-24.04
@@ -94,10 +107,17 @@ jobs:
             done
           fi
           clang --version | head -1
-      - name: The build contains both butterfly patterns
-        run: OBJDUMP=llvm-objdump ./scripts/verify_ntt_butterfly_asm.sh
-      - name: The twiddle tables satisfy the precomputation relation
-        run: python3 scripts/verify_zeta_precomp.py
+      - name: Check the AVX2 product and 32-bit benchmark symbols
+        env:
+          OBJDUMP: llvm-objdump
+          ASM_EVIDENCE_DIR: ${{ runner.temp }}/ntt-butterfly-asm
+        run: ./scripts/verify_ntt_butterfly_asm.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ntt-butterfly-asm
+          path: ${{ runner.temp }}/ntt-butterfly-asm/
+          if-no-files-found: error
 
   cross-path:
     name: cross-path corpus

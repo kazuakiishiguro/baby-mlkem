@@ -1,46 +1,45 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Link the Lean proofs to the build: check that the object the proofs describe
-# actually contains the butterfly instruction patterns, and print its digest.
+# Capture opcode evidence for the product and the separate 32-bit benchmark.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CC="${CC:-clang}"
 OBJDUMP="${OBJDUMP:-llvm-objdump-18}"
+AVX2_FLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
+
+evidence="${ASM_EVIDENCE_DIR:-$(mktemp -d /tmp/baby-mlkem-asm.XXXXXXXX)}"
+mkdir -p "$evidence"
+evidence="$(cd "$evidence" && pwd)"
+printf 'asm_evidence_dir=%s\n' "$evidence"
+
 cd "$ROOT_DIR"
-make clean >/dev/null
-make bench CC="$CC" >/dev/null
+python3 -B scripts/test_ntt_butterfly_asm.py
 
-digest="$(sha256sum benchc | awk '{print $1}')"
-printf 'build=benchc\nbuild_sha256=%s\n' "$digest"
+# Isolate this profile from existing builds. Make does not track flag changes.
+build="$(mktemp -d /tmp/baby-mlkem-build.XXXXXXXX)"
+trap 'rm -rf "$build"' EXIT
+mkdir "$build/scripts"
+cp -p Makefile *.c *.h *.S "$build/"
+cp -p scripts/generate_ntt_constants.c "$build/scripts/"
+cd "$build"
 
-tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
-"$OBJDUMP" -d --no-show-raw-insn benchc > "$tmp"
-
-# Montgomery butterfly: vpmullw, then two vpmulhw, then vpsubw, in that order.
-montgomery="$(
-  awk '
-    /vpmullw/ { armed = 1; mulhw = 0 }
-    armed && /vpmulhw/ { mulhw++ }
-    armed && /vpsubw/ && mulhw >= 2 { print "found"; exit }
-  ' "$tmp"
-)"
-# Tail butterfly: a 32-bit multiply followed by the 40-bit shift of the
-# reciprocal reduction.
-tail="$(
-  awk '
-    /vpmulld/ { armed = 1 }
-    armed && /vpsrlq/ { print "found"; exit }
-  ' "$tmp"
-)"
-[ "$montgomery" = "found" ] || {
-  echo "Montgomery butterfly pattern not found in the object" >&2
-  exit 1
+"$CC" --version > "$evidence/build.log"
+grep -qi 'clang version' "$evidence/build.log" || {
+  echo "The AVX2 product check requires Clang" >&2
+  exit 2
 }
-[ "$tail" = "found" ] || {
-  echo "tail reduction pattern not found in the object" >&2
-  exit 1
+"$OBJDUMP" --version >> "$evidence/build.log"
+printf 'arch_cflags=%s\n' "$AVX2_FLAGS" >> "$evidence/build.log"
+make product bench-ntt CC="$CC" ARCH_CFLAGS="$AVX2_FLAGS" >> "$evidence/build.log"
+sha256sum baby_mlkem768_product.o bench_nttc | tee "$evidence/SHA256SUMS"
+
+disassemble() {
+  "$OBJDUMP" -d --no-show-raw-insn --x86-asm-syntax=att \
+    --disassemble-symbols="$2" "$1" > "$evidence/$1.asm"
 }
-printf 'ntt_butterfly_montgomery=found\nntt_butterfly_tail=found\n'
+disassemble baby_mlkem768_product.o ntt_mont_lazy_avx2
+disassemble bench_nttc ntt_tail_avx2
+python3 -B "$ROOT_DIR/scripts/check_ntt_butterfly_asm.py" \
+  "$evidence/baby_mlkem768_product.o.asm" "$evidence/bench_nttc.asm" \
+  | tee "$evidence/matches.txt"
 printf 'ntt_butterfly_asm_verified=1\n'
-make clean >/dev/null

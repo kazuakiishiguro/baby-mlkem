@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Build the independent pilot modules in a clean directory. Some of them
+# intentionally define the same names, so audit their theorems separately.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+pilot="$root/benchmarks/2026-12-13-simd-proof-pilot"
+ELAN_TOOLCHAIN="$(cat "$pilot/lean-toolchain")"
+export ELAN_TOOLCHAIN
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+export LEAN_PATH="$work"
+
+version="$(lean --version)"
+echo "$version"
+[[ "$version" == "Lean (version ${ELAN_TOOLCHAIN##*:v},"* ]] || {
+  echo "Expected $ELAN_TOOLCHAIN" >&2
+  exit 1
+}
+python3 -B "$root/scripts/test_zeta_precomp.py"
+cp "$pilot"/*.lean "$work/"
+python3 "$root/scripts/verify_zeta_precomp.py" --emit-lean "$work/ForwardFactors.lean"
+cd "$work"
+
+check_module() {
+  local module="$1"
+  shift
+  echo "Checking $module"
+  lean -DwarningAsError=true -o "$module.olean" "$module.lean"
+  # A deleted theorem or a declaration replaced by an axiom can still compile.
+  {
+    echo 'import Lean'
+    echo "import $module"
+    printf 'open Lean\nrun_cmd do\n  for name in ['
+    printf '``AVX2BF.%s, ' "$@"
+    cat <<'LEAN'
+] do
+    let .thmInfo _ ← getConstInfo name | throwError "{name} must be a theorem"
+    if (← collectAxioms name).contains ``sorryAx then
+      throwError "unfinished proof {name}"
+LEAN
+  } | lean --stdin
+}
+
+lean -DwarningAsError=true -o ForwardFactors.olean ForwardFactors.lean
+check_module ButterflyShipped shipped_factors_ok shipped_twiddles_ok
+check_module ButterflyBounds kernel_in_q_range add_no_wrap sub_no_wrap
+check_module LayerL1 tail_twiddles_count tail_reduce_correct tail_add_sub_range
+check_module Wiring pack_exact layer_pointwise layer_pointwise_pair
+check_module LayerModel blockStep_lanes blockStep_lane_local
+check_module Asym mask_selects_odd asym_even_unchanged asym_odd_weighted asym_lane_local
+check_module Address partition pairs_distinct pair_count halves_disjoint
+check_module AddressLanes exact_schedule cover_all distinct_all counts \
+  reject_old_l1 reject_swapped_twiddle
+check_module AsmShape shape_self shape_ends shape_two_highs hasShape_iff \
+  hasShape_prefix shape_interleaved shape_split_rejected tail_shift
+for src in *.lean; do
+  [[ -f "${src%.lean}.olean" ]] || { echo "Unlisted pilot module $src" >&2; exit 1; }
+done
+printf 'import AddressLanes\n' > Trace.lean
+lean --run Trace.lean > expected.txt
+"$root/scripts/verify_ntt_tail_trace.sh" "$work/expected.txt"
+echo 'simd_proofs_verified=1'

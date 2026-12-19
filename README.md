@@ -261,6 +261,15 @@ the fixups disappear. The statement is machine-checked exhaustively in Lean 4
 same directory records the study of proving machine-code rewrites with
 NoCompiler.
 
+## AVX2 forward NTT verification
+
+The [SIMD pilot](benchmarks/2026-12-13-simd-proof-pilot/README.md) checks
+the forward Montgomery multiply for all 127 product factors and 65,536 lane
+inputs. It also compares the three tail layers with instrumented GCC and
+Clang executions. Run `./scripts/verify_simd_proofs.sh` on an AVX2 host
+with the pinned Lean toolchain. A separate disassembly check records
+instruction subsequences in the AVX2 product and the 32-bit benchmark.
+
 ## Performance work
 
 The implementation is the result of measured A/B work: every optimization, and

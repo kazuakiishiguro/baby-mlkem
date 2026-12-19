@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Corrected two gaps in the AVX2 verification model. The forward proofs now
+  use the centered Montgomery factors from the generated tables, and L1
+  pairs coefficients two positions apart. Earlier proofs used ordinary
+  roots and the distance-eight L3 pairing.
+- Added GCC and Clang checks for the runtime factors, full forward NTT and
+  tail loads, twiddle assignment and stores. Tracing is enabled only in the
+  test translation unit.
+- CI now runs the Lean pilot with a pinned toolchain and saves the AVX2
+  product and benchmark disassembly evidence separately by symbol.
+
 ## 1.0.7 — 2026-12-17
 
 - **Instruction-shape model.** `AsmShape.lean` records the shape the compiler

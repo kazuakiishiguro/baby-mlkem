@@ -1,22 +1,16 @@
 import Std.Tactic.BVDecide
 
 /-!
-# M3f: the layer's address mapping
+# M3f: the distance-8 partition for L3
 
-The tail layers walk the polynomial in blocks of 16 coefficients.  Within block
-`k` lane `i` reads `f[16k + i]` and `f[16k + 8 + i]` (`i < 8`).  That mapping is
-address arithmetic, not data arithmetic, but the *partition* it induces is a
-finite fact that can be checked: every coefficient is touched exactly once, by
-exactly one lane, either as the first or as the second operand of exactly one
-butterfly.
-
-This file checks that by exhaustive evaluation over the 256 coefficients and the
-128 pairs, the same technique as the rest of the pilot.
+L3 pairs `f[16k + i]` with `f[16k + 8 + i]` for `i < 8`. This file checks
+the scalar partition over all 256 coefficients. `AddressLanes.lean` models
+the physical lane order and the other two tail layers, L2 and L1.
 -/
 
 namespace AVX2BF
 
-/-- The 128 pairs of a tail layer: block `k < 16`, lane `i < 8`. -/
+/-- The 128 L3 pairs in scalar order, with block `k < 16` and offset `i < 8`. -/
 def layerPairs : List (Nat × Nat) :=
   (List.range 16).flatMap fun k =>
     (List.range 8).map fun i => (16 * k + i, 16 * k + 8 + i)

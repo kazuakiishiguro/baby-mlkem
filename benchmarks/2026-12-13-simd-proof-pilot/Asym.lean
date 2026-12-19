@@ -9,11 +9,9 @@ lanes and leaves the even ones alone:
     weighted = ntt_mont_mul_precomp_i16x32_avx512(y, gamma_lo, gamma_hi)
     result   = _mm512_mask_mov_epi16(y, 0xaaaaaaaa, weighted)
 
-The per-lane arithmetic is the same three-instruction Montgomery form as M2, and
-`verify_zeta_precomp.py` checks `gamma_lo = gamma_hi * QINV (mod 2^16)` for the
-`GAMMA_MONT_*` tables.  What is new here is the mask: bit `2j+1` of `0xaaaaaaaa`
-selects lane `2j+1`, so odd lanes get the product and even lanes keep `y`.  This
-file proves that correspondence and the resulting lane locality.
+The mask selects the odd lanes. The product is an input to this model.
+M2 checks forward ZETA factors. The separate GAMMA tables are checked in
+`verify_zeta_precomp.py`, and the GCC path reconstructs low factors at runtime.
 -/
 
 namespace AVX2BF

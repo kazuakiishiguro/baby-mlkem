@@ -1,29 +1,17 @@
-import Std.Tactic.BVDecide
+import LayerL1
 
 /-!
-# M3d: the layer's block and lane mapping
+# M3d: the eight-lane lazy L1 benchmark step
 
-The AVX2 layers walk the polynomial in blocks of 16 coefficients.  A block is
-eight pairs: lane `i` reads the coefficients at `f + start + i` and
-`f + start + 8 + i`, multiplies the second by `zeta[i]`, and writes back
-`a + t` and `q + a - t` (the lazy form in `ntt_butterfly8_avx2` /
-`ntt_butterfly2x4_lazy_avx2`).
-
-What is *data* arithmetic is the butterfly itself, proved in the earlier files.
-What this file states is the mapping: a block is eight independent lanes, each
-computed from its own pair and its own twiddle.  The address arithmetic that
-says lane `i` is coefficient `start + i` is not data arithmetic; it is checked
-against the build by `scripts/verify_ntt_butterfly_asm.sh` and by review.
+The 32-bit benchmark helper `ntt_butterfly2x4_lazy_avx2` gathers eight pairs
+from a 16-coefficient block. For lane `i`, the first offset is
+`4 * (i / 2) + i % 2` and the second is two coefficients later.
+This file starts with the gathered operands and proves that each lane
+computes its own sum and lazy difference. `AddressLanes.lean` models the
+gather and scatter orders for this benchmark and the 16-lane AVX2 product.
 -/
 
 namespace AVX2BF
-
-abbrev W32 := BitVec 32
-
-/-- The tail layer's reduction, repeated here so this file is self-contained. -/
-def reduce32 (x : W32) : W32 :=
-  let q : W32 := BitVec.truncate 32 (((BitVec.zeroExtend 64 x) * 330282857) >>> 40)
-  x - q * 3329
 
 /-- One block: eight lanes, each with its own pair `(a i, b i)` and twiddle
     `z i`.  The outputs are the layer's `a + t` and `q + a - t`. -/

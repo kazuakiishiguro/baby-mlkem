@@ -1,79 +1,146 @@
 import Std.Tactic.BVDecide
 
 /-!
-# M3g: the lane-to-coefficient mapping of the three tail layers
+# M3g: AVX2 forward tail schedules
 
-`Address.lean` proved the partition for the block-pair view `(16k + i, 16k + 8 + i)`.
-The actual C pointers differ per layer because the butterflies load different
-shapes:
+The scalar loop uses distances 8, 4, 2 for L3, L2, L1. The AVX2 product
+processes 16 pairs per vector in `ntt_tail_mont_lazy_raw_avx2`. With
+`MLKEM_AVX2_REUSE_INV_FORWARD_TAIL`, it reverses groups of adjacent lanes to
+use the dense inverse table. The 32-bit `ntt_tail_avx2` benchmark processes
+eight pairs per vector.
 
-- L3 (`ntt_butterfly8_avx2`, 16-bit lanes): lane `i` is coefficient `start + i`,
-  `i < 8`, paired with `start + 8 + i`;
-- L2 (`ntt_butterfly4x2_avx2`): pairs `(start + 0, start + 4)`, `(1, 5)`, `(2, 6)`,
-  `(3, 7)`;
-- L1 (`ntt_butterfly2x4_lazy_avx2`): pairs `(start + 0, start + 2, 4, 6)` and
-  `(start + 8, 10, 12, 14)` — the `a` arguments are even offsets 0..6 and the
-  `b` arguments are the corresponding offsets plus 8.
-
-This file encodes those per-layer pair lists and checks, for each layer,
-that the 128 pairs cover the 256 coefficients exactly once and that the two
-operands of every pair are distinct.  That is the per-layer statement that the
-C pointer arithmetic induces, so the partition no longer depends on one block
-shape being reused for all three layers.
+The theorems compare finite models. Running this file emits the AVX2 model
+in physical lane order for comparison with a separately instrumented C run.
+All indices count coefficients or scalar ZETA entries, starting at zero.
 -/
 
 namespace AVX2BF
 
-/-- The three tail layers' pair lists (`k` is the 16-coefficient block index). -/
-def l3Pairs : List (Nat × Nat) :=
-  (List.range 16).flatMap fun k =>
-    (List.range 8).map fun i => (16 * k + i, 16 * k + 8 + i)
+inductive TailPath where
+  | normal | reversed | benchmark
 
-def l2Pairs : List (Nat × Nat) :=
-  (List.range 32).flatMap fun k =>
-    (List.range 4).map fun i => (8 * k + i, 8 * k + 4 + i)
+inductive TailLayer where
+  | l3 | l2 | l1
 
-def l1Pairs : List (Nat × Nat) :=
-  (List.range 16).flatMap fun k =>
-    (List.range 4).flatMap fun j =>
-      [(16 * k + 2 * j, 16 * k + 8 + 2 * j),
-       (16 * k + 2 * j + 1, 16 * k + 8 + 2 * j + 1)]
+def TailLayer.log2len : TailLayer → Nat
+  | .l3 => 3
+  | .l2 => 2
+  | .l1 => 1
 
-def mentioned (pairs : List (Nat × Nat)) (j : Nat) : Bool :=
-  pairs.any fun p => p.1 == j || p.2 == j
+def TailPath.width : TailPath → Nat
+  | .benchmark => 8
+  | _ => 16
 
-def coverOnce (pairs : List (Nat × Nat)) : Bool :=
+structure Access where
+  a : Nat
+  b : Nat
+  zeta : Nat
+  storeA : Nat
+  storeB : Nat
+  deriving DecidableEq
+
+/-- Scalar forward NTT. The loop enters these layers with k = 16, 32, 64. -/
+def scalarSchedule (layer : TailLayer) : List Access :=
+  let d := 2 ^ layer.log2len
+  let groups := 128 / d
+  (List.range groups).flatMap fun k =>
+    (List.range d).map fun i =>
+      let a := 2 * d * k + i
+      ⟨a, a + d, groups + k, a, a + d⟩
+
+/-- Argument offsets for the two gather helpers and matching scatters,
+    in units of int16_t. Each argument supplies 8, 4 or 2 consecutive lanes. -/
+def groupOffsets (path : TailPath) (layer : TailLayer) : List (Nat × Nat) :=
+  let forward := match layer with
+    | .l3 => [(0, 8), (16, 24)]
+    | .l2 => [(0, 4), (8, 12), (16, 20), (24, 28)]
+    | .l1 => [(0, 2), (4, 6), (8, 10), (12, 14),
+              (16, 18), (20, 22), (24, 26), (28, 30)]
+  match path with
+  | .normal => forward
+  | .reversed => forward.reverse
+  | .benchmark => forward.take (forward.length / 2)
+
+/-- Decode each table lane to a scalar ZETA index independently of the
+    gather offsets. The reused table has eight rows per inverse level. -/
+def tableIndex (path : TailPath) (layer : TailLayer) (block lane : Nat) : Nat :=
+  let level := 3 - layer.log2len
+  match path with
+  | .normal => (16 <<< level) + block * (2 <<< level) + lane / (8 >>> level)
+  | .benchmark => (16 <<< level) + block * (1 <<< level) + lane / (8 >>> level)
+  | .reversed =>
+    let row := 23 - 8 * level - block
+    let inv := row / 8
+    (127 >>> inv) - (row % 8) * (8 >>> inv) - lane / (2 <<< inv)
+
+/-- Each store helper writes the sum and difference to the corresponding
+    gathered addresses. The C trace checks both destinations separately. -/
+def vectorSchedule (path : TailPath) (layer : TailLayer) : List Access :=
+  let d := 2 ^ layer.log2len
+  (List.range (128 / path.width)).flatMap fun block =>
+    let start := 2 * path.width * block
+    (groupOffsets path layer).zipIdx.flatMap fun ((a, b), g) =>
+      (List.range d).map fun i =>
+        let zeta := tableIndex path layer block (g * d + i)
+        ⟨start + a + i, start + b + i, zeta, start + a + i, start + b + i⟩
+
+/-- Reorder only the scalar groups inside a 16-lane vector for the reused
+    inverse table. Within each group the lane order stays unchanged. -/
+def scalarInLaneOrder (path : TailPath) (layer : TailLayer) : List Access :=
+  let scalar := scalarSchedule layer
+  match path with
+  | .reversed =>
+    let d := 2 ^ layer.log2len
+    (List.range 8).flatMap fun block =>
+      (List.range (16 / d)).reverse.flatMap fun g =>
+        (scalar.drop (16 * block + g * d)).take d
+  | _ => scalar
+
+/-- Exact equality includes both reads, the scalar root index and both stores. -/
+theorem exact_schedule (path : TailPath) (layer : TailLayer) :
+    vectorSchedule path layer = scalarInLaneOrder path layer := by
+  cases path <;> cases layer <;> native_decide
+
+def coverOnce (xs : List Access) : Bool :=
   (List.range 256).all fun j =>
-    (pairs.filter fun p => p.1 == j || p.2 == j).length == 1
+    (xs.filter fun x => x.a == j || x.b == j).length == 1
 
-def operandsDistinct (pairs : List (Nat × Nat)) : Bool :=
-  pairs.all fun p => p.1 != p.2
+theorem cover_all (path : TailPath) (layer : TailLayer) :
+    coverOnce (vectorSchedule path layer) = true := by
+  cases path <;> cases layer <;> native_decide
 
-/-- All three layers cover every coefficient once. -/
-theorem cover_all :
-    coverOnce l3Pairs = true ∧ coverOnce l2Pairs = true ∧ coverOnce l1Pairs = true := by
+theorem distinct_all (path : TailPath) (layer : TailLayer) :
+    (vectorSchedule path layer).all (fun x => x.a != x.b) = true := by
+  cases path <;> cases layer <;> native_decide
+
+theorem counts (path : TailPath) (layer : TailLayer) :
+    (vectorSchedule path layer).length = 128 := by
+  cases path <;> cases layer <;> native_decide
+
+/-- The former L1 mapping uses L3 addresses. It still covers every coefficient. -/
+theorem reject_old_l1 :
+    let old := List.zipWith (fun x y : Access => { x with zeta := y.zeta })
+      (vectorSchedule .benchmark .l3) (vectorSchedule .benchmark .l1)
+    coverOnce old = true ∧ old ≠ scalarInLaneOrder .benchmark .l1 := by
   native_decide
 
-/-- No pair in any layer has equal operands. -/
-theorem distinct_all :
-    operandsDistinct l3Pairs = true ∧ operandsDistinct l2Pairs = true ∧
-      operandsDistinct l1Pairs = true := by
+/-- Exchange two distinct L1 roots while preserving every address. -/
+theorem reject_swapped_twiddle :
+    let swapped := (vectorSchedule .benchmark .l1).map fun x =>
+      { x with zeta := if x.zeta = 64 then 65 else if x.zeta = 65 then 64 else x.zeta }
+    swapped ≠ scalarInLaneOrder .benchmark .l1 := by
   native_decide
-
-/-- Each layer has 128 pairs, so 128 butterflies cover 256 coefficients. -/
-theorem counts :
-    l3Pairs.length = 128 ∧ l2Pairs.length = 128 ∧ l1Pairs.length = 128 := by
-  native_decide
-
-/-- The L1 shape is exactly the block-pair view of `Address.lean` in the even
-    case, and its odd case is the same pairs shifted by one. -/
-theorem l1_even_is_blockview :
-    (List.range 16).all (fun k => (List.range 4).all fun j =>
-      l1Pairs.contains (16 * k + 2 * j, 16 * k + 8 + 2 * j)) = true := by
-  native_decide
-
-#print axioms cover_all
-#print axioms distinct_all
-#print axioms counts
 
 end AVX2BF
+
+open AVX2BF
+
+/-- Emit path, layer, block, lane, a, b, scalar ZETA index, store A, store B. -/
+def main : IO Unit := do
+  for (name, path) in [("normal", TailPath.normal), ("reversed", .reversed),
+                       ("benchmark", .benchmark)] do
+    for layer in [TailLayer.l3, .l2, .l1] do
+      for (x, n) in (vectorSchedule path layer).zipIdx do
+        let block := n / path.width
+        let lane := n % path.width
+        IO.println s!"{name} {layer.log2len} {block} {lane} {x.a} {x.b} {x.zeta} {x.storeA} {x.storeB}"

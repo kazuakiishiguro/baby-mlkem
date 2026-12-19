@@ -17,6 +17,7 @@ subject.
 | `2026-12-04-nocompiler-retry/` | the corrected NoCompiler study (compressed-instruction finding), the distinct-body attempts and the Codex review |
 | `2026-12-04-lean-machine-proof/` | machine-code equivalence proofs for RV64 and x86-64 done with `bv_decide`, without NoCompiler |
 | `2026-12-04-target-isa-measurements/` | the RV64 and AArch64 measurements under qemu (the only ISA-level data we have for those targets) |
+| [`2026-12-13-simd-proof-pilot/`](2026-12-13-simd-proof-pilot/README.md) | AVX2 forward Montgomery factors, lane proofs, tail traces and symbol-specific instruction checks |
 
 ## Historical A/B records
 

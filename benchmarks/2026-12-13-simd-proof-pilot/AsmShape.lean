@@ -1,48 +1,62 @@
-import Std.Tactic.BVDecide
+import Std
 
 /-!
-# M4b: the instruction shape of the Montgomery butterfly
+# M4b: instruction subsequences in the two AVX2 builds
 
-`ButterflyShipped.lean` proves the value: `mulhi(b, zeta_hi) - mulhi(mullo(b,
-zeta_lo), q)` is the scalar Montgomery reduction for the shipped twiddles.
-`ntt_mont_mul_precomp_i16x16` is the source of exactly that value.  What this
-file records is the shape the compiler emits for it, which is what the
-instruction-pattern job (`scripts/verify_ntt_butterfly_asm.sh`) looks for in the
-object:
+The product check searches the disassembly of `ntt_mont_lazy_avx2`. The
+separate 32-bit benchmark check searches `ntt_tail_avx2`. Each input list
+represents one symbol in address order. An unrelated instruction is skipped,
+even when it is another multiply-low. Only the immediate of the right shift
+matters for the tail shape.
 
-    vpmullw  b, zeta_lo        -- mullo
-    vpmulhw  b, zeta_hi        -- the product's high half
-    vpmulhw  lo, q             -- the correction
-    vpsubw                     -- the difference
-
-The AVX2 product object contains 308 windows of this shape in the last
-measurement, so the job looks for the order and not for one occurrence.
+This models the match rule in `scripts/check_ntt_butterfly_asm.py`. The
+disassembler and parser are trusted. A match establishes opcode presence
+only. The model makes no claim about data flow, addresses or execution.
 -/
 
 namespace AVX2BF
 
-/-- The instruction sequence of the 16-bit Montgomery butterfly. -/
 inductive Op where
-  | vpmullw | vpmulhw | vpsubw
+  | vpmullw | vpmulhw | vpsubw | vpmulld | vpsrlq (shift : Nat) | other
   deriving DecidableEq, Repr
 
-/-- The shape: a multiply-low, then two multiply-high, then the subtract. -/
 def montgomeryShape : List Op :=
   [ .vpmullw, .vpmulhw, .vpmulhw, .vpsubw ]
 
-/-- The shape matches itself. -/
+def tailShape : List Op := [ .vpmulld, .vpsrlq 40 ]
+
+/-- Greedily consume the next expected instruction inside one symbol. -/
+def hasShape (shape code : List Op) : Bool := shape.isSublist code
+
+theorem hasShape_iff (shape code : List Op) :
+    hasShape shape code = true ↔ shape.Sublist code :=
+  List.isSublist_iff_sublist
+
+theorem hasShape_prefix (shape code pre : List Op) (h : hasShape shape code = true) :
+    hasShape shape (pre ++ code) = true :=
+  (hasShape_iff ..).mpr (((hasShape_iff ..).mp h).trans (List.sublist_append_right ..))
+
 theorem shape_self : montgomeryShape = [ .vpmullw, .vpmulhw, .vpmulhw, .vpsubw ] := rfl
 
-/-- The shape starts with the multiply-low and ends with the subtract; a pattern
-    check that looks for those in that order is looking for this shape. -/
 theorem shape_ends :
     montgomeryShape.head? = some .vpmullw ∧
-      montgomeryShape.getLast? = some .vpsubw := by
-  decide
+      montgomeryShape.getLast? = some .vpsubw := by decide
 
-/-- The shape has two multiply-high instructions, which is what distinguishes
-    it from a single-product sequence. -/
 theorem shape_two_highs :
     (montgomeryShape.count .vpmulhw) = 2 := by decide
+
+/-- A counter that resets on every low multiply would miss this match. -/
+theorem shape_interleaved :
+    hasShape montgomeryShape [ .vpmullw, .vpmulhw, .vpmullw, .vpmulhw, .vpsubw ] = true :=
+  by decide
+
+/-- Each symbol is scanned separately, even when the two halves would match together. -/
+theorem shape_split_rejected :
+    [[.vpmullw, .vpmulhw], [.vpmulhw, .vpsubw]].any (hasShape montgomeryShape) = false :=
+  by decide
+
+theorem tail_shift :
+    hasShape tailShape [ .vpmulld, .other, .vpsrlq 40 ] = true ∧
+    hasShape tailShape [ .vpmulld, .vpsrlq 32 ] = false := by decide
 
 end AVX2BF

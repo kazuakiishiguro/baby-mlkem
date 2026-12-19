@@ -3348,6 +3348,13 @@ static void ntt_inv_sub_from_scale_avx512(const poly256 minuend,
 }
 #endif
 
+/* scripts/trace_ntt_tail.c tags each output lane to observe the real stores.
+ * These hooks disappear in every ordinary build. */
+#ifndef MLKEM_NTT_TRACE_LANES
+#define MLKEM_NTT_TRACE_LANES(a, b, t) ((void)0)
+#define MLKEM_NTT_TRACE_STORES(f) ((void)0)
+#endif
+
 static inline void ntt_butterfly8_avx2(int16_t *a_ptr, int16_t *b_ptr,
                                        __m256i zeta) {
   __m128i a16 = _mm_loadu_si128((const __m128i *)a_ptr);
@@ -3355,6 +3362,7 @@ static inline void ntt_butterfly8_avx2(int16_t *a_ptr, int16_t *b_ptr,
   __m256i a = _mm256_cvtepu16_epi32(a16);
   __m256i b = _mm256_cvtepu16_epi32(b16);
   __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  MLKEM_NTT_TRACE_LANES(&a, b, &t);
   _mm_storeu_si128((__m128i *)a_ptr, pack_i32x8_to_i16x8(mod_q_add_i32x8(a, t)));
   _mm_storeu_si128((__m128i *)b_ptr, pack_i32x8_to_i16x8(mod_q_sub_i32x8(a, t)));
 }
@@ -3407,6 +3415,7 @@ static inline void ntt_butterfly4x2_avx2(int16_t *a0, int16_t *b0,
   __m256i a = _mm256_cvtepu16_epi32(a16);
   __m256i b = _mm256_cvtepu16_epi32(b16);
   __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  MLKEM_NTT_TRACE_LANES(&a, b, &t);
   store_i16x4_pair(a0, a1, pack_i32x8_to_i16x8(mod_q_add_i32x8(a, t)));
   store_i16x4_pair(b0, b1, pack_i32x8_to_i16x8(mod_q_sub_i32x8(a, t)));
 }
@@ -3456,6 +3465,7 @@ static inline void ntt_butterfly2x4_lazy_avx2(int16_t *a0, int16_t *b0,
   __m256i a = _mm256_cvtepu16_epi32(a16);
   __m256i b = _mm256_cvtepu16_epi32(b16);
   __m256i t = mod_q_reduce_ntt_u32x8(_mm256_mullo_epi32(b, zeta));
+  MLKEM_NTT_TRACE_LANES(&a, b, &t);
   store_i16x2_quad(a0, a1, a2, a3,
                    pack_i32x8_to_i16x8(_mm256_add_epi32(a, t)));
   store_i16x2_quad(b0, b1, b2, b3,
@@ -3485,6 +3495,7 @@ static void ntt_tail_avx2(poly256 f) {
   for (int start = 0, i = 0; start < N; start += 16, i++) {
     ntt_butterfly8_avx2(f + start, f + start + 8, ZETA_NTT_TAIL_L3[i]);
   }
+  MLKEM_NTT_TRACE_STORES(f);
 #endif
 #if defined(__AVX512F__) && defined(__AVX512BW__)
   for (int start = 0, i = 0; start < N; start += 32, i++) {
@@ -3500,6 +3511,7 @@ static void ntt_tail_avx2(poly256 f) {
                           f + start + 8, f + start + 12,
                           ZETA_NTT_TAIL_L2[i]);
   }
+  MLKEM_NTT_TRACE_STORES(f);
 #endif
   for (int start = 0, i = 0; start < N; start += 16, i++) {
 #if defined(__AVX512F__) && defined(__AVX512BW__)
@@ -3517,6 +3529,7 @@ static void ntt_tail_avx2(poly256 f) {
 #endif
   }
 #if !(defined(__AVX512F__) && defined(__AVX512BW__))
+  MLKEM_NTT_TRACE_STORES(f);
   ntt_reduce_once_avx2(f);
 #endif
 }
@@ -4061,6 +4074,7 @@ static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
     __m256i t = ntt_mont_mul_precomp_i16x16(
         b, MLKEM_NTT_TAIL_MONT_LO(0, i),
         MLKEM_NTT_TAIL_MONT_HI(0, i));
+    MLKEM_NTT_TRACE_LANES(&a, b, &t);
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
     store_i16x8_pair(f + start + 16, f + start, _mm256_add_epi16(a, t));
     store_i16x8_pair(f + start + 24, f + start + 8,
@@ -4071,6 +4085,7 @@ static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
                      _mm256_sub_epi16(a, t));
 #endif
   }
+  MLKEM_NTT_TRACE_STORES(f);
 
   for (int start = 0, i = 0; start < N; start += 32, i++) {
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
@@ -4087,6 +4102,7 @@ static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
     __m256i t = ntt_mont_mul_precomp_i16x16(
         b, MLKEM_NTT_TAIL_MONT_LO(1, i),
         MLKEM_NTT_TAIL_MONT_HI(1, i));
+    MLKEM_NTT_TRACE_LANES(&a, b, &t);
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
     store_i16x4_quad_avx2(f + start + 24, f + start + 16, f + start + 8,
                           f + start, _mm256_add_epi16(a, t));
@@ -4099,6 +4115,7 @@ static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
                           f + start + 28, _mm256_sub_epi16(a, t));
 #endif
   }
+  MLKEM_NTT_TRACE_STORES(f);
 }
 
 static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
@@ -4122,6 +4139,7 @@ static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
     __m256i t = ntt_mont_mul_precomp_i16x16(
         b, MLKEM_NTT_TAIL_MONT_LO(2, i),
         MLKEM_NTT_TAIL_MONT_HI(2, i));
+    MLKEM_NTT_TRACE_LANES(&a, b, &t);
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
     store_i16x2_oct_avx2(
         f + start + 28, f + start + 24, f + start + 20, f + start + 16,
@@ -4142,6 +4160,7 @@ static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
         _mm256_sub_epi16(a, t));
 #endif
   }
+  MLKEM_NTT_TRACE_STORES(f);
 }
 #endif
 

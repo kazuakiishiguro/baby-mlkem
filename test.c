@@ -503,7 +503,7 @@ static void test_gcc_avx512_ntt_head_fusion(void) {
 }
 #endif
 
-#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+#if defined(__AVX2__)
 static uint64_t test_ntt_tail_next_u64(uint64_t *state) {
   uint64_t x = *state;
   x ^= x >> 12;
@@ -523,16 +523,16 @@ static MLKEM_NOINLINE void test_ntt_scalar_reference(const poly256 in,
       uint16_t zeta = ZETA[k++];
       for (int j = 0; j < length; j++) {
         int idx = start + j;
-        int16_t t = mod_q_reduce_ntt_u32(
-            (uint32_t)zeta * (uint32_t)(uint16_t)out[idx + length]);
-        int16_t a = out[idx];
-        out[idx + length] = mod_q_sub_i16(a, t);
-        out[idx] = mod_q_add_i16(a, t);
+        int t = (zeta * out[idx + length]) % Q;
+        int a = out[idx];
+        out[idx + length] = (int16_t)((a + Q - t) % Q);
+        out[idx] = (int16_t)((a + t) % Q);
       }
     }
   }
 }
 
+#if defined(__AVX512F__) && defined(__AVX512BW__)
 static void test_avx512_ntt_tail_fusion(void) {
   poly256 source;
   poly256 expected;
@@ -584,8 +584,77 @@ static void test_avx512_ntt_tail_fusion(void) {
       assert(actual[i] < 8 * Q);
     }
   }
+}
+#else
+/* Check the actual vectors after initialization, including the inverse
+ * constants that Clang reuses in reverse group order for the forward tail. */
+static void test_ntt_mont_vector(__m256i lo, __m256i hi, int first,
+                                 int repeat, int reverse) {
+  int16_t low[16], high[16];
+  memcpy(low, &lo, sizeof low);
+  memcpy(high, &hi, sizeof high);
+  for (int lane = 0; lane < 16; lane++) {
+    int index = first + (reverse ? 15 - lane : lane) / repeat;
+    int expected = (int)((ZETA[index] * 65536u) % Q);
+    if (expected > Q / 2) expected -= Q;
+    assert(high[lane] == expected);
+    assert((uint16_t)low[lane] == (uint16_t)(expected * -3327));
+  }
+}
 
-  state = UINT64_C(0x6e74742d66756c6c);
+static void test_avx2_ntt_mont_factors(void) {
+  ensure_ntt_roots();
+  /* The GCC tables are initialized at runtime. Check their ordinary roots
+   * independently of the bitrev7 and modexp helpers used at initialization. */
+  int root = 1;
+  for (int exponent = 0; exponent < 128; exponent++) {
+    int index = 0;
+    for (int bit = 0; bit < 7; bit++)
+      index = (index << 1) | ((exponent >> bit) & 1);
+    assert(ZETA[index] == root);
+    root = (root * 17) % Q;
+  }
+  for (int i = 0; i < 15; i++) {
+    test_ntt_mont_vector(ZETA_NTT_HEAD_MONT_LO[i], ZETA_NTT_HEAD_MONT_HI[i],
+                         1 + i, 16, 0);
+  }
+#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
+  const int reverse = 1;
+#else
+  const int reverse = 0;
+#endif
+  for (int level = 0; level < 3; level++) {
+    int repeat = 8 >> level;
+    for (int block = 0; block < 8; block++) {
+      int first = (16 << level) + block * (16 / repeat);
+      test_ntt_mont_vector(MLKEM_NTT_TAIL_MONT_LO(level, block),
+                           MLKEM_NTT_TAIL_MONT_HI(level, block),
+                           first, repeat, reverse);
+    }
+  }
+}
+#endif
+
+static void check_simd_ntt(const poly256 source) {
+  poly256 expected, actual;
+  test_ntt_scalar_reference(source, expected);
+  ntt(source, actual);
+  for (int i = 0; i < N; i++) assert(0 <= actual[i] && actual[i] < Q);
+  assert(memcmp(actual, expected, sizeof actual) == 0);
+  memcpy(actual, source, sizeof actual);
+  ntt(actual, actual);
+  assert(memcmp(actual, expected, sizeof actual) == 0);
+}
+
+static void test_simd_ntt_against_scalar(void) {
+  poly256 source = {0};
+  uint64_t state = UINT64_C(0x6e74742d66756c6c);
+  ensure_ntt_roots();
+  for (int i = 0; i < N; i++) {
+    source[i] = 1;
+    check_simd_ntt(source);
+    source[i] = 0;
+  }
   for (unsigned fixture = 0; fixture < 1024; fixture++) {
     for (int i = 0; i < N; i++) {
       switch (fixture) {
@@ -607,19 +676,7 @@ static void test_avx512_ntt_tail_fusion(void) {
       }
     }
 
-    test_ntt_scalar_reference(source, expected);
-    ntt(source, actual);
-    for (int i = 0; i < N; i++) {
-      assert(actual[i] == expected[i]);
-      assert(actual[i] >= 0);
-      assert(actual[i] < Q);
-    }
-
-    memcpy(actual, source, sizeof(poly256));
-    ntt(actual, actual);
-    for (int i = 0; i < N; i++) {
-      assert(actual[i] == expected[i]);
-    }
+    check_simd_ntt(source);
   }
 }
 #endif
@@ -1531,8 +1588,13 @@ int main(void) {
     !defined(__clang__)
   test_gcc_avx512_ntt_head_fusion();
 #endif
-#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
+#if defined(__AVX2__)
+#if defined(__AVX512F__) && defined(__AVX512BW__)
   test_avx512_ntt_tail_fusion();
+#else
+  test_avx2_ntt_mont_factors();
+#endif
+  test_simd_ntt_against_scalar();
 #endif
   test_ntts();
   printf("OK\n");
