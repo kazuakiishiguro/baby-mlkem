@@ -12,8 +12,8 @@ authors:
 type: software
 license: Apache-2.0
 repository-code: "https://github.com/kazuakiishiguro/baby-mlkem"
-version: "1.0.7"
-date-released: "2026-12-04"
+version: "1.0.8"
+date-released: "2026-12-20"
 keywords:
   - ML-KEM
   - FIPS 203

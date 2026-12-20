@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.8 — 2026-12-20
+
 - Corrected two gaps in the AVX2 verification model. The forward proofs now
   use the centered Montgomery factors from the generated tables, and L1
   pairs coefficients two positions apart. Earlier proofs used ordinary
@@ -19,6 +21,9 @@
   cover the 512-byte buffer exactly. Extended the source checks to the
   head and final loops and checked the access widths and byte order of
   ten isolated load and store helpers in Clang LLVM IR.
+- The public API is unchanged. In local builds with Clang and GCC, the
+  AVX2 and native product objects were byte-for-byte identical to v1.0.7
+  for each compiler and profile.
 
 ## 1.0.7 — 2026-12-17
 
