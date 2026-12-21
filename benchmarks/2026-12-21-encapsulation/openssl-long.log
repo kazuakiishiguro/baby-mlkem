@@ -1,0 +1,220 @@
+iters=3000 runs=40
+warmup_runs=4
+bootstrap_samples=20000
+bench_suites=openssl_mlkem
+local_AVX2_BACKEND=core (Makefile default)
+PIN_CPU=0
+C_COMPILER=clang
+CXX_COMPILER=/usr/bin/clang++
+gcc_install_dir=/usr/lib/gcc/x86_64-linux-gnu/13
+UPDATE_REPOS=0
+git_repos_preupdated=0
+allow_cached_comparator=0
+stats_mode=median
+trim_count=1
+local_bench_reuse=1
+skip_local_build=1
+local_bench_bin=./bench_productc
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+bench_isa_profile=avx2
+bench_profile_tag=goal-avx2
+local_OPT_CFLAGS=-O3 -fno-semantic-interposition -fvisibility=hidden
+local_EXTRA_CFLAGS=-fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing
+local_ARCH_CFLAGS=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+local_ASFLAGS=-Wa,--noexecstack
+mlkem_native_auto=1
+mlkem_native_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -maes
+mlkem_native_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -maes -fomit-frame-pointer -std=c99
+upstream_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -std=c99
+pqclean_clean_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -std=c99
+pqclean_avx2_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -O3 -Wall -Wextra -Wpedantic -Werror -Wmissing-prototypes -Wredundant-decls -Wpointer-arith -Wshadow -std=c99 -I../../../common
+pqclean_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -std=c99
+liboqs_dist_build=OFF
+liboqs_opt_target=x86-64-v3
+liboqs_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+liboqs_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+boringssl_c_flags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+boringssl_cxx_flags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+boringssl_harness_flags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+libcrux_rustflags=-C target-cpu=x86-64-v3 -C codegen-units=1
+libcrux_crate_version=0.0.13
+libcrux_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+libjade_harness_cflags=-D_GNU_SOURCE -O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -std=c99
+botan_adapter_mode=internal-core-direct
+botan_cache_policy=wire-key-parse-and-operation-rebuild-per-call
+botan_modules=ml_kem,keccak_perm_bmi2
+botan_cxx=/usr/bin/clang++
+botan_cc_family=clang
+botan_compiler_pairing=required
+botan_allow_compiler_fallback=0
+botan_cxxflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -fno-semantic-interposition --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+botan_disabled_modules=keccak_perm_avx512
+botan_harness_cflags=-O3 <profile ARCH_CFLAGS> -fomit-frame-pointer -fno-stack-protector -std=c11
+botan_harness_cxxflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+openssl_cflags=-O3 -fno-semantic-interposition -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+openssl_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+openssl_ia32cap=:~0x10000
+effective_local_OPT_CFLAGS=-O3 -fno-semantic-interposition -fvisibility=hidden
+effective_local_EXTRA_CFLAGS=-fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing
+fair_upstream_cflags=-O3 -fno-semantic-interposition -fvisibility=hidden -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing -std=c99
+
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] openssl_key_policy=evp
+[openssl_mlkem] local_binary_sha256=4cf95acf3d8ed20d1d68bc4109f0c104888791c62836fbb96aa24469ba3227ae
+[openssl_mlkem] competitor_binary_sha256=3a0acea6d9cc21cad9b298f988adbd5d4c4119949f92a7e5669bbd7e72b0620c
+[openssl_mlkem] warmup=1/4 order=local-first
+[openssl_mlkem] warmup=2/4 order=competitor-first
+[openssl_mlkem] warmup=3/4 order=local-first
+[openssl_mlkem] warmup=4/4 order=competitor-first
+[openssl_mlkem] run=1/40 order=local-first
+[openssl_mlkem] run=1 keygen=5440.83/15105.25 encaps=3991.45/4077.12 decaps=5658.80/7482.16 roundtrip=15414.85/26877.65
+[openssl_mlkem] run=2/40 order=competitor-first
+[openssl_mlkem] run=2 keygen=5417.48/15132.09 encaps=3994.08/3997.26 decaps=5652.91/7599.07 roundtrip=15420.92/27000.01
+[openssl_mlkem] run=3/40 order=local-first
+[openssl_mlkem] run=3 keygen=5424.61/15117.29 encaps=4007.35/4041.37 decaps=5662.13/7490.69 roundtrip=15405.11/26837.63
+[openssl_mlkem] run=4/40 order=competitor-first
+[openssl_mlkem] run=4 keygen=5990.54/15932.57 encaps=4366.22/4422.23 decaps=6226.74/8167.10 roundtrip=15551.80/29153.26
+[openssl_mlkem] run=5/40 order=local-first
+[openssl_mlkem] run=5 keygen=5422.08/15167.14 encaps=3993.81/4130.72 decaps=5682.30/7521.66 roundtrip=15501.51/26898.35
+[openssl_mlkem] run=6/40 order=competitor-first
+[openssl_mlkem] run=6 keygen=5452.32/15145.58 encaps=3978.61/4038.63 decaps=5636.70/7593.85 roundtrip=15470.05/27011.68
+[openssl_mlkem] run=7/40 order=local-first
+[openssl_mlkem] run=7 keygen=5442.80/15089.49 encaps=4014.06/4040.64 decaps=5647.61/7612.79 roundtrip=15447.22/26912.01
+[openssl_mlkem] run=8/40 order=competitor-first
+[openssl_mlkem] run=8 keygen=5557.40/15037.11 encaps=4038.72/3993.26 decaps=5624.70/7779.53 roundtrip=15439.59/27171.01
+[openssl_mlkem] run=9/40 order=local-first
+[openssl_mlkem] run=9 keygen=5433.20/15081.00 encaps=4011.65/4037.15 decaps=5701.56/7593.22 roundtrip=15433.96/26881.63
+[openssl_mlkem] run=10/40 order=competitor-first
+[openssl_mlkem] run=10 keygen=5509.91/15078.09 encaps=4208.90/3995.24 decaps=5722.18/7616.63 roundtrip=15765.82/26937.28
+[openssl_mlkem] run=11/40 order=local-first
+[openssl_mlkem] run=11 keygen=5936.49/15067.36 encaps=4021.45/4041.98 decaps=5636.76/7494.42 roundtrip=15890.12/26818.77
+[openssl_mlkem] run=12/40 order=competitor-first
+[openssl_mlkem] run=12 keygen=5418.64/15034.55 encaps=3967.54/4061.53 decaps=5798.93/7495.43 roundtrip=15641.41/26815.83
+[openssl_mlkem] run=13/40 order=local-first
+[openssl_mlkem] run=13 keygen=5422.08/15087.27 encaps=4010.21/4067.96 decaps=6010.94/7502.13 roundtrip=15737.85/26825.48
+[openssl_mlkem] run=14/40 order=competitor-first
+[openssl_mlkem] run=14 keygen=5453.21/15028.68 encaps=3951.15/3989.37 decaps=5629.28/7579.40 roundtrip=15383.92/26863.77
+[openssl_mlkem] run=15/40 order=local-first
+[openssl_mlkem] run=15 keygen=5433.51/16335.19 encaps=3993.28/4356.65 decaps=5642.23/8259.69 roundtrip=15465.59/29204.08
+[openssl_mlkem] run=16/40 order=competitor-first
+[openssl_mlkem] run=16 keygen=5407.05/16214.30 encaps=3979.92/3983.27 decaps=5640.25/7575.78 roundtrip=15362.52/26687.03
+[openssl_mlkem] run=17/40 order=local-first
+[openssl_mlkem] run=17 keygen=5440.20/15149.09 encaps=4004.33/3979.29 decaps=5626.31/7571.93 roundtrip=15359.28/26841.59
+[openssl_mlkem] run=18/40 order=competitor-first
+[openssl_mlkem] run=18 keygen=5999.87/15035.53 encaps=4352.81/4015.57 decaps=6190.63/7463.80 roundtrip=16893.95/26839.64
+[openssl_mlkem] run=19/40 order=local-first
+[openssl_mlkem] run=19 keygen=5990.28/15207.48 encaps=4360.61/3974.56 decaps=6208.78/7503.39 roundtrip=16880.20/26750.37
+[openssl_mlkem] run=20/40 order=competitor-first
+[openssl_mlkem] run=20 keygen=5418.26/15019.42 encaps=3965.57/3982.20 decaps=5989.50/7542.61 roundtrip=15756.27/26780.19
+[openssl_mlkem] run=21/40 order=local-first
+[openssl_mlkem] run=21 keygen=5668.87/15075.73 encaps=3989.91/4040.40 decaps=5836.55/7450.53 roundtrip=15988.79/26741.57
+[openssl_mlkem] run=22/40 order=competitor-first
+[openssl_mlkem] run=22 keygen=5400.06/15105.61 encaps=3962.38/4012.17 decaps=5644.84/7532.48 roundtrip=15341.37/26782.44
+[openssl_mlkem] run=23/40 order=local-first
+[openssl_mlkem] run=23 keygen=5497.86/15056.10 encaps=3972.32/4050.39 decaps=5817.98/7453.95 roundtrip=15517.14/26726.52
+[openssl_mlkem] run=24/40 order=competitor-first
+[openssl_mlkem] run=24 keygen=5397.56/15014.30 encaps=3982.62/3975.65 decaps=5630.80/7475.51 roundtrip=15342.23/26669.17
+[openssl_mlkem] run=25/40 order=local-first
+[openssl_mlkem] run=25 keygen=5421.18/15074.55 encaps=3985.02/3983.59 decaps=5681.40/7536.15 roundtrip=15467.81/26754.53
+[openssl_mlkem] run=26/40 order=competitor-first
+[openssl_mlkem] run=26 keygen=5389.01/15033.70 encaps=3964.27/4032.72 decaps=5994.13/7446.50 roundtrip=15712.67/26772.31
+[openssl_mlkem] run=27/40 order=local-first
+[openssl_mlkem] run=27 keygen=5401.25/15191.77 encaps=3980.21/3980.57 decaps=5631.15/7561.29 roundtrip=15337.04/26986.72
+[openssl_mlkem] run=28/40 order=competitor-first
+[openssl_mlkem] run=28 keygen=5391.35/14989.64 encaps=4016.67/4017.73 decaps=5880.10/7671.68 roundtrip=15339.95/26934.86
+[openssl_mlkem] run=29/40 order=local-first
+[openssl_mlkem] run=29 keygen=5411.12/15169.15 encaps=3977.92/3975.03 decaps=5624.44/7551.71 roundtrip=15336.39/26945.96
+[openssl_mlkem] run=30/40 order=competitor-first
+[openssl_mlkem] run=30 keygen=6000.58/14984.43 encaps=4355.99/4046.44 decaps=6197.34/7482.63 roundtrip=16874.54/26816.66
+[openssl_mlkem] run=31/40 order=local-first
+[openssl_mlkem] run=31 keygen=6023.28/15235.29 encaps=4355.69/4016.21 decaps=6198.63/7495.98 roundtrip=16892.51/27034.95
+[openssl_mlkem] run=32/40 order=competitor-first
+[openssl_mlkem] run=32 keygen=5380.51/15030.48 encaps=3960.15/3982.31 decaps=5617.51/7486.99 roundtrip=15332.73/26682.24
+[openssl_mlkem] run=33/40 order=local-first
+[openssl_mlkem] run=33 keygen=5916.76/15043.55 encaps=3960.27/4284.34 decaps=5618.49/7539.35 roundtrip=15830.22/26662.76
+[openssl_mlkem] run=34/40 order=competitor-first
+[openssl_mlkem] run=34 keygen=6003.24/14967.00 encaps=4346.34/4017.06 decaps=6186.76/7566.75 roundtrip=16880.75/29137.36
+[openssl_mlkem] run=35/40 order=local-first
+[openssl_mlkem] run=35 keygen=6007.98/25178.73 encaps=4288.16/6228.67 decaps=5795.61/7492.70 roundtrip=15608.97/26881.65
+[openssl_mlkem] run=36/40 order=competitor-first
+[openssl_mlkem] run=36 keygen=5389.12/16491.70 encaps=3995.99/4341.50 decaps=5673.51/8098.30 roundtrip=15409.78/26851.56
+[openssl_mlkem] run=37/40 order=local-first
+[openssl_mlkem] run=37 keygen=5425.41/15035.31 encaps=4065.97/3983.07 decaps=5753.13/7542.48 roundtrip=15652.42/26751.49
+[openssl_mlkem] run=38/40 order=competitor-first
+[openssl_mlkem] run=38 keygen=5389.57/14995.87 encaps=3960.18/4044.91 decaps=5681.21/7473.52 roundtrip=15334.04/26721.17
+[openssl_mlkem] run=39/40 order=local-first
+[openssl_mlkem] run=39 keygen=5423.22/15016.22 encaps=3971.02/4046.62 decaps=5628.74/7449.91 roundtrip=15390.90/26838.39
+[openssl_mlkem] run=40/40 order=competitor-first
+[openssl_mlkem] run=40 keygen=5383.21/14976.65 encaps=3962.08/3964.43 decaps=5994.93/7556.77 roundtrip=15696.52/26762.36
+[openssl_mlkem]
+runs=40
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15687.72
+local_roundtrip_sd_ns=488.37
+local_roundtrip_median_ns=15468.93
+local_roundtrip_trimmed_ns=15665.32
+competitor_roundtrip_mean_ns=27014.05
+competitor_roundtrip_sd_ns=629.66
+competitor_roundtrip_median_ns=26839.01
+competitor_roundtrip_trimmed_ns=26965.66
+selected_local_roundtrip_ns=15468.93
+selected_competitor_roundtrip_ns=26839.01
+local_ns_div_competitor_ns=0.576x
+local_speedup_unrounded=1.73502724493549
+local_speedup_vs_competitor=1.735x
+paired_bootstrap_samples=20000
+keygen_runs=40
+keygen_local_mean_ns=5558.30
+keygen_local_median_ns=5429.31
+keygen_competitor_mean_ns=15443.26
+keygen_competitor_median_ns=15076.91
+keygen_speedup_ratio_of_medians=2.7770x
+keygen_speedup_gmean=2.7699x
+keygen_speedup_ci95_low=2.7101x
+keygen_speedup_ci95_high=2.8473x
+keygen_speedup_median=2.7770x
+keygen_wins=40/40
+keygen_local_first_median=2.7760x
+keygen_competitor_first_median=2.7791x
+encaps_runs=40
+encaps_local_mean_ns=4056.62
+encaps_local_median_ns=3993.55
+encaps_competitor_mean_ns=4106.25
+encaps_competitor_median_ns=4025.22
+encaps_speedup_ratio_of_medians=1.0079x
+encaps_speedup_gmean=1.0099x
+encaps_speedup_ci95_low=0.9909x
+encaps_speedup_ci95_high=1.0345x
+encaps_speedup_median=1.0060x
+encaps_wins=28/40
+encaps_local_first_median=1.0076x
+encaps_competitor_first_median=1.0025x
+decaps_runs=40
+decaps_local_mean_ns=5791.91
+decaps_local_median_ns=5681.31
+decaps_competitor_mean_ns=7582.76
+decaps_competitor_median_ns=7537.75
+decaps_speedup_ratio_of_medians=1.3268x
+decaps_speedup_gmean=1.3096x
+decaps_speedup_ci95_low=1.2923x
+decaps_speedup_ci95_high=1.3269x
+decaps_speedup_median=1.3236x
+decaps_wins=40/40
+decaps_local_first_median=1.3236x
+decaps_competitor_first_median=1.3215x
+roundtrip_runs=40
+roundtrip_local_mean_ns=15687.72
+roundtrip_local_median_ns=15468.93
+roundtrip_competitor_mean_ns=27014.05
+roundtrip_competitor_median_ns=26839.01
+roundtrip_speedup_ratio_of_medians=1.7350x
+roundtrip_speedup_gmean=1.7223x
+roundtrip_speedup_ci95_low=1.7035x
+roundtrip_speedup_ci95_high=1.7406x
+roundtrip_speedup_median=1.7377x
+roundtrip_wins=40/40
+roundtrip_local_first_median=1.7324x
+roundtrip_competitor_first_median=1.7392x

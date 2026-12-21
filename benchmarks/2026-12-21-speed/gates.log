@@ -1,0 +1,408 @@
+# standard
+
+UPDATE_REPOS=0
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] run=1 keygen=4373.32/5724.49 encaps=3919.62/5613.78 decaps=4671.37/5694.36 roundtrip=13161.02/15989.15
+[kyber_upstream_avx2] run=2 keygen=3922.09/5095.33 encaps=3494.53/5042.48 decaps=4182.48/5807.12 roundtrip=11777.11/16975.82
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] run=1 keygen=4177.91/5128.36 encaps=3894.10/5283.32 decaps=4286.32/5901.95 roundtrip=12424.47/15900.21
+[kyber_upstream_avx2_fair] run=2 keygen=4171.90/5383.43 encaps=3498.00/5340.70 decaps=4597.57/5673.86 roundtrip=12827.52/16163.34
+[mlkem_native] source_commit=0f6924149d0574e846bc953b191242675be690b7
+[mlkem_native] run=1 keygen=4145.40/5849.03 encaps=3468.20/6312.77 decaps=4175.82/8396.14 roundtrip=12345.64/20691.56
+[mlkem_native] run=2 keygen=4508.75/5855.21 encaps=3920.24/6321.39 decaps=4671.56/8428.01 roundtrip=13149.47/20749.61
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] run=1 keygen=4181.36/7029.40 encaps=3808.48/6631.78 decaps=4216.60/7454.41 roundtrip=11868.03/21160.73
+[pqclean_avx2] run=2 keygen=4073.18/7062.20 encaps=3904.36/6610.84 decaps=4218.50/7573.81 roundtrip=12091.36/21391.61
+[liboqs] source_commit=1208bb3cd8303f6da76630adb0d6533828f49a5a
+[liboqs] run=1 keygen=3928.59/6171.59 encaps=3469.67/6198.04 decaps=4215.60/8183.13 roundtrip=11751.35/20241.10
+[liboqs] run=2 keygen=3922.68/6027.13 encaps=3479.95/6261.12 decaps=4474.16/8178.22 roundtrip=11750.40/20246.43
+[boringssl] source_commit=f825229291043d674fffa6bad2086ebdc2a0b936
+[boringssl] run=1 keygen=3993.62/7512.95 encaps=3622.01/9669.57 decaps=4282.99/12294.16 roundtrip=11983.88/29249.68
+[boringssl] run=2 keygen=3919.54/7432.53 encaps=3483.78/9284.19 decaps=4283.55/12521.16 roundtrip=11868.63/29663.24
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=ce2a74cdc33ab93350edd6f7bb01f367be7235c78e44ac40c871e6af6e2f6d7d
+[libcrux_rust] libcrux_product_latest_crate_version=unchecked
+[libcrux_rust] run=1 keygen=3960.45/6652.08 encaps=3454.92/6957.94 decaps=4202.81/8929.28 roundtrip=11736.08/22110.21
+[libcrux_rust] run=2 keygen=4130.36/6688.52 encaps=3464.53/6984.55 decaps=4392.44/8982.18 roundtrip=12568.72/22214.15
+[libjade_mlkem768_avx2] libjade_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=unchecked
+[libjade_mlkem768_avx2] run=1 keygen=4175.85/6286.86 encaps=3448.34/6360.76 decaps=4211.29/8163.99 roundtrip=11764.45/19730.41
+[libjade_mlkem768_avx2] run=2 keygen=4389.94/5733.76 encaps=3867.84/6071.26 decaps=4596.67/8092.52 roundtrip=12617.41/20941.61
+[botan_mlkem] botan_product_botan_commit=da08bb15a05eac9c0925f084979601ec95a68fd9
+[botan_mlkem] run=1 keygen=4070.07/11469.46 encaps=3699.31/12342.03 decaps=4199.41/23932.50 roundtrip=12065.72/50560.36
+[botan_mlkem] run=2 keygen=4270.02/12750.69 encaps=3506.58/13341.05 decaps=4576.61/22359.16 roundtrip=12169.18/48475.19
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] run=1 keygen=4364.81/16399.64 encaps=3865.09/4408.36 decaps=4674.73/7980.81 roundtrip=13095.07/28992.40
+[openssl_mlkem] run=2 keygen=4379.30/16412.52 encaps=3898.49/4355.92 decaps=4671.82/7984.48 roundtrip=13134.30/28957.41
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] run=1 keygen=3931.47/7687.16 encaps=3460.89/7714.66 decaps=4361.79/9602.43 roundtrip=13287.00/25374.94
+[wolfssl_mlkem] run=2 keygen=4053.53/6925.19 encaps=3572.36/7136.42 decaps=4304.22/8642.02 roundtrip=11965.48/23434.68
+
+running verification suite... (attempt 1/2)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=1 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.321870x    1.000x       pass
+kyber_upstream_avx2_fair     1.269743x    1.000x       pass
+mlkem_native                 1.625456x    1.000x       pass
+pqclean_avx2                 1.776019x    1.000x       pass
+liboqs                       1.722745x    1.000x       pass
+boringssl                    2.469883x    1.000x       pass
+libcrux_rust                 1.823688x    1.000x       pass
+libjade_mlkem768_avx2        1.668126x    1.000x       pass
+botan_mlkem                  4.086485x    1.000x       pass
+openssl_mlkem                2.209348x    1.000x       pass
+wolfssl_mlkem                1.932864x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=12469.07
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+# latest
+
+UPDATE_REPOS=1
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] run=1 keygen=4215.08/5084.71 encaps=3473.26/5296.86 decaps=4181.66/5616.19 roundtrip=11728.50/16269.72
+[kyber_upstream_avx2] run=2 keygen=4170.21/5081.48 encaps=3464.76/5022.83 decaps=4257.35/5525.95 roundtrip=11760.42/16381.81
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] run=1 keygen=3941.67/5087.92 encaps=3473.08/5096.50 decaps=4197.05/5568.80 roundtrip=11745.39/15958.97
+[kyber_upstream_avx2_fair] run=2 keygen=4059.00/5584.87 encaps=3479.47/5212.06 decaps=4185.55/5601.08 roundtrip=11724.49/15839.85
+[mlkem_native] source_commit=0f6924149d0574e846bc953b191242675be690b7
+[mlkem_native] run=1 keygen=3978.88/5260.49 encaps=3469.74/5922.55 decaps=4381.09/7550.58 roundtrip=11897.71/18958.56
+[mlkem_native] run=2 keygen=4368.35/5423.47 encaps=3923.99/5670.82 decaps=4195.22/7536.97 roundtrip=12037.66/19431.31
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] run=1 keygen=3922.01/7076.09 encaps=3474.53/6680.73 decaps=4527.27/7616.16 roundtrip=11740.89/21698.65
+[pqclean_avx2] run=2 keygen=3930.29/6883.77 encaps=3466.65/7031.90 decaps=4247.20/7656.84 roundtrip=11788.09/21680.77
+[liboqs] source_commit=1208bb3cd8303f6da76630adb0d6533828f49a5a
+[liboqs] run=1 keygen=4379.44/6407.12 encaps=3860.41/6204.48 decaps=4664.18/8197.20 roundtrip=13080.40/20210.10
+[liboqs] run=2 keygen=4383.86/5784.20 encaps=3866.59/6182.87 decaps=4677.53/8369.73 roundtrip=13135.78/22851.89
+[boringssl] source_commit=f825229291043d674fffa6bad2086ebdc2a0b936
+[boringssl] run=1 keygen=3918.02/7496.68 encaps=3469.70/9603.23 decaps=4190.76/12914.12 roundtrip=11991.41/30069.26
+[boringssl] run=2 keygen=3923.26/7517.17 encaps=3462.44/9166.29 decaps=4510.39/12664.07 roundtrip=11748.36/28903.29
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=9395e5035ded041f29ab45b32f3b5494c10405b672b7a401035abcef66991df9
+[libcrux_rust] libcrux_product_latest_crate_version=0.0.13
+[libcrux_rust] run=1 keygen=4391.32/7923.54 encaps=3864.78/7875.45 decaps=4722.53/9260.47 roundtrip=13228.78/24773.29
+[libcrux_rust] run=2 keygen=4166.17/7391.65 encaps=3490.86/7237.34 decaps=4509.32/9199.34 roundtrip=12916.27/23771.43
+[libjade_mlkem768_avx2] libjade_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] run=1 keygen=3920.12/6014.18 encaps=3467.67/6146.15 decaps=4211.09/7842.25 roundtrip=11747.88/19637.65
+[libjade_mlkem768_avx2] run=2 keygen=3927.62/5753.62 encaps=3477.87/6005.88 decaps=4183.33/7854.75 roundtrip=12055.22/19585.01
+[botan_mlkem] botan_product_botan_commit=da08bb15a05eac9c0925f084979601ec95a68fd9
+[botan_mlkem] run=1 keygen=3921.62/11444.77 encaps=3486.82/12699.42 decaps=4472.61/22316.28 roundtrip=11779.24/48127.01
+[botan_mlkem] run=2 keygen=3916.23/11493.00 encaps=3481.82/12371.85 decaps=4192.24/22332.75 roundtrip=11718.32/47347.83
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] run=1 keygen=4376.03/16281.95 encaps=3881.38/4002.08 decaps=4731.80/7592.48 roundtrip=13185.21/27417.96
+[openssl_mlkem] run=2 keygen=3921.57/15074.38 encaps=3465.15/3953.06 decaps=4565.62/7409.07 roundtrip=12237.52/26735.60
+[wolfssl_mlkem] wolfssl_latest_verified=v5.9.6-stable
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] run=1 keygen=4198.35/6942.98 encaps=3695.51/6922.47 decaps=4185.43/8924.44 roundtrip=11833.02/23166.89
+[wolfssl_mlkem] run=2 keygen=3992.73/6904.40 encaps=3468.17/6932.88 decaps=4210.39/8953.17 roundtrip=12118.39/23157.65
+
+running verification suite... (attempt 1/3)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=2 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.390082x    1.000x       pass
+kyber_upstream_avx2_fair     1.354878x    1.000x       pass
+mlkem_native                 1.603897x    1.000x       pass
+pqclean_avx2                 1.843659x    1.000x       pass
+liboqs                       1.642573x    1.000x       pass
+boringssl                    2.484125x    1.000x       pass
+libcrux_rust                 1.856746x    1.000x       pass
+libjade_mlkem768_avx2        1.647796x    1.000x       pass
+botan_mlkem                  4.063181x    1.000x       pass
+openssl_mlkem                2.130124x    1.000x       pass
+wolfssl_mlkem                1.934105x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=11744.46
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+# strict
+
+[strict-1/2] verify against current comparator checkouts
+UPDATE_REPOS=0
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] run=1 keygen=4384.19/5150.75 encaps=3910.11/5119.57 decaps=4423.80/5528.19 roundtrip=12238.16/15947.65
+[kyber_upstream_avx2] run=2 keygen=4265.24/5097.12 encaps=3486.05/5030.03 decaps=4189.42/5557.38 roundtrip=12082.58/16217.28
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] run=1 keygen=4190.81/5657.94 encaps=3599.57/5637.85 decaps=4188.62/5647.34 roundtrip=13137.00/16268.61
+[kyber_upstream_avx2_fair] run=2 keygen=4030.33/5200.43 encaps=3472.36/5001.28 decaps=4205.83/5804.90 roundtrip=12436.83/16496.53
+[mlkem_native] source_commit=0f6924149d0574e846bc953b191242675be690b7
+[mlkem_native] run=1 keygen=3916.97/5279.55 encaps=3473.84/5688.82 decaps=4201.07/7550.06 roundtrip=11809.77/18560.36
+[mlkem_native] run=2 keygen=3921.39/5263.64 encaps=3482.14/5660.74 decaps=4178.92/7562.16 roundtrip=12062.78/18602.44
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] run=1 keygen=3924.08/6848.78 encaps=3491.27/6826.47 decaps=4253.12/7626.11 roundtrip=11747.66/21884.67
+[pqclean_avx2] run=2 keygen=3916.01/6774.30 encaps=3465.20/6706.90 decaps=4194.60/7450.62 roundtrip=11730.90/22854.54
+[liboqs] source_commit=1208bb3cd8303f6da76630adb0d6533828f49a5a
+[liboqs] run=1 keygen=3918.80/6182.63 encaps=3472.43/6161.75 decaps=4191.34/8208.80 roundtrip=11732.39/20336.25
+[liboqs] run=2 keygen=3919.17/6243.68 encaps=3520.40/6170.70 decaps=4186.45/8527.61 roundtrip=12034.74/20345.31
+[boringssl] source_commit=f825229291043d674fffa6bad2086ebdc2a0b936
+[boringssl] run=1 keygen=3916.58/7534.37 encaps=3844.70/9137.54 decaps=4183.60/12608.55 roundtrip=11745.09/28930.34
+[boringssl] run=2 keygen=3960.50/7569.95 encaps=3465.15/9410.53 decaps=4206.30/12255.85 roundtrip=11789.86/29372.06
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=9395e5035ded041f29ab45b32f3b5494c10405b672b7a401035abcef66991df9
+[libcrux_rust] libcrux_product_latest_crate_version=unchecked
+[libcrux_rust] run=1 keygen=3984.52/6729.08 encaps=3567.19/7092.53 decaps=4290.75/8633.49 roundtrip=11944.67/22309.90
+[libcrux_rust] run=2 keygen=3928.38/6966.79 encaps=3473.49/7371.72 decaps=4686.71/8524.39 roundtrip=12323.22/22271.24
+[libjade_mlkem768_avx2] libjade_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=unchecked
+[libjade_mlkem768_avx2] run=1 keygen=3924.09/5852.00 encaps=3470.29/6056.40 decaps=4388.52/7771.22 roundtrip=11765.57/19730.56
+[libjade_mlkem768_avx2] run=2 keygen=3932.01/5850.97 encaps=3509.18/6019.91 decaps=4189.37/7825.92 roundtrip=11752.82/19590.37
+[botan_mlkem] botan_product_botan_commit=da08bb15a05eac9c0925f084979601ec95a68fd9
+[botan_mlkem] run=1 keygen=4157.27/11756.00 encaps=3466.88/12380.59 decaps=4193.10/22382.39 roundtrip=11752.03/47176.60
+[botan_mlkem] run=2 keygen=3920.55/11861.09 encaps=3474.75/12371.06 decaps=4453.41/22461.90 roundtrip=11794.30/47237.64
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] run=1 keygen=4375.66/16418.15 encaps=3642.52/4386.96 decaps=4662.81/7979.51 roundtrip=13029.60/28985.78
+[openssl_mlkem] run=2 keygen=3956.16/16355.92 encaps=3466.02/4323.15 decaps=4186.57/8091.56 roundtrip=11763.87/27468.62
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] run=1 keygen=4362.14/7693.08 encaps=3607.00/7711.69 decaps=4194.83/9609.29 roundtrip=12188.91/23207.59
+[wolfssl_mlkem] run=2 keygen=3913.83/6908.58 encaps=3581.03/6910.60 decaps=4199.44/8577.65 roundtrip=11765.35/23049.88
+
+running verification suite... (attempt 1/2)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=1 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.322531x    1.000x       pass
+kyber_upstream_avx2_fair     1.281198x    1.000x       pass
+mlkem_native                 1.556717x    1.000x       pass
+pqclean_avx2                 1.905535x    1.000x       pass
+liboqs                       1.711673x    1.000x       pass
+boringssl                    2.477269x    1.000x       pass
+libcrux_rust                 1.837042x    1.000x       pass
+libjade_mlkem768_avx2        1.671923x    1.000x       pass
+botan_mlkem                  4.009722x    1.000x       pass
+openssl_mlkem                2.276987x    1.000x       pass
+wolfssl_mlkem                1.931075x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=12160.37
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+[strict-2/2] verify against latest comparator updates
+UPDATE_REPOS=1
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] run=1 keygen=3931.70/5644.06 encaps=3655.34/5510.32 decaps=4666.05/6122.51 roundtrip=13108.79/16744.64
+[kyber_upstream_avx2] run=2 keygen=4230.92/5072.41 encaps=3477.30/5066.08 decaps=4184.55/5529.37 roundtrip=12038.69/15895.70
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] run=1 keygen=3955.18/5163.00 encaps=3494.61/5521.09 decaps=4207.60/5633.41 roundtrip=11782.85/15887.54
+[kyber_upstream_avx2_fair] run=2 keygen=3913.19/5067.90 encaps=3467.75/5017.06 decaps=4184.38/5771.06 roundtrip=12852.59/15856.46
+[mlkem_native] source_commit=0f6924149d0574e846bc953b191242675be690b7
+[mlkem_native] run=1 keygen=3929.12/5593.64 encaps=3479.99/5668.77 decaps=4200.17/7558.15 roundtrip=11770.14/18949.91
+[mlkem_native] run=2 keygen=3920.04/5477.49 encaps=3459.59/6179.05 decaps=4194.30/7907.65 roundtrip=12094.90/18534.47
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] run=1 keygen=4339.45/7251.66 encaps=3526.19/6603.14 decaps=4242.60/7930.65 roundtrip=11838.48/22363.79
+[pqclean_avx2] run=2 keygen=3930.64/6733.52 encaps=3497.13/6570.99 decaps=4200.62/7753.66 roundtrip=11761.26/21512.29
+[liboqs] source_commit=1208bb3cd8303f6da76630adb0d6533828f49a5a
+[liboqs] run=1 keygen=4372.09/6463.52 encaps=3521.75/6880.50 decaps=4186.44/9145.79 roundtrip=11726.93/22540.45
+[liboqs] run=2 keygen=3925.80/6155.56 encaps=3700.70/6687.67 decaps=4542.45/8495.53 roundtrip=12009.62/20620.70
+[boringssl] source_commit=f825229291043d674fffa6bad2086ebdc2a0b936
+[boringssl] run=1 keygen=3943.47/7526.06 encaps=3858.26/9208.70 decaps=4255.12/13161.22 roundtrip=11852.42/29433.91
+[boringssl] run=2 keygen=4073.46/7450.19 encaps=3467.80/9171.81 decaps=4186.32/12298.43 roundtrip=11737.66/28997.63
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=9395e5035ded041f29ab45b32f3b5494c10405b672b7a401035abcef66991df9
+[libcrux_rust] libcrux_product_latest_crate_version=0.0.13
+[libcrux_rust] run=1 keygen=3923.73/6653.80 encaps=3481.37/7016.71 decaps=4179.66/8591.47 roundtrip=11744.67/22094.54
+[libcrux_rust] run=2 keygen=3917.23/6646.51 encaps=3469.72/6973.61 decaps=4208.59/8749.64 roundtrip=11753.68/22087.08
+[libjade_mlkem768_avx2] libjade_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] run=1 keygen=3919.19/6178.69 encaps=3459.22/6071.21 decaps=4534.68/7867.98 roundtrip=11722.91/20637.87
+[libjade_mlkem768_avx2] run=2 keygen=4152.91/6042.36 encaps=3496.05/6183.62 decaps=4651.76/7850.93 roundtrip=12896.98/19610.05
+[botan_mlkem] botan_product_botan_commit=da08bb15a05eac9c0925f084979601ec95a68fd9
+[botan_mlkem] run=1 keygen=3940.82/11520.49 encaps=3815.78/12298.05 decaps=4233.73/22448.22 roundtrip=11821.07/47172.60
+[botan_mlkem] run=2 keygen=3932.96/11546.93 encaps=3526.74/12298.38 decaps=4343.76/22771.65 roundtrip=11868.50/47530.89
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] run=1 keygen=3918.37/15552.05 encaps=3470.86/3980.13 decaps=4195.95/7352.87 roundtrip=11755.50/26913.12
+[openssl_mlkem] run=2 keygen=4142.53/15628.85 encaps=3473.68/4025.02 decaps=4227.13/7355.07 roundtrip=11731.37/27048.78
+[wolfssl_mlkem] wolfssl_latest_verified=v5.9.6-stable
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] run=1 keygen=3916.97/6885.69 encaps=3476.40/6897.31 decaps=4181.23/8625.64 roundtrip=12309.06/22832.49
+[wolfssl_mlkem] run=2 keygen=3919.55/6883.19 encaps=3483.29/6907.53 decaps=4206.48/8693.60 roundtrip=11725.91/22931.36
+
+running verification suite... (attempt 1/3)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=2 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.297957x    1.000x       pass
+kyber_upstream_avx2_fair     1.288550x    1.000x       pass
+mlkem_native                 1.570682x    1.000x       pass
+pqclean_avx2                 1.859176x    1.000x       pass
+liboqs                       1.818341x    1.000x       pass
+boringssl                    2.476954x    1.000x       pass
+libcrux_rust                 1.880201x    1.000x       pass
+libjade_mlkem768_avx2        1.634773x    1.000x       pass
+botan_mlkem                  3.997687x    1.000x       pass
+openssl_mlkem                2.297535x    1.000x       pass
+wolfssl_mlkem                1.904053x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=12573.74
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+verify_world_fastest_strict=PASS
+
+# strict-final
+
+[strict-1/2] verify against current comparator checkouts
+UPDATE_REPOS=0
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] run=1 keygen=3971.10/5451.73 encaps=3522.30/5062.94 decaps=4241.54/5555.43 roundtrip=11856.49/16012.83
+[kyber_upstream_avx2] run=2 keygen=3917.25/5080.15 encaps=3489.17/5014.87 decaps=4200.70/5741.98 roundtrip=11732.25/16007.97
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] run=1 keygen=3918.89/5077.23 encaps=3463.16/5086.77 decaps=4240.84/5524.63 roundtrip=11755.40/15875.17
+[kyber_upstream_avx2_fair] run=2 keygen=3920.62/5072.43 encaps=3465.70/5101.65 decaps=4195.81/5541.76 roundtrip=11750.86/15913.24
+[mlkem_native] source_commit=0f6924149d0574e846bc953b191242675be690b7
+[mlkem_native] run=1 keygen=3919.75/5288.41 encaps=3475.53/5697.50 decaps=4438.43/7582.42 roundtrip=11777.27/18859.15
+[mlkem_native] run=2 keygen=4162.95/5272.40 encaps=3464.81/5656.32 decaps=4208.78/7547.14 roundtrip=12300.10/18563.21
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] run=1 keygen=4192.36/6900.86 encaps=3815.81/7095.12 decaps=4214.53/7623.25 roundtrip=11751.56/21893.29
+[pqclean_avx2] run=2 keygen=4054.55/6841.62 encaps=3463.18/6701.12 decaps=4219.73/7885.83 roundtrip=12090.32/21353.62
+[liboqs] source_commit=1208bb3cd8303f6da76630adb0d6533828f49a5a
+[liboqs] run=1 keygen=3932.51/5864.51 encaps=3557.78/6249.87 decaps=4248.58/8525.92 roundtrip=11914.52/20761.50
+[liboqs] run=2 keygen=4021.14/5807.33 encaps=3527.19/6237.05 decaps=4231.00/8462.14 roundtrip=11916.30/20468.06
+[boringssl] source_commit=f825229291043d674fffa6bad2086ebdc2a0b936
+[boringssl] run=1 keygen=4352.07/7603.60 encaps=3595.33/9163.75 decaps=4260.81/12260.55 roundtrip=12209.76/29005.87
+[boringssl] run=2 keygen=3928.07/7434.86 encaps=3475.51/9276.60 decaps=4429.86/12506.14 roundtrip=11756.85/29346.68
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=9395e5035ded041f29ab45b32f3b5494c10405b672b7a401035abcef66991df9
+[libcrux_rust] libcrux_product_latest_crate_version=unchecked
+[libcrux_rust] run=1 keygen=3919.95/6704.48 encaps=3508.60/6963.65 decaps=4216.41/8382.13 roundtrip=11812.02/22123.82
+[libcrux_rust] run=2 keygen=3946.48/6663.48 encaps=3463.61/6961.09 decaps=4193.36/8356.08 roundtrip=11772.38/22156.30
+[libjade_mlkem768_avx2] libjade_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=unchecked
+[libjade_mlkem768_avx2] run=1 keygen=3960.37/6082.19 encaps=3522.05/6010.60 decaps=4240.20/7823.08 roundtrip=11889.79/19573.71
+[libjade_mlkem768_avx2] run=2 keygen=4143.93/6147.21 encaps=3743.03/5963.89 decaps=4209.44/7837.19 roundtrip=12227.60/19684.18
+[botan_mlkem] botan_product_botan_commit=da08bb15a05eac9c0925f084979601ec95a68fd9
+[botan_mlkem] run=1 keygen=3918.09/12009.11 encaps=3490.40/12468.71 decaps=4175.28/22681.07 roundtrip=11971.92/47223.94
+[botan_mlkem] run=2 keygen=3917.48/11446.62 encaps=3473.73/12726.09 decaps=4216.01/22985.31 roundtrip=11764.83/47572.00
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] run=1 keygen=3919.18/15830.88 encaps=3462.58/4298.32 decaps=4610.06/7569.42 roundtrip=11789.36/26785.21
+[openssl_mlkem] run=2 keygen=4277.61/15341.37 encaps=3471.09/3926.23 decaps=4220.82/7627.29 roundtrip=11995.88/26954.10
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] run=1 keygen=3923.26/6908.21 encaps=3462.41/6965.28 decaps=4215.78/8612.47 roundtrip=12039.46/23194.06
+[wolfssl_mlkem] run=2 keygen=3922.97/6910.08 encaps=3485.16/6903.50 decaps=4197.28/8604.69 roundtrip=11747.46/23118.19
+
+running verification suite... (attempt 1/2)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=1 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.357461x    1.000x       pass
+kyber_upstream_avx2_fair     1.352338x    1.000x       pass
+mlkem_native                 1.554254x    1.000x       pass
+pqclean_avx2                 1.813905x    1.000x       pass
+liboqs                       1.730094x    1.000x       pass
+boringssl                    2.434744x    1.000x       pass
+libcrux_rust                 1.877517x    1.000x       pass
+libjade_mlkem768_avx2        1.627784x    1.000x       pass
+botan_mlkem                  3.993636x    1.000x       pass
+openssl_mlkem                2.259355x    1.000x       pass
+wolfssl_mlkem                1.946963x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=11794.37
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+[strict-2/2] verify against latest comparator updates
+UPDATE_REPOS=1
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] run=1 keygen=4394.89/5302.65 encaps=3568.31/5083.69 decaps=4342.41/5507.02 roundtrip=12223.08/15823.62
+[kyber_upstream_avx2] run=2 keygen=4343.73/5103.22 encaps=3486.48/5315.62 decaps=4434.79/5535.80 roundtrip=12156.11/15925.98
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] run=1 keygen=4113.15/5148.58 encaps=3479.02/5148.98 decaps=4170.91/5551.65 roundtrip=11733.05/15822.58
+[kyber_upstream_avx2_fair] run=2 keygen=3931.84/5072.91 encaps=3477.33/4999.28 decaps=4186.80/5572.47 roundtrip=11724.30/15891.39
+[mlkem_native] source_commit=0f6924149d0574e846bc953b191242675be690b7
+[mlkem_native] run=1 keygen=3938.38/5284.35 encaps=3474.16/5683.18 decaps=4248.76/7549.67 roundtrip=11758.26/18563.97
+[mlkem_native] run=2 keygen=3980.66/5277.69 encaps=3477.95/5663.41 decaps=4204.44/7916.43 roundtrip=11803.09/18603.05
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] run=1 keygen=3943.57/7151.79 encaps=3520.80/6732.12 decaps=4573.43/7523.72 roundtrip=12185.12/21785.69
+[pqclean_avx2] run=2 keygen=4379.02/6737.23 encaps=3863.13/7082.90 decaps=4613.63/7592.64 roundtrip=12060.88/21989.29
+[liboqs] source_commit=1208bb3cd8303f6da76630adb0d6533828f49a5a
+[liboqs] run=1 keygen=3912.42/5830.99 encaps=3460.37/6214.53 decaps=4215.24/8265.55 roundtrip=11711.87/20405.88
+[liboqs] run=2 keygen=3924.14/5760.38 encaps=3484.95/6179.56 decaps=4198.03/8189.36 roundtrip=11735.52/20179.42
+[boringssl] source_commit=f825229291043d674fffa6bad2086ebdc2a0b936
+[boringssl] run=1 keygen=4392.44/7526.65 encaps=3622.21/9152.44 decaps=4205.50/12817.14 roundtrip=12028.04/29541.69
+[boringssl] run=2 keygen=4256.16/7540.23 encaps=3459.20/9339.52 decaps=4195.26/12351.91 roundtrip=11764.70/29275.86
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=9395e5035ded041f29ab45b32f3b5494c10405b672b7a401035abcef66991df9
+[libcrux_rust] libcrux_product_latest_crate_version=0.0.13
+[libcrux_rust] run=1 keygen=3924.12/6811.84 encaps=3457.60/7015.12 decaps=4573.28/8076.94 roundtrip=11980.28/22155.05
+[libcrux_rust] run=2 keygen=4149.02/6722.74 encaps=3478.82/6988.50 decaps=4179.07/8153.52 roundtrip=11730.55/21973.82
+[libjade_mlkem768_avx2] libjade_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=c9d8d2900b3c9fde6b343d297aa939cad3fa618f
+[libjade_mlkem768_avx2] run=1 keygen=3938.40/5769.36 encaps=3456.73/6000.77 decaps=4574.60/7803.08 roundtrip=11753.38/19937.64
+[libjade_mlkem768_avx2] run=2 keygen=3927.01/5814.08 encaps=3478.89/5990.44 decaps=4193.65/7827.75 roundtrip=11731.61/19842.06
+[botan_mlkem] botan_product_botan_commit=da08bb15a05eac9c0925f084979601ec95a68fd9
+[botan_mlkem] run=1 keygen=4083.69/11574.00 encaps=3618.05/12351.25 decaps=4192.94/22665.01 roundtrip=12590.53/47619.61
+[botan_mlkem] run=2 keygen=3914.34/11528.95 encaps=3629.95/12318.11 decaps=4181.34/22592.01 roundtrip=11880.86/47054.59
+[openssl_mlkem] source_commit=9f08dad1be856454f2f0efa69ea1defeea26d00f
+[openssl_mlkem] run=1 keygen=4044.82/16460.92 encaps=3475.58/4357.91 decaps=4188.27/7512.10 roundtrip=12177.11/27258.92
+[openssl_mlkem] run=2 keygen=3917.03/15379.68 encaps=3464.86/3981.05 decaps=4359.03/7480.48 roundtrip=11907.91/27471.32
+[wolfssl_mlkem] wolfssl_latest_verified=v5.9.6-stable
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] run=1 keygen=3913.64/6905.84 encaps=3468.34/6925.45 decaps=4257.96/8590.89 roundtrip=11730.82/23080.44
+[wolfssl_mlkem] run=2 keygen=3914.56/6891.63 encaps=3455.63/6933.52 decaps=4447.19/8580.89 roundtrip=11750.25/23232.37
+
+running verification suite... (attempt 1/3)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=2 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.302324x    1.000x       pass
+kyber_upstream_avx2_fair     1.351984x    1.000x       pass
+mlkem_native                 1.577457x    1.000x       pass
+pqclean_avx2                 1.805452x    1.000x       pass
+liboqs                       1.730909x    1.000x       pass
+boringssl                    2.472080x    1.000x       pass
+libcrux_rust                 1.861127x    1.000x       pass
+libjade_mlkem768_avx2        1.693835x    1.000x       pass
+botan_mlkem                  3.868771x    1.000x       pass
+openssl_mlkem                2.272377x    1.000x       pass
+wolfssl_mlkem                1.972347x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=12189.60
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+verify_world_fastest_strict=PASS

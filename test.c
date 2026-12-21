@@ -670,14 +670,51 @@ static void check_avx2_ntt_stages(const poly256 source) {
   }
 }
 
+/* Check all four packed products against the scalar pair formula, including
+ * the largest 12-bit wire coefficient. Each right lane visits all residues. */
+static void test_avx2_encrypt_products(void) {
+  poly256 a[K][K], t[K], b[K], u[K], v;
+  uint64_t state = UINT64_C(0x6d6f6e742d646f74);
+  ensure_ntt_roots();
+  for (int fixture = 0; fixture < Q; fixture++) {
+    for (int j = 0; j < K; j++) {
+      for (int i = 0; i < N; i++) {
+        b[j][i] = (int16_t)((fixture + i * 17 + j * 29) % Q);
+        for (int row = 0; row < K; row++) {
+          a[row][j][i] = fixture == 0 ? Q - 1 :
+              (int16_t)(test_ntt_tail_next_u64(&state) % Q);
+        }
+        t[j][i] = fixture == 0 ? 4095 :
+            (int16_t)(test_ntt_tail_next_u64(&state) & 4095);
+      }
+    }
+    ntt_mul_acc4_madd_avx2(a, t, b, u, v);
+    for (int row = 0; row <= K; row++) {
+      poly256 expected = {0};
+      for (int j = 0; j < K; j++) {
+        ntt_mul_add(row == K ? t[j] : a[row][j], b[j], expected);
+      }
+      assert(memcmp(expected, row == K ? v : u[row], sizeof expected) == 0);
+    }
+  }
+}
+
 static void test_avx2_ntt_canonicalize(void) {
-  poly256 values;
+  poly256 values, reduced;
   for (int start = INT16_MIN; start <= INT16_MAX; start += N) {
     for (int i = 0; i < N; i++) values[i] = (int16_t)(start + i);
+    /* The inverse can postpone reduction for three levels only if this
+     * operation restores the bound, including for negative multiples of Q. */
+    for (int i = 0; i < N; i += 16) {
+      __m256i x = _mm256_loadu_si256((const __m256i *)(values + i));
+      _mm256_storeu_si256((__m256i *)(reduced + i), ntt_barrett_reduce_i16x16(x));
+    }
     ntt_canonicalize_signed_avx2(values);
     for (int i = 0; i < N; i++) {
       int r = (start + i) % Q;
       assert(values[i] == (r < 0 ? r + Q : r));
+      assert(0 <= reduced[i] && reduced[i] <= Q);
+      assert(reduced[i] % Q == values[i]);
     }
   }
 }
@@ -687,6 +724,11 @@ static void check_simd_ntt(const poly256 source) {
   poly256 expected, actual;
 #if !(defined(__AVX512F__) && defined(__AVX512BW__))
   check_avx2_ntt_stages(source);
+  /* Exercise the lazy inverse on canonical boundary values directly. */
+  ntt_inv(source, actual);
+  for (int i = 0; i < N; i++) assert(0 <= actual[i] && actual[i] < Q);
+  test_ntt_scalar_reference(actual, expected);
+  assert(memcmp(expected, source, sizeof expected) == 0);
 #endif
   test_ntt_scalar_reference(source, expected);
   ntt(source, actual);
@@ -892,6 +934,27 @@ static void test_sample_ntt_parse_case(const uint8_t stream[504],
   assert(memcmp(actual.after, expected.after, sizeof(actual.after)) == 0);
   assert(memcmp(actual.values, expected.values,
                 (size_t)actual_count * sizeof(actual.values[0])) == 0);
+}
+
+/* The first Keccak lane belongs to H(pk). Each other lane produces
+ * exactly 21 words per rate, including a final unpaired word. */
+static void test_hash_matrix_x3_store_block(void) {
+  uint64_t stream[3][63] = {{0}};
+  __m256i st[25];
+
+  for (int block = 0; block < 3; block++) {
+    for (int word = 0; word < 25; word++) {
+      uint64_t tag = (uint64_t)(block * 100 + word);
+      st[word] = _mm256_set_epi64x(3000 + tag, 2000 + tag, 1000 + tag, tag);
+    }
+    hash_matrix_x3_store_block(stream, block, st);
+  }
+  for (int lane = 0; lane < 3; lane++) {
+    for (int i = 0; i < 63; i++) {
+      uint64_t expected = (uint64_t)((lane + 1) * 1000 + (i / 21) * 100 + i % 21);
+      assert(stream[lane][i] == expected);
+    }
+  }
 }
 
 static void test_sample_ntt_parse_stream_avx2(void) {
@@ -1622,6 +1685,7 @@ int main(void) {
   test_decaps_hash_tail_noise6_gcc_avx512();
 #endif
 #if defined(__AVX2__)
+  test_hash_matrix_x3_store_block();
   test_sample_ntt_parse_stream_avx2();
   test_sample_ntt_cmpgt_epi16_avx2();
 #if defined(__AVX512F__)
@@ -1645,6 +1709,7 @@ int main(void) {
 #else
   test_avx2_ntt_mont_factors();
   test_avx2_ntt_canonicalize();
+  test_avx2_encrypt_products();
 #endif
   test_simd_ntt_against_scalar();
 #endif

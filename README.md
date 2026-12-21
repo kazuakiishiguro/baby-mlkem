@@ -2,8 +2,8 @@
 
 An ML-KEM-768 (FIPS 203) implementation written from scratch in one C
 translation unit: `baby-mlkem.c`. No external libraries and no generated code.
-The product artifact references only `memcpy` and `bcmp`, so it links into a
-freestanding image with those two symbols.
+The Clang builds measured here need only `memcpy` for native and `memcpy`
+and `memset` for AVX2 in a freestanding image.
 
 The same source builds three ways, selected by the compiler flags:
 
@@ -17,69 +17,60 @@ Other targets (RISC-V, AArch64) cross-compile from the same file; on any
 non-x86 target the scalar reductions switch to a 40-bit reciprocal
 automatically (see "Portability" below).
 
-## Verified results (2026-12-04, this branch)
+## Verified results
 
-Speed and size against every comparator that builds in this environment. Speed
-is the median of two runs of 600 iterations with the CPU pinned to core 0,
-`bench_productc` (product artifact, caches disabled) against each comparator's
-own normalized product benchmark. `local` is this implementation; lower is
-better.
+### ML-KEM-768 roundtrip speed (2026-12-21)
 
-### Roundtrip speed
+On one AMD Ryzen Threadripper 7980X, baby-mlkem completed the roundtrip
+faster in all **220 native pairs and 220 AVX2 pairs**. The comparison covers
+ten projects and eleven configurations. Kyber appears twice with different
+compiler flags. The local product uses Clang 18.1.3 with internal caches
+disabled. Each roundtrip generates a key, encapsulates, decapsulates and
+checks the shared secret.
 
-Each row is one paired run (local first) and the speedup is the comparator's
-time divided by the local time.  The first seven were also measured in the
-opposite order; the medians are in
-`benchmarks/2026-12-04-full-gate/paired_two_orders.log` (Kyber 1.36x,
-mlkem-native 1.57x, PQClean AVX2 1.83x, liboqs 1.72x, BoringSSL 2.44x,
-OpenSSL 2.27x).
+Times are medians in nanoseconds for the native build. Speedups are geometric
+means of paired comparator/local times with 95% bootstrap intervals. Each
+configuration had four warmups and 20 alternating pairs of 600 iterations
+on CPU 0. The AVX2 profile ran on the same processor.
 
-| Comparator | local (ns) | comparator (ns) | speedup |
-| --- | ---: | ---: | ---: |
-| Kyber reference (AVX2) | 11,689 | 15,980 | **1.37x** |
-| mlkem-native | 11,715 | 18,538 | **1.58x** |
-| PQClean (AVX2) | 11,695 | 22,058 | **1.89x** |
-| PQClean (clean C, same build) | 11,695 | 113,259 | **9.68x** |
-| liboqs | 11,780 | 20,326 | **1.73x** |
-| BoringSSL | 11,692 | 29,017 | **2.48x** |
-| OpenSSL | 11,688 | 26,575 | **2.27x** |
-| libcrux (0.0.13) | 11,690 | 22,424 | **1.92x** |
-| libjade | 11,748 | 21,144 | **1.80x** |
-| Botan | 11,740 | 76,294 | **6.50x** |
+| Comparator | Native local (ns) | Native comparator (ns) | Native speedup (95% CI) | AVX2 speedup (95% CI) |
+| --- | ---: | ---: | ---: | ---: |
+| Kyber AVX2 | 11,829 | 15,972 | 1.3500x (1.3376–1.3633) | 1.2956x (1.2827–1.3092) |
+| Kyber AVX2, matched flags | 11,756 | 16,110 | 1.3561x (1.3359–1.3770) | 1.3968x (1.3371–1.4786) |
+| mlkem-native | 11,851 | 18,581 | 1.5725x (1.5556–1.5892) | 1.4588x (1.3711–1.5523) |
+| PQClean AVX2 | 11,868 | 21,715 | 1.8228x (1.8003–1.8444) | 1.3382x (1.3297–1.3471) |
+| liboqs | 12,114 | 20,361 | 1.6790x (1.6481–1.7069) | 1.5754x (1.5593–1.5917) |
+| BoringSSL | 11,760 | 29,103 | 2.4562x (2.4272–2.4785) | 2.2535x (2.2409–2.2641) |
+| libcrux 0.0.13 | 11,760 | 22,118 | 1.8776x (1.8646–1.8956) | 1.7226x (1.7126–1.7311) |
+| libjade AVX2 | 11,767 | 19,768 | 1.6647x (1.6385–1.6843) | 1.2873x (1.2784–1.2957) |
+| Botan | 12,062 | 48,027 | 3.9988x (3.9294–4.0696) | 2.9418x (2.8076–3.0915) |
+| OpenSSL EVP | 11,790 | 26,849 | 2.2684x (2.2423–2.2963) | 1.7324x (1.7098–1.7515) |
+| wolfSSL 5.9.6 | 11,805 | 23,067 | 1.9417x (1.9280–1.9562) | 1.3724x (1.3577–1.3874) |
 
-Measured on 2026-12-04 (and on 2026-12-11 for libcrux, libjade and Botan),
-600 iterations, one CPU pinned, after the constant-time decapsulation change.
-Comparator revisions, the conditions and the raw logs are in
-`benchmarks/2026-12-04-full-gate/`; the earlier table (which did not pay for the
-unconditional rejection key) is kept there as the previous record.
+The [native report](benchmarks/2026-12-21-speed/README.md) passed all 44
+checks. Its executable was byte-identical after the AVX2 changes.
+The [new AVX2 report](benchmarks/2026-12-21-encapsulation/README.md) passed
+43 of 44 checks. Against v1.0.8, median AVX2 encapsulation time fell **8.56%**
+from 4,355 to 3,982 ns in a direct comparison.
 
-Every comparator is slower than this implementation, by 1.37x to 9.68x, and that
-already includes paying for the unconditional rejection key.  All ten gate
-configurations (nine projects; Kyber is entered twice, once with the comparator's
-own flags and once with ours) were rebuilt or measured here, three of them
-needing explicit work: Botan's cache
-audit is bypassed with `BOTAN_SKIP_CACHE_AUDIT=1` and its benchmark adapter was
-updated to the current internal KEM-options API; libcrux is measured at 0.0.13
-with the `unsafe_op_in_unsafe_fn` lint allowed; and libjade is measured from a
-checkout of `formosa-libjade` at the commit the harness pins, whose committed
-assembly, header and Jasmin source match the expected SHA-256 values.
-
-The current record is `benchmarks/2026-12-04-full-gate/`; the previous
-verification run, taken before the constant-time change, is in
-`benchmarks/2026-12-03-world-fastest-verification/`.
+**AVX2 encapsulation with a loaded OpenSSL key remains inconclusive.**
+Each implementation won 10 of 20 pairs. A longer run also gave a confidence
+interval spanning 1 (1.0099x, 95% CI 0.9909–1.0345). When both APIs took
+serialized keys in a separate run, the local product took 3,969 ns versus
+13,676 ns for OpenSSL. These results apply to this host and workload.
+They do not establish a worldwide ranking.
 
 ### Primary object size
 
-Primary object bytes of the normalized product (code + read-only data, no
-unwind tables), measured with `scripts/measure_product_size.sh`. The comparator
-numbers are from the 2026-11-18 refresh; this implementation's product is
-re-measured on this branch and is 1,066 bytes *smaller* in the AVX2 profile than
-when that table was taken (`45,032 -> 43,766`), so the margins below are
-conservative.
+The size comparison uses code and read-only data from the normalized
+product object, excluding unwind tables. Comparator sizes come from the
+[2026-11-18 measurements](benchmarks/2026-11-18-current-comparator-refresh/).
+The [local sizes](benchmarks/2026-12-21-encapsulation/README.md#object-size)
+were measured again on December 21. This table excludes wolfSSL.
 
 | Comparator | AVX2-only | native |
 | --- | ---: | ---: |
-| **baby-mlkem** | **43,898** | **51,201** |
+| **baby-mlkem** | **41,776** | **51,201** |
 | mlkem-native | 51,325 | 51,244 |
 | OpenSSL | 59,794 | 118,277 |
 | Kyber reference | 62,970 | 61,032 |
@@ -91,12 +82,8 @@ conservative.
 | libcrux | 142,302 | 137,086 |
 | Botan | 172,308 | 204,536 |
 
-So the artifact is the smallest of the set in both profiles: 43,898 bytes in
-the AVX2 profile and 51,201 in the native one, i.e. 7,427 and 43 bytes smaller
-than mlkem-native.  The constant-time decapsulation of 2026-12-04 still costs
-about 1.1 KB of code, but moving its comparison and selection loops out of line
-with `minsize` recovered it: the roundtrip is 0.5 % slower than before that
-change, and the artifact is back under the previous size.
+The local artifact is the smallest in this table. It is 9,549 bytes smaller
+than the recorded mlkem-native AVX2 object and 43 bytes smaller for native.
 
 ## Build and test
 
@@ -219,31 +206,23 @@ Two checks produce byte-exact outputs that a downstream user can verify:
 
 ## Verification gates
 
-`AGENT.md` defines what counts as evidence in this repository. The gates are:
+The [measurement record](benchmarks/2026-12-21-speed/README.md) includes a
+setup script for the comparator checkouts and the Rust dependency lockfile.
+After setup, run the checks from [AGENT.md](AGENT.md) in Bash.
 
-```sh
+```bash
+export PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0
 make clean && make test
-PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0 \
+make test-product
+./scripts/verify_world_fastest.sh 600 2
+UPDATE_REPOS=1 MAX_RETRIES=2 RETRY_LABELS=kyber_upstream_avx2,kyber_upstream_avx2_fair \
   ./scripts/verify_world_fastest.sh 600 2
-PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0 \
-  ./scripts/verify_world_fastest_strict.sh 600 2
+./scripts/verify_world_fastest_strict.sh 600 2
 ```
 
-`scripts/` builds each comparator from source at the revision recorded under
-`benchmarks/`, normalizes it to the same product interface, and measures both
-sides in alternating order.  `benchmarks/2026-12-04-full-gate/` holds the
-current run, one log per comparator plus the two-order medians;
-`benchmarks/2026-12-03-world-fastest-verification/` is the earlier run, before
-the constant-time change.
-
-Notes for reproducing in a restricted environment:
-
-- the comparator checkouts default to `/tmp`; set `KYBER_DIR`, `PQCLEAN_DIR`,
-  `LIBOQS_DIR`, `BORINGSSL_DIR`, `OPENSSL_DIR`, `BOTAN_DIR`,
-  `MLKEM_NATIVE_DIR`, `LIBCRUX_BENCH_DIR` and `LIBJADE_DIST_ROOT` to a persistent
-  directory if `/tmp` is volatile;
-- libcrux needs a writable `CARGO_HOME` (the crates.io cache is written there);
-- the comparator audit needs `ripgrep` on `PATH`.
+The strict script repeats the standard and upstream comparisons in sequence.
+Both check roundtrip medians. The longer reports above also test each
+operation separately. Set `BENCH_REPORT_DIR` to keep every gate attempt.
 
 ## Portability
 

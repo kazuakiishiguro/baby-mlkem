@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Added wolfSSL 5.9.6 to the speed comparisons, with source digest,
+  ACVP and assembly dispatch checks. Updated the Botan, libjade,
+  libcrux and mlkem-native builds.
+- Reused benchmark binaries across alternating pairs, checked upstream
+  revisions before reporting updates and compared roundtrip ratios before
+  display rounding. Added offline regression tests to CI.
+- Recorded the [v1.0.8 baseline](benchmarks/2026-12-21-speed/README.md)
+  for eleven configurations. Included the AVX2 encapsulation loss against
+  OpenSSL EVP and a separate comparison with serialized keys.
+- Optimized AVX2 matrix sampling, polynomial products and the inverse NTT.
+  [Direct measurements](benchmarks/2026-12-21-encapsulation/README.md)
+  on a Threadripper 7980X show an 8.56% drop in median encapsulation time
+  and 2,122 fewer bytes in the product object’s code and read-only data.
+  The comparison against OpenSSL with a loaded key remains inconclusive.
+
 ## 1.0.8 — 2026-12-20
 
 - Corrected two gaps in the AVX2 verification model. The forward proofs now

@@ -1,0 +1,14 @@
+artifact=./baby_mlkem768_product.o
+artifact_sha256=0af2b4a67b444376117c014b53ab69ad51fa268a976b95d05b5fdddf0461332b
+artifact_file_bytes=70024
+required_symbols=baby_mlkem768_keypair_derand baby_mlkem768_encaps_derand baby_mlkem768_decaps
+undefined_symbol_count=2
+code_bytes=38624
+readonly_data_bytes=5274
+unwind_bytes=0
+exception_table_bytes=0
+primary_bytes=43898
+initialized_writable_bytes=0
+zero_fill_bytes=26596
+writable_bytes=26596
+max_stack_bytes=unmeasured

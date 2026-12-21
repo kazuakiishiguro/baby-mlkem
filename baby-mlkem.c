@@ -4365,12 +4365,26 @@ static inline __m256i ntt_add_canonical_i16x16(__m256i a, __m256i b) {
   return _mm256_sub_epi16(sum, _mm256_and_si256(ge_q, q));
 }
 
+/* A Montgomery product of a signed word and a centered factor is in
+ * (-Q,Q). Adding Q only to the negative lanes restores canonical form. */
+static inline __m256i ntt_mont_canonical_i16x16(__m256i x) {
+  return _mm256_add_epi16(x, _mm256_and_si256(
+      _mm256_srai_epi16(x, 15), MLKEM_AVX2_SET1_Q_I16()));
+}
+
+static inline void ntt_inv_mont_pair_lazy_i16x16(
+    __m256i a, __m256i b, __m256i zeta_lo, __m256i zeta_hi,
+    __m256i *sum, __m256i *product) {
+  *sum = _mm256_add_epi16(a, b);
+  *product = ntt_mont_mul_precomp_i16x16(
+      _mm256_sub_epi16(b, a), zeta_lo, zeta_hi);
+}
+
 static inline void ntt_inv_mont_pair_i16x16(
     __m256i a, __m256i b, __m256i zeta_lo, __m256i zeta_hi,
     __m256i *sum, __m256i *product) {
-  *sum = ntt_barrett_reduce_i16x16(_mm256_add_epi16(a, b));
-  *product = ntt_mont_mul_precomp_i16x16(
-      _mm256_sub_epi16(b, a), zeta_lo, zeta_hi);
+  ntt_inv_mont_pair_lazy_i16x16(a, b, zeta_lo, zeta_hi, sum, product);
+  *sum = ntt_barrett_reduce_i16x16(*sum);
 }
 
 /* GCC benefits from keeping inverse l4-l6 in one 128-coefficient block. The
@@ -4439,51 +4453,50 @@ static inline void ntt_inv_mont_tail_l4_l6_block_avx2(
 #endif
 
 static void ntt_inv_mont_before_final_avx2(poly256 f) {
+  /* Start from canonical inputs. The sum or difference at each of three
+   * consecutive levels is bounded in absolute value by 2Q, 4Q, then 8Q
+   * (<32768). Montgomery products stay in (-Q,Q). Barrett reduction at
+   * levels three and six puts each sum in [0,Q], including Q for some
+   * negative multiples. GCC also reduces the fourth and fifth levels.
+   *
+   * The length-2, 4 and 8 butterflies stay within each 32-word block.
+   * Keep the intermediate sums and products in registers. The low and
+   * high 128-bit halves cover separate groups of 16 coefficients. */
   for (int start = 0, i = 0; start < N; start += 32, i++) {
-    __m256i a = load_i16x2_oct_avx2(
-        f + start, f + start + 4, f + start + 8, f + start + 12,
-        f + start + 16, f + start + 20, f + start + 24, f + start + 28);
-    __m256i b = load_i16x2_oct_avx2(
-        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
-        f + start + 18, f + start + 22, f + start + 26, f + start + 30);
+    __m256i x = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(f + start));
+    __m256i y = _mm256_loadu_si256(
+        (const __m256i *)(const void *)(f + start + 16));
+    __m256i lo = _mm256_permute2x128_si256(x, y, 0x20);
+    __m256i hi = _mm256_permute2x128_si256(x, y, 0x31);
+    /* Separate even and odd pairs of coefficients in each half. */
+    __m256i a = _mm256_castps_si256(_mm256_shuffle_ps(
+        _mm256_castsi256_ps(lo), _mm256_castsi256_ps(hi), 0x88));
+    __m256i b = _mm256_castps_si256(_mm256_shuffle_ps(
+        _mm256_castsi256_ps(lo), _mm256_castsi256_ps(hi), 0xdd));
     __m256i sum, product;
-    ntt_inv_mont_pair_i16x16(
+    ntt_inv_mont_pair_lazy_i16x16(
         a, b, MLKEM_INV_MONT_LO(0, i), MLKEM_INV_MONT_HI(0, i),
         &sum, &product);
-    store_i16x2_oct_avx2(
-        f + start, f + start + 4, f + start + 8, f + start + 12,
-        f + start + 16, f + start + 20, f + start + 24, f + start + 28,
-        sum);
-    store_i16x2_oct_avx2(
-        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
-        f + start + 18, f + start + 22, f + start + 26, f + start + 30,
-        product);
-  }
 
-  for (int start = 0, i = 0; start < N; start += 32, i++) {
-    __m256i a = load_i16x4_quad_avx2(
-        f + start, f + start + 8, f + start + 16, f + start + 24);
-    __m256i b = load_i16x4_quad_avx2(f + start + 4, f + start + 12,
-                                     f + start + 20, f + start + 28);
-    __m256i sum, product;
-    ntt_inv_mont_pair_i16x16(
+    /* Join each sum to its product, then split the length-4 inputs. */
+    lo = _mm256_unpacklo_epi32(sum, product);
+    hi = _mm256_unpackhi_epi32(sum, product);
+    a = _mm256_unpacklo_epi64(lo, hi);
+    b = _mm256_unpackhi_epi64(lo, hi);
+    ntt_inv_mont_pair_lazy_i16x16(
         a, b, MLKEM_INV_MONT_LO(1, i), MLKEM_INV_MONT_HI(1, i),
         &sum, &product);
-    store_i16x4_quad_avx2(f + start, f + start + 8, f + start + 16,
-                          f + start + 24, sum);
-    store_i16x4_quad_avx2(f + start + 4, f + start + 12, f + start + 20,
-                          f + start + 28, product);
-  }
 
-  for (int start = 0, i = 0; start < N; start += 32, i++) {
-    __m256i a = load_i16x8_pair(f + start, f + start + 16);
-    __m256i b = load_i16x8_pair(f + start + 8, f + start + 24);
-    __m256i sum, product;
+    a = _mm256_unpacklo_epi64(sum, product);
+    b = _mm256_unpackhi_epi64(sum, product);
     ntt_inv_mont_pair_i16x16(
         a, b, MLKEM_INV_MONT_LO(2, i), MLKEM_INV_MONT_HI(2, i),
         &sum, &product);
-    store_i16x8_pair(f + start, f + start + 16, sum);
-    store_i16x8_pair(f + start + 8, f + start + 24, product);
+    _mm256_storeu_si256((__m256i *)(void *)(f + start),
+                        _mm256_permute2x128_si256(sum, product, 0x20));
+    _mm256_storeu_si256((__m256i *)(void *)(f + start + 16),
+                        _mm256_permute2x128_si256(sum, product, 0x31));
   }
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -4503,8 +4516,9 @@ static void ntt_inv_mont_before_final_avx2(poly256 f) {
         __m256i b = _mm256_loadu_si256(
             (const __m256i *)(const void *)(f + start + length + j));
         __m256i sum, product;
-        ntt_inv_mont_pair_i16x16(a, b, zeta_lo, zeta_hi,
-                                 &sum, &product);
+        ntt_inv_mont_pair_lazy_i16x16(a, b, zeta_lo, zeta_hi,
+                                       &sum, &product);
+        if (level == 5) sum = ntt_barrett_reduce_i16x16(sum);
         _mm256_storeu_si256((__m256i *)(void *)(f + start + j), sum);
         _mm256_storeu_si256(
             (__m256i *)(void *)(f + start + length + j), product);
@@ -4516,11 +4530,11 @@ static void ntt_inv_mont_before_final_avx2(poly256 f) {
 
 static inline void ntt_inv_mont_scale_pair_i16x16(
     __m256i a, __m256i b, __m256i *scaled0, __m256i *scaled1) {
-  *scaled0 = ntt_canonicalize_i16x16(
+  *scaled0 = ntt_mont_canonical_i16x16(
       ntt_mont_mul_precomp_i16x16(
           _mm256_add_epi16(a, b), ZETA_NTT_INV_MONT_SCALE_LO,
           ZETA_NTT_INV_MONT_SCALE_HI));
-  *scaled1 = ntt_canonicalize_i16x16(
+  *scaled1 = ntt_mont_canonical_i16x16(
       ntt_mont_mul_precomp_i16x16(
           _mm256_sub_epi16(b, a), ZETA_NTT_INV_MONT_ZETA_SCALE_LO,
           ZETA_NTT_INV_MONT_ZETA_SCALE_HI));
@@ -5231,60 +5245,33 @@ static void stage_ntt_inv_head_l1_block_avx2(poly256 f);
 #endif
 #if defined(__AVX2__) && \
     !(defined(__AVX512F__) && defined(__AVX512BW__))
-/* Exact over the full +/-6*(Q-1)*(Q/2) range of a K=3 pair sum. */
-static inline __m256i ntt_acc4_madd_reduce_i32x8(__m256i x) {
-  const __m256i reciprocal = _mm256_set1_epi32(315);
-  const __m256i q = _mm256_set1_epi32(Q);
-  const __m256i q_minus_1 = _mm256_set1_epi32(Q - 1);
-  const __m256i zero = _mm256_setzero_si256();
-  /* 315 / 2^20 approximates 1/Q; pre-shifting keeps the multiply in i32. */
-  __m256i quot = _mm256_srai_epi32(
-      _mm256_mullo_epi32(_mm256_srai_epi32(x, 3), reciprocal), 17);
-  __m256i reduced = _mm256_sub_epi32(x, _mm256_mullo_epi32(quot, q));
-  __m256i negative = _mm256_cmpgt_epi32(zero, reduced);
-  reduced = _mm256_add_epi32(reduced, _mm256_and_si256(negative, q));
-  __m256i ge_q = _mm256_cmpgt_epi32(reduced, q_minus_1);
-  return _mm256_sub_epi32(reduced, _mm256_and_si256(ge_q, q));
-}
-
-static inline void ntt_acc4_madd_block_avx2(
+/* The same three right-hand factors feed four products. For each pair
+ * use (b0, gamma*b1) for c0 and (b1, b0) for c1, reducing the finished
+ * K=3 dot products together. */
+static inline __m256i ntt_acc4_madd_block_avx2(
     const poly256 a0, const poly256 a1, const poly256 a2, int offset,
     __m256i y0, __m256i y1, __m256i y2,
-    __m256i y0_odd, __m256i y1_odd, __m256i y2_odd,
-    __m256i pair_swap, __m256i gamma, poly256 out) {
-  __m256i x = _mm256_loadu_si256(
-      (const __m256i *)(const void *)(a0 + offset));
-  __m256i sum = _mm256_madd_epi16(x, y0);
-  __m256i odd = _mm256_madd_epi16(x, y0_odd);
-  __m256i c1 = _mm256_madd_epi16(
-      x, _mm256_shuffle_epi8(y0, pair_swap));
-
-  x = _mm256_loadu_si256(
-      (const __m256i *)(const void *)(a1 + offset));
-  sum = _mm256_add_epi32(sum, _mm256_madd_epi16(x, y1));
-  odd = _mm256_add_epi32(odd, _mm256_madd_epi16(x, y1_odd));
-  c1 = _mm256_add_epi32(
-      c1, _mm256_madd_epi16(x, _mm256_shuffle_epi8(y1, pair_swap)));
-
-  x = _mm256_loadu_si256(
-      (const __m256i *)(const void *)(a2 + offset));
-  sum = _mm256_add_epi32(sum, _mm256_madd_epi16(x, y2));
-  odd = _mm256_add_epi32(odd, _mm256_madd_epi16(x, y2_odd));
-  c1 = _mm256_add_epi32(
-      c1, _mm256_madd_epi16(x, _mm256_shuffle_epi8(y2, pair_swap)));
-
-  __m256i even = _mm256_sub_epi32(sum, odd);
-  odd = ntt_acc4_madd_reduce_i32x8(odd);
+    __m256i s0, __m256i s1, __m256i s2) {
+  __m256i x0 = _mm256_loadu_si256((const __m256i *)(const void *)(a0 + offset));
+  __m256i x1 = _mm256_loadu_si256((const __m256i *)(const void *)(a1 + offset));
+  __m256i x2 = _mm256_loadu_si256((const __m256i *)(const void *)(a2 + offset));
   __m256i c0 = _mm256_add_epi32(
-      even, _mm256_mullo_epi32(odd, gamma));
-  c0 = ntt_acc4_madd_reduce_i32x8(c0);
-  c1 = ntt_acc4_madd_reduce_i32x8(c1);
-  __m128i c0_16 = pack_i32x8_to_i16x8(c0);
-  __m128i c1_16 = pack_i32x8_to_i16x8(c1);
-  _mm_storeu_si128((__m128i *)(void *)(out + offset),
-                   _mm_unpacklo_epi16(c0_16, c1_16));
-  _mm_storeu_si128((__m128i *)(void *)(out + offset + 8),
-                   _mm_unpackhi_epi16(c0_16, c1_16));
+      _mm256_add_epi32(_mm256_madd_epi16(x0, y0),
+                       _mm256_madd_epi16(x1, y1)),
+      _mm256_madd_epi16(x2, y2));
+  __m256i c1 = _mm256_add_epi32(
+      _mm256_add_epi32(_mm256_madd_epi16(x0, s0),
+                       _mm256_madd_epi16(x1, s1)),
+      _mm256_madd_epi16(x2, s2));
+  /* Interleave the low and high words separately to divide all 16 sums
+   * by R at once. Each x is at most 4095, even for a noncanonical wire
+   * key. Each y has magnitude < Q. Thus |c| < 6*4095*Q < R*Q/2, so the
+   * signed Montgomery reduction lies strictly between -Q and Q. */
+  __m256i lo = _mm256_blend_epi16(c0, _mm256_slli_epi32(c1, 16), 0xaa);
+  __m256i hi = _mm256_blend_epi16(_mm256_srli_epi32(c0, 16), c1, 0xaa);
+  __m256i t = _mm256_mullo_epi16(lo, _mm256_set1_epi16(-3327));
+  return ntt_mont_canonical_i16x16(
+      _mm256_sub_epi16(hi, _mm256_mulhi_epi16(t, MLKEM_AVX2_SET1_Q_I16())));
 }
 
 static void ntt_mul_acc4_madd_avx2(
@@ -5293,8 +5280,11 @@ static void ntt_mul_acc4_madd_avx2(
   const __m256i pair_swap = _mm256_setr_epi8(
       2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13,
       2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13);
-  const __m256i even_mask = _mm256_set1_epi32(0xffff);
 
+  /* Multiplying by R^2 enters the Montgomery domain with R = 2^16.
+   * R^2 mod Q = 1353 and 1353 * Q^(-1) mod R = 20553. */
+  const __m256i r2_hi = _mm256_set1_epi16(1353);
+  const __m256i r2_lo = _mm256_set1_epi16(20553);
   for (int offset = 0, pair = 0; offset < N; offset += 16, pair += 8) {
     __m256i y0 = _mm256_loadu_si256(
         (const __m256i *)(const void *)(b[0] + offset));
@@ -5302,25 +5292,34 @@ static void ntt_mul_acc4_madd_avx2(
         (const __m256i *)(const void *)(b[1] + offset));
     __m256i y2 = _mm256_loadu_si256(
         (const __m256i *)(const void *)(b[2] + offset));
-    /* Canonical inputs keep the six-product sum below INT32_MAX. */
-    __m256i y0_odd = _mm256_andnot_si256(even_mask, y0);
-    __m256i y1_odd = _mm256_andnot_si256(even_mask, y1);
-    __m256i y2_odd = _mm256_andnot_si256(even_mask, y2);
-    __m256i gamma = _mm256_cvtepu16_epi32(
-        _mm_loadu_si128((const __m128i *)(const void *)(GAMMA + pair)));
-
-    ntt_acc4_madd_block_avx2(
-        ahat[0][0], ahat[0][1], ahat[0][2], offset,
-        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, out[0]);
-    ntt_acc4_madd_block_avx2(
-        ahat[1][0], ahat[1][1], ahat[1][2], offset,
-        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, out[1]);
-    ntt_acc4_madd_block_avx2(
-        ahat[2][0], ahat[2][1], ahat[2][2], offset,
-        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, out[2]);
-    ntt_acc4_madd_block_avx2(
-        that[0], that[1], that[2], offset,
-        y0, y1, y2, y0_odd, y1_odd, y2_odd, pair_swap, gamma, outv);
+    __m256i gamma = _mm256_slli_epi32(_mm256_cvtepu16_epi32(
+        _mm_loadu_si128((const __m128i *)(const void *)(GAMMA + pair))), 16);
+    __m256i gamma_hi = ntt_mont_mul_precomp_i16x16(gamma, r2_lo, r2_hi);
+    __m256i gamma_lo = _mm256_mullo_epi16(gamma_hi, _mm256_set1_epi16(-3327));
+    y0 = ntt_mont_mul_precomp_i16x16(y0, r2_lo, r2_hi);
+    __m256i s0 = _mm256_shuffle_epi8(y0, pair_swap);
+    y0 = _mm256_blend_epi16(y0,
+        ntt_mont_mul_precomp_i16x16(y0, gamma_lo, gamma_hi), 0xaa);
+    y1 = ntt_mont_mul_precomp_i16x16(y1, r2_lo, r2_hi);
+    __m256i s1 = _mm256_shuffle_epi8(y1, pair_swap);
+    y1 = _mm256_blend_epi16(y1,
+        ntt_mont_mul_precomp_i16x16(y1, gamma_lo, gamma_hi), 0xaa);
+    y2 = ntt_mont_mul_precomp_i16x16(y2, r2_lo, r2_hi);
+    __m256i s2 = _mm256_shuffle_epi8(y2, pair_swap);
+    y2 = _mm256_blend_epi16(y2,
+        ntt_mont_mul_precomp_i16x16(y2, gamma_lo, gamma_hi), 0xaa);
+    _mm256_storeu_si256((__m256i *)(void *)(out[0] + offset),
+        ntt_acc4_madd_block_avx2(ahat[0][0], ahat[0][1], ahat[0][2], offset,
+                                 y0, y1, y2, s0, s1, s2));
+    _mm256_storeu_si256((__m256i *)(void *)(out[1] + offset),
+        ntt_acc4_madd_block_avx2(ahat[1][0], ahat[1][1], ahat[1][2], offset,
+                                 y0, y1, y2, s0, s1, s2));
+    _mm256_storeu_si256((__m256i *)(void *)(out[2] + offset),
+        ntt_acc4_madd_block_avx2(ahat[2][0], ahat[2][1], ahat[2][2], offset,
+                                 y0, y1, y2, s0, s1, s2));
+    _mm256_storeu_si256((__m256i *)(void *)(outv + offset),
+        ntt_acc4_madd_block_avx2(that[0], that[1], that[2], offset,
+                                 y0, y1, y2, s0, s1, s2));
   }
 }
 #endif
@@ -6814,13 +6813,6 @@ static void sample_ntt_parse_init_avx2(void) {
   __atomic_store_n(&sample_ntt_parse_idx_ready, 2, __ATOMIC_RELEASE);
 }
 
-static inline uint32_t sample_ntt_cmpmask16_to_8(uint32_t mask16) {
-  uint32_t x = mask16 & 0x5555u;
-  x = (x | (x >> 1)) & 0x3333u;
-  x = (x | (x >> 2)) & 0x0f0fu;
-  return (x | (x >> 4)) & 0x00ffu;
-}
-
 static inline __m256i sample_ntt_cmpgt_epi16_avx2(__m256i a, __m256i b) {
 #if defined(__GNUC__) && !defined(__clang__) && defined(__AVX512F__)
   /* Avoid GCC lowering the AVX2 compare to min-plus-equality. */
@@ -6936,7 +6928,8 @@ sample_ntt_parse_stream_avx2_ready(const uint8_t *stream, size_t stream_len,
     count += __builtin_popcount((unsigned)good);
   }
 #else
-  while (count <= N - 32 && pos + 56 <= stream_len) {
+  size_t accepted = (size_t)count;
+  while (accepted <= N - 32 && pos + 56 <= stream_len) {
     __m256i f0 = _mm256_loadu_si256((const __m256i *)(stream + pos));
     __m256i f1 = _mm256_loadu_si256((const __m256i *)(stream + pos + 24));
     f0 = _mm256_permute4x64_epi64(f0, 0x94);
@@ -6975,19 +6968,21 @@ sample_ntt_parse_stream_avx2_ready(const uint8_t *stream, size_t stream_len,
     f0 = _mm256_shuffle_epi8(f0, g0);
     f1 = _mm256_shuffle_epi8(f1, g2);
 
-    _mm_storeu_si128((__m128i *)(out + count), _mm256_castsi256_si128(f0));
-    count += __builtin_popcount((good >> 0) & 0xffu);
-    _mm_storeu_si128((__m128i *)(out + count),
-                     _mm256_extracti128_si256(f0, 1));
-    count += __builtin_popcount((good >> 16) & 0xffu);
-    _mm_storeu_si128((__m128i *)(out + count), _mm256_castsi256_si128(f1));
-    count += __builtin_popcount((good >> 8) & 0xffu);
-    _mm_storeu_si128((__m128i *)(out + count),
-                     _mm256_extracti128_si256(f1, 1));
-    count += __builtin_popcount((good >> 24) & 0xffu);
+    /* packs_epi16 orders the mask bytes as f0.low, f1.low, f0.high,
+     * f1.high. Compute prefix lengths independently in stream order.
+     * Overlapping stores may write at most 32 words including padding. */
+    int16_t *dst = out + accepted;
+    unsigned n0 = __builtin_popcount(good & 0x0000ffu);
+    unsigned n1 = __builtin_popcount(good & 0xff00ffu);
+    unsigned n2 = __builtin_popcount(good & 0xffffffu);
+    _mm_storeu_si128((__m128i *)dst, _mm256_castsi256_si128(f0));
+    _mm_storeu_si128((__m128i *)(dst + n0), _mm256_extracti128_si256(f0, 1));
+    _mm_storeu_si128((__m128i *)(dst + n1), _mm256_castsi256_si128(f1));
+    _mm_storeu_si128((__m128i *)(dst + n2), _mm256_extracti128_si256(f1, 1));
+    accepted += __builtin_popcount(good);
   }
 
-  while (count <= N - 8 && pos + 16 <= stream_len) {
+  while (accepted <= N - 8 && pos + 16 <= stream_len) {
     __m128i f = _mm_loadu_si128((const __m128i *)(stream + pos));
     f = _mm_shuffle_epi8(f, _mm256_castsi256_si128(idx8));
     __m128i t = _mm_srli_epi16(f, 4);
@@ -6996,15 +6991,17 @@ sample_ntt_parse_stream_avx2_ready(const uint8_t *stream, size_t stream_len,
     pos += 12;
 
     t = _mm_cmpgt_epi16(_mm256_castsi256_si128(bound), f);
-    uint32_t good = sample_ntt_cmpmask16_to_8((uint32_t)_mm_movemask_epi8(t));
+    /* Pack each 0/-1 compare result to one byte before extracting its bit. */
+    uint32_t good = (uint32_t)_mm_movemask_epi8(_mm_packs_epi16(t, t)) & 0xffu;
     __m128i pilo = _mm_loadl_epi64(
         (const __m128i *)sample_ntt_parse_idx_avx2[good]);
     __m128i pihi = _mm_add_epi8(pilo, _mm256_castsi256_si128(ones));
     pilo = _mm_unpacklo_epi8(pilo, pihi);
     f = _mm_shuffle_epi8(f, pilo);
-    _mm_storeu_si128((__m128i *)(out + count), f);
-    count += __builtin_popcount(good);
+    _mm_storeu_si128((__m128i *)(out + accepted), f);
+    accepted += __builtin_popcount(good);
   }
+  count = (int)accepted;
 #endif
 
   const uint8_t *ip = stream + pos;
@@ -7175,7 +7172,9 @@ static inline void sample_ntt4_store4x4(uint8_t *s0, uint8_t *s1,
   __m256i t1 = _mm256_unpackhi_epi64(v0, v1);
   __m256i t2 = _mm256_unpacklo_epi64(v2, v3);
   __m256i t3 = _mm256_unpackhi_epi64(v2, v3);
-  _mm256_storeu_si256((__m256i *)s0, _mm256_permute2x128_si256(t0, t2, 0x20));
+  if (s0 != NULL) {
+    _mm256_storeu_si256((__m256i *)s0, _mm256_permute2x128_si256(t0, t2, 0x20));
+  }
   _mm256_storeu_si256((__m256i *)s2, _mm256_permute2x128_si256(t0, t2, 0x31));
   _mm256_storeu_si256((__m256i *)s1, _mm256_permute2x128_si256(t1, t3, 0x20));
   _mm256_storeu_si256((__m256i *)s3, _mm256_permute2x128_si256(t1, t3, 0x31));
@@ -7995,12 +7994,22 @@ static inline void hash_matrix_x3_absorb_hash(
 
 static inline void hash_matrix_x3_store_block(
     uint64_t stream[3][63], int block, const __m256i st[25]) {
-  for (int word = 0; word < 21; word++) {
-    uint64_t lanes[4];
-    _mm256_storeu_si256((__m256i *)(void *)lanes, st[word]);
-    for (int lane = 0; lane < 3; lane++) {
-      stream[lane][(size_t)block * 21 + (size_t)word] = lanes[lane + 1];
-    }
+  /* Lane zero is the co-scheduled H(pk). Only transpose the three XOF lanes. */
+  const size_t offset = (size_t)block * 21;
+#if defined(__clang__) && !defined(__AVX512F__)
+#pragma clang loop unroll(disable)
+#endif
+  for (int word = 0; word < 20; word += 4) {
+    size_t off = offset + (size_t)word;
+    sample_ntt4_store4x4(NULL, (uint8_t *)(stream[0] + off),
+                         (uint8_t *)(stream[1] + off),
+                         (uint8_t *)(stream[2] + off),
+                         st[word], st[word + 1], st[word + 2], st[word + 3]);
+  }
+  uint64_t lanes[4];
+  _mm256_storeu_si256((__m256i *)(void *)lanes, st[20]);
+  for (int lane = 0; lane < 3; lane++) {
+    stream[lane][offset + 20] = lanes[lane + 1];
   }
 }
 
