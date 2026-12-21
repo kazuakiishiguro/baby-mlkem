@@ -5,6 +5,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 ITERS="${1:-2000}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 PIN_CPU="${PIN_CPU:-}"
@@ -19,7 +20,6 @@ SKIP_LOCAL_BUILD="${SKIP_LOCAL_BUILD:-0}"
 LOCAL_BENCH_BIN="${LOCAL_BENCH_BIN:-$ROOT_DIR/bench_productc}"
 BENCH_ISA_PROFILE="${BENCH_ISA_PROFILE:-native}"
 BENCH_PROFILE_TAG="${BENCH_PROFILE_TAG:-$BENCH_ISA_PROFILE}"
-OPENSSL_REPO_URL="${OPENSSL_REPO_URL:-https://github.com/openssl/openssl.git}"
 OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL="${OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL:-1}"
 COMPILER_TAG="$(echo "${C_COMPILER}" | tr '/ ' '__')"
 PROFILE_TAG="$(printf '%s' "$BENCH_PROFILE_TAG" | tr -c 'A-Za-z0-9_.-' '_')"
@@ -84,22 +84,11 @@ fi
 if [ ! -d "$OPENSSL_DIR" ]; then
   git clone --depth 1 "$OPENSSL_REPO_URL" "$OPENSSL_DIR" >/dev/null
 elif [ "$UPDATE_REPOS" = "1" ]; then
-  if [ -d "$OPENSSL_DIR/.git" ]; then
-    if ! git -C "$OPENSSL_DIR" pull --ff-only --depth 1 >/dev/null; then
-      echo "warning: failed to update OPENSSL_DIR, using existing checkout: $OPENSSL_DIR" >&2
-      if [ "$OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL" = "1" ]; then
-        FALLBACK_DIR="$WORK_DIR/openssl-fallback"
-        if git clone --depth 1 "$OPENSSL_REPO_URL" "$FALLBACK_DIR" >/dev/null 2>&1; then
-          OPENSSL_DIR="$FALLBACK_DIR"
-          echo "info: using fallback fresh clone: $OPENSSL_DIR" >&2
-        else
-          echo "warning: fallback clone failed, continuing with existing checkout" >&2
-        fi
-      fi
-    fi
-  else
-    echo "UPDATE_REPOS=1 was set but OPENSSL_DIR is not a git repo: $OPENSSL_DIR" >&2
-  fi
+  OPENSSL_DIR="$(bench_refresh_checkout "$OPENSSL_DIR" "$OPENSSL_REPO_URL" \
+    "$OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
+fi
+if [ -e "$OPENSSL_DIR/.git" ]; then
+  printf "source_commit=%s\n" "$(git -C "$OPENSSL_DIR" rev-parse HEAD)"
 fi
 
 echo "[1/4] Building local benchmark"
@@ -141,7 +130,17 @@ read -r -a openssl_cflags_arr <<< "$OPENSSL_CFLAGS"
   make -s -j"$OPENSSL_BUILD_JOBS" libcrypto.a >/dev/null
 )
 
-cat > "$WORK_DIR/openssl_mlkem_bench.c" <<'C_EOF'
+# Keep the EVP object benchmark as the gate. The optional wire-key run
+# charges for key serialization and re-import through the same libcrypto.
+if [ "${2:-evp}" = wire ]; then
+  echo "openssl_key_policy=wire"
+  harness=('-DGOAL_BENCH_METRIC_PREFIX="openssl_mlkem768_"'
+           "$ROOT_DIR/scripts/goal_size_openssl_adapter.c"
+           "$ROOT_DIR/scripts/goal_size_adapter_bench.c")
+else
+  echo "openssl_key_policy=evp"
+  harness=("$WORK_DIR/openssl_mlkem_bench.c")
+  cat > "$WORK_DIR/openssl_mlkem_bench.c" <<'C_EOF'
 #include <errno.h>
 #include <openssl/core_names.h>
 #include <openssl/err.h>
@@ -445,6 +444,7 @@ int main(int argc, char **argv) {
   return EXIT_SUCCESS;
 }
 C_EOF
+fi
 
 echo "[3/4] Building OpenSSL benchmark harness"
 OPENSSL_BIN="$WORK_DIR/openssl_mlkem_bench"
@@ -452,7 +452,7 @@ read -r -a openssl_harness_cflags_arr <<< "$OPENSSL_HARNESS_CFLAGS"
 # libcrypto.a is built with the goal profile flags (-fno-pic/-fno-PIE), which a
 # default-PIE harness link cannot absorb; link this harness non-PIE as well.
 "$C_COMPILER" "${openssl_harness_cflags_arr[@]}" -no-pie -I"$OPENSSL_DIR/include" \
-  "$WORK_DIR/openssl_mlkem_bench.c" "$OPENSSL_DIR/libcrypto.a" \
+  "${harness[@]}" "$OPENSSL_DIR/libcrypto.a" \
   -ldl -lpthread -o "$OPENSSL_BIN"
 if [ -n "$OPENSSL_IA32CAP" ]; then
   BENCH_COMPETITOR_ENV="${BENCH_COMPETITOR_ENV:+$BENCH_COMPETITOR_ENV }OPENSSL_ia32cap=$OPENSSL_IA32CAP"

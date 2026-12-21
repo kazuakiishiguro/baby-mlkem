@@ -5,10 +5,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 ITERS="${1:-2000}"
 MLKEM_NATIVE_DIR="${MLKEM_NATIVE_DIR:-$ROOT_DIR/../mlkem-native}"
 MLKEM_NATIVE_AUTO="${MLKEM_NATIVE_AUTO:-1}"
-MLKEM_NATIVE_REPO_URL="${MLKEM_NATIVE_REPO_URL:-https://github.com/pq-code-package/mlkem-native.git}"
 MLKEM_NATIVE_FALLBACK_CLONE_ON_UPDATE_FAIL="${MLKEM_NATIVE_FALLBACK_CLONE_ON_UPDATE_FAIL:-1}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 PIN_CPU="${PIN_CPU:-}"
@@ -126,23 +126,11 @@ if [ ! -d "$MLKEM_NATIVE_DIR" ]; then
   fi
 fi
 if [ "$UPDATE_REPOS" = "1" ]; then
-  if git -C "$MLKEM_NATIVE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    if ! git -C "$MLKEM_NATIVE_DIR" pull --ff-only --depth 1 >/dev/null; then
-      echo "warning: failed to update MLKEM_NATIVE_DIR, using existing checkout: $MLKEM_NATIVE_DIR" >&2
-      if [ "$MLKEM_NATIVE_FALLBACK_CLONE_ON_UPDATE_FAIL" = "1" ]; then
-        FALLBACK_DIR="$WORK_DIR/mlkem-native-fallback"
-        if git clone --depth 1 "$MLKEM_NATIVE_REPO_URL" "$FALLBACK_DIR" \
-            >/dev/null 2>&1; then
-          MLKEM_NATIVE_DIR="$FALLBACK_DIR"
-          echo "info: using fallback fresh clone: $MLKEM_NATIVE_DIR" >&2
-        else
-          echo "warning: fallback clone failed, continuing with existing checkout" >&2
-        fi
-      fi
-    fi
-  else
-    echo "UPDATE_REPOS=1 was set but MLKEM_NATIVE_DIR is not a git repo: $MLKEM_NATIVE_DIR" >&2
-  fi
+  MLKEM_NATIVE_DIR="$(bench_refresh_checkout "$MLKEM_NATIVE_DIR" "$MLKEM_NATIVE_REPO_URL" \
+    "$MLKEM_NATIVE_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
+fi
+if [ -e "$MLKEM_NATIVE_DIR/.git" ]; then
+  printf "source_commit=%s\n" "$(git -C "$MLKEM_NATIVE_DIR" rev-parse HEAD)"
 fi
 
 echo "[1/4] Building local benchmark"

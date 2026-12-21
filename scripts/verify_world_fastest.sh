@@ -49,8 +49,14 @@ if ! [[ "$SHOW_FULL_OUTPUT_ON_FAIL" =~ ^(0|1)$ ]]; then
   exit 1
 fi
 
-WORK_DIR="$(mktemp -d /tmp/baby-mlkem-verify-fastest.XXXXXX)"
-trap 'rm -rf "$WORK_DIR"' EXIT
+if [ -n "${BENCH_REPORT_DIR:-}" ]; then
+  mkdir -p "$BENCH_REPORT_DIR"
+  WORK_DIR="$(mktemp -d "$BENCH_REPORT_DIR/attempts.XXXXXXXX")"
+  echo "benchmark_reports=$WORK_DIR"
+else
+  WORK_DIR="$(mktemp -d /tmp/baby-mlkem-verify-fastest.XXXXXX)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
+fi
 
 run_cmd=(
   "$ROOT_DIR/scripts/bench_compare_all_stats.sh"
@@ -58,18 +64,8 @@ run_cmd=(
   "$RUNS"
 )
 
-labels=(
-  "kyber_upstream_avx2"
-  "kyber_upstream_avx2_fair"
-  "mlkem_native"
-  "pqclean_avx2"
-  "liboqs"
-  "boringssl"
-  "libcrux_rust"
-  "libjade_mlkem768_avx2"
-  "botan_mlkem"
-  "openssl_mlkem"
-)
+source "$ROOT_DIR/scripts/benchmark_suites.sh"
+labels=("${BENCHMARK_LABELS[@]}")
 
 label_to_env_suffix() {
   local suffix="${1^^}"
@@ -107,7 +103,7 @@ extract_speedup() {
     BEGIN { in_block = 0 }
     $0 == "[" target "]" { in_block = 1; next }
     /^\[/ && $0 != "[" target "]" { in_block = 0 }
-    in_block && /^local_speedup_vs_competitor=/ {
+    in_block && /^local_speedup_unrounded=/ {
       split($0, a, "=");
       gsub(/x$/, "", a[2]);
       print a[2];
@@ -170,7 +166,10 @@ while [ "$attempt" -le "$total_attempts" ]; do
   TRIM_COUNT="$TRIM_COUNT" \
   C_COMPILER="$C_COMPILER" \
   LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
-  "${run_cmd[@]}" > "$out_file"
+  "${run_cmd[@]}" > "$out_file" || {
+    tail -n 20 "$out_file" >&2
+    exit 1
+  }
 
   printf "\n%-28s %-12s %-12s %-8s\n" "label" "speedup" "min" "status"
   printf "%-28s %-12s %-12s %-8s\n" "----------------------------" "------------" "------------" "--------"
@@ -196,9 +195,9 @@ while [ "$attempt" -le "$total_attempts" ]; do
     fi
 
     if num_ge "$sp" "$min"; then
-      printf "%-28s %-12s %-12s %-8s\n" "$label" "${sp}x" "${min}x" "pass"
+      printf "%-28s %.6fx    %-12s %-8s\n" "$label" "$sp" "${min}x" "pass"
     else
-      printf "%-28s %-12s %-12s %-8s\n" "$label" "${sp}x" "${min}x" "fail"
+      printf "%-28s %.6fx    %-12s %-8s\n" "$label" "$sp" "${min}x" "fail"
       failed_labels+=("$label")
       if ! is_retry_label "$label"; then
         retryable_only=0

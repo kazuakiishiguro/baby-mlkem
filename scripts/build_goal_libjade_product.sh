@@ -7,26 +7,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/goal_speed_profile.sh"
 PROFILE="${PROFILE:-${1:-native}}"
 OUTPUT="${OUTPUT:-${2:-/tmp/baby-mlkem-libjade-${PROFILE}-product.o}}"
-# The historical release/2023.05-2 distribution is no longer published: the
-# formosa-crypto/libjade repository was replaced by
-# formosa-crypto/formosa-libjade and its release assets return HTTP 404. The
-# comparator is therefore pinned to the successor repository's ML-KEM-768 AVX2
-# sources at a fixed commit, and the three source hashes below are re-pinned to
-# that commit. Set LIBJADE_RELEASE_TAG to the commit SHA to reproduce it, or
-# override LIBJADE_DIST_URL/LIBJADE_LATEST_API to measure a newer revision.
-LIBJADE_REPO_URL="${LIBJADE_REPO_URL:-https://github.com/formosa-crypto/formosa-libjade.git}"
-LIBJADE_RELEASE_TAG="${LIBJADE_RELEASE_TAG:-90ba5dc4d9da2b6950589c58a52282caa1dbfdfd}"
-LIBJADE_DIST_URL="${LIBJADE_DIST_URL:-$LIBJADE_REPO_URL}"
-LIBJADE_LATEST_API="${LIBJADE_LATEST_API:-https://api.github.com/repos/formosa-crypto/formosa-libjade/tags}"
-LIBJADE_SOURCE_LAYOUT="${LIBJADE_SOURCE_LAYOUT:-formosa-main}"
-LIBJADE_DIST_ROOT="${LIBJADE_DIST_ROOT:-/tmp/libjade-src-amd64}"
-LIBJADE_KEM_DIR="${LIBJADE_KEM_DIR:-$LIBJADE_DIST_ROOT/asm/mlkem/avx2}"
-LIBJADE_HEADER_DIR="${LIBJADE_HEADER_DIR:-$LIBJADE_DIST_ROOT/src/include}"
-LIBJADE_JAZZ_PATH="${LIBJADE_JAZZ_PATH:-src/mlkem/avx2/sct/768/jmlkem.jazz}"
-LIBJADE_ASSEMBLY_NAME="${LIBJADE_ASSEMBLY_NAME:-mlkem768_avx2_sct.s}"
-LIBJADE_EXPECTED_ASSEMBLY_SHA256="${LIBJADE_EXPECTED_ASSEMBLY_SHA256:-13ef94bf0deb36cfc2418c5885ac3adade0c3858098e7af75711e5be9ec80605}"
-LIBJADE_EXPECTED_HEADER_SHA256="${LIBJADE_EXPECTED_HEADER_SHA256:-80ed6a45310c3e6b6e5a8fded50c8470ce9641d2adadf8c44b879f1f9b764681}"
-LIBJADE_EXPECTED_JAZZ_SHA256="${LIBJADE_EXPECTED_JAZZ_SHA256:-be5b05bfc31a13f82d5d34b0949579c768d505c53b2a7aeacd721cbca80cd51f}"
+source "$ROOT_DIR/scripts/libjade_defaults.sh"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 C_COMPILER="${C_COMPILER:-clang}"
 REQUIRED_SYMBOLS="goal_mlkem768_keypair_derand goal_mlkem768_encaps_derand goal_mlkem768_decaps"
@@ -49,8 +30,8 @@ if [ "$(uname -m)" != "x86_64" ]; then
   echo "normalized libjade AVX2 product currently requires x86_64" >&2
   exit 2
 fi
-for tool in "$C_COMPILER" awk cmp curl ld nm objcopy objdump readelf rg \
-    sha256sum sort tar; do
+for tool in "$C_COMPILER" awk cmp git ld nm objcopy objdump readelf rg \
+    sha256sum sort; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "required tool not found: $tool" >&2
     exit 2
@@ -118,57 +99,53 @@ trap cleanup EXIT
 
 latest_release_tag=unchecked
 latest_release_audit=skipped
-archive_sha256=not-downloaded
+source_commit=unchecked
 source_origin=local-pinned-release
 source_kem_dir="$LIBJADE_KEM_DIR"
+source_header_dir="$LIBJADE_HEADER_DIR"
+source_jazz="$LIBJADE_DIST_ROOT/$LIBJADE_JAZZ_PATH"
 
 checkout_source() {
   local checkout="$work_dir/libjade-src"
 
-  if ! git clone --quiet --filter=blob:none --no-checkout "$LIBJADE_REPO_URL" "$checkout"; then
-    echo "failed to clone libjade comparator source: $LIBJADE_REPO_URL" >&2
+  git init --quiet "$checkout"
+  if ! git -C "$checkout" fetch --quiet --depth=1 --no-tags "$LIBJADE_REPO_URL" "$LIBJADE_RELEASE_TAG"; then
+    echo "failed to fetch libjade comparator commit: $LIBJADE_RELEASE_TAG" >&2
     exit 2
   fi
-  if ! git -C "$checkout" checkout --quiet "$LIBJADE_RELEASE_TAG" 2>/dev/null; then
-    echo "libjade comparator commit not found: $LIBJADE_RELEASE_TAG" >&2
-    exit 2
-  fi
-  archive_sha256="$(git -C "$checkout" rev-parse HEAD)"
-  source_root="$checkout"
-  source_kem_dir="$source_root/asm/mlkem/avx2"
-  source_header_dir="$source_root/src/include"
-  source_jazz="$source_root/$LIBJADE_JAZZ_PATH"
+  git -C "$checkout" checkout --quiet --detach FETCH_HEAD
+  source_commit="$(git -C "$checkout" rev-parse HEAD)"
+  source_kem_dir="$checkout/asm/mlkem/avx2"
+  source_header_dir="$checkout/src/include"
+  source_jazz="$checkout/$LIBJADE_JAZZ_PATH"
   source_origin=git-checkout
 }
 
-current_upstream_tag() {
-  local latest_json="$work_dir/latest-tags.json"
-  local tag
-
-  curl -fsSL "$LIBJADE_LATEST_API" -o "$latest_json"
-  tag="$(sed -n 's/^[[:space:]]*"name":[[:space:]]*"\([^"]*\)".*/\1/p' "$latest_json" | head -1)"
-  printf '%s\n' "$tag"
-}
-
 if [ "$UPDATE_REPOS" = "1" ]; then
-  latest_release_tag="$(current_upstream_tag)"
-  if [ -n "$latest_release_tag" ] &&
+  # The pin is a commit. A tag name cannot establish the revision of HEAD.
+  latest_release_tag="$(git ls-remote --exit-code "$LIBJADE_REPO_URL" HEAD |
+    awk '$2 == "HEAD" {print $1}')"
+  if ! [[ "$latest_release_tag" =~ ^[0-9a-f]{40}$ ]] ||
       [ "$latest_release_tag" != "$LIBJADE_RELEASE_TAG" ]; then
-    echo "note: libjade upstream tag ${latest_release_tag} differs from the pinned ${LIBJADE_RELEASE_TAG}; measuring the pin" >&2
-    latest_release_audit=pinned-behind-upstream
-  else
-    latest_release_audit=pass
+    echo "libjade pin differs from upstream HEAD: pin=$LIBJADE_RELEASE_TAG HEAD=$latest_release_tag" >&2
+    exit 2
   fi
+  # Reuse a matching checkout without fetching again. Verify all three file
+  # hashes below for both local and fresh sources.
+  if [ -f "$source_kem_dir/$LIBJADE_ASSEMBLY_NAME" ] &&
+      [ -f "$source_header_dir/mlkem768.h" ] && [ -f "$source_jazz" ] &&
+      [ "$(git -C "$LIBJADE_DIST_ROOT" rev-parse HEAD 2>/dev/null)" = "$latest_release_tag" ]; then
+    source_commit="$latest_release_tag"
+    source_origin=local-verified-head
+  else
+    checkout_source
+  fi
+  latest_release_audit=pass
   comparator_update=pass
-  checkout_source
 elif [ ! -f "$LIBJADE_KEM_DIR/$LIBJADE_ASSEMBLY_NAME" ]; then
   comparator_update=downloaded-pinned
   checkout_source
 else
-  source_root="$LIBJADE_DIST_ROOT"
-  source_kem_dir="$LIBJADE_KEM_DIR"
-  source_header_dir="$LIBJADE_HEADER_DIR"
-  source_jazz="$LIBJADE_DIST_ROOT/$LIBJADE_JAZZ_PATH"
   comparator_update=skipped
 fi
 
@@ -412,10 +389,11 @@ printf "libjade_repo_url=%s\n" "$LIBJADE_REPO_URL"
 printf "libjade_release_tag=%s\n" "$LIBJADE_RELEASE_TAG"
 printf "libjade_dist_url=%s\n" "$LIBJADE_DIST_URL"
 printf "libjade_source_origin=%s\n" "$source_origin"
+printf "libjade_source_commit=%s\n" "$source_commit"
 printf "libjade_assembly_sha256=%s\n" "$LIBJADE_EXPECTED_ASSEMBLY_SHA256"
 printf "libjade_header_sha256=%s\n" "$LIBJADE_EXPECTED_HEADER_SHA256"
 printf "libjade_jazz_sha256=%s\n" "$LIBJADE_EXPECTED_JAZZ_SHA256"
-printf "libjade_archive_sha256=%s\n" "$archive_sha256"
+printf "libjade_archive_sha256=not-downloaded\n"
 printf "comparator_update=%s\n" "$comparator_update"
 printf "latest_release_tag=%s\n" "$latest_release_tag"
 printf "latest_release_audit=%s\n" "$latest_release_audit"

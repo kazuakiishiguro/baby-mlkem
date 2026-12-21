@@ -23,19 +23,6 @@ if ! [[ "$RUNS" =~ ^[0-9]+$ ]] || [ "$RUNS" -le 0 ]; then
   exit 1
 fi
 
-labels=(
-  "kyber_upstream_avx2"
-  "kyber_upstream_avx2_fair"
-  "mlkem_native"
-  "pqclean_avx2"
-  "liboqs"
-  "boringssl"
-  "libcrux_rust"
-  "libjade_mlkem768_avx2"
-  "botan_mlkem"
-  "openssl_mlkem"
-)
-
 extract_speedup() {
   local file="$1"
   local label="$2"
@@ -69,8 +56,8 @@ extract_local_mean() {
 printf "iters=%s runs=%s warmup_runs=%s pin_cpu=%s\n" "$ITERS" "$RUNS" "$WARMUP_RUNS" "$PIN_CPU"
 printf "stats_mode=%s trim_count=%s\n" "$STATS_MODE" "$TRIM_COUNT"
 echo
-printf "%-10s %-16s %-16s %-14s %-12s %-12s %-12s %-14s %-12s %-12s %-12s %-12s\n" \
-  "compiler" "kyber_default" "kyber_fair" "local_mean_ns" "vs_native" "vs_pqclean" "vs_liboqs" "vs_boringssl" "vs_libcrux" "vs_libjade" "vs_botan" "vs_openssl"
+printf "%-10s %-16s %-16s %-14s %-12s %-12s %-12s %-14s %-12s %-12s %-12s %-12s %-12s\n" \
+  "compiler" "kyber_default" "kyber_fair" "local_mean_ns" "vs_native" "vs_pqclean" "vs_liboqs" "vs_boringssl" "vs_libcrux" "vs_libjade" "vs_botan" "vs_openssl" "vs_wolfssl"
 
 for cc in $COMPILERS; do
   if ! command -v "$cc" >/dev/null 2>&1; then
@@ -93,9 +80,10 @@ for cc in $COMPILERS; do
   vs_libcrux="$(extract_speedup "$out_file" "libcrux_rust")"
   vs_libjade="$(extract_speedup "$out_file" "libjade_mlkem768_avx2")"
   vs_botan="$(extract_speedup "$out_file" "botan_mlkem")"
+  vs_wolfssl="$(extract_speedup "$out_file" "wolfssl_mlkem")"
   vs_openssl="$(extract_speedup "$out_file" "openssl_mlkem")"
 
-  printf "%-10s %-16s %-16s %-14s %-12s %-12s %-12s %-14s %-12s %-12s %-12s %-12s\n" \
+  printf "%-10s %-16s %-16s %-14s %-12s %-12s %-12s %-14s %-12s %-12s %-12s %-12s %-12s\n" \
     "$cc" "${ky_def:-n/a}" "${ky_fair:-n/a}" "${local_mean:-n/a}" \
-    "${vs_native:-n/a}" "${vs_pqclean:-n/a}" "${vs_liboqs:-n/a}" "${vs_boringssl:-n/a}" "${vs_libcrux:-n/a}" "${vs_libjade:-n/a}" "${vs_botan:-n/a}" "${vs_openssl:-n/a}"
+    "${vs_native:-n/a}" "${vs_pqclean:-n/a}" "${vs_liboqs:-n/a}" "${vs_boringssl:-n/a}" "${vs_libcrux:-n/a}" "${vs_libjade:-n/a}" "${vs_botan:-n/a}" "${vs_openssl:-n/a}" "${vs_wolfssl:-n/a}"
 done

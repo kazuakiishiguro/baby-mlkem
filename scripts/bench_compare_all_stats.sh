@@ -16,9 +16,7 @@ LOCAL_ROUNDTRIP_METRIC="${LOCAL_ROUNDTRIP_METRIC:-mlkem_roundtrip_core_ns_per_op
 BOOTSTRAP_SAMPLES="${BOOTSTRAP_SAMPLES:-20000}"
 GIT_REPOS_PREUPDATED="${GIT_REPOS_PREUPDATED:-0}"
 OPERATIONS=(keygen encaps decaps roundtrip)
-DEFAULT_BENCH_SUITES="kyber_upstream_avx2,kyber_upstream_avx2_fair,"
-DEFAULT_BENCH_SUITES+="mlkem_native,pqclean_avx2,liboqs,boringssl,"
-DEFAULT_BENCH_SUITES+="libcrux_rust,libjade_mlkem768_avx2,botan_mlkem,openssl_mlkem"
+source "$ROOT_DIR/scripts/benchmark_suites.sh"
 BENCH_SUITES="${BENCH_SUITES:-$DEFAULT_BENCH_SUITES}"
 if [ -n "${C_COMPILER:-}" ]; then
   C_COMPILER="$C_COMPILER"
@@ -192,6 +190,7 @@ END {
   printf("selected_local_roundtrip_ns=%.2f\n", sel_l);
   printf("selected_competitor_roundtrip_ns=%.2f\n", sel_c);
   printf("local_ns_div_competitor_ns=%.3fx\n", (sel_c > 0) ? sel_l / sel_c : 0);
+  printf("local_speedup_unrounded=%.15g\n", (sel_l > 0) ? sel_c / sel_l : 0);
   printf("local_speedup_vs_competitor=%.3fx\n", (sel_l > 0) ? sel_c / sel_l : 0);
 }' "$paired"
 }
@@ -232,7 +231,10 @@ competitor_metric_prefix() {
     botan_mlkem)
       printf "botan_mlkem768_\n"
       ;;
-    openssl_mlkem)
+    wolfssl_mlkem)
+      printf "wolfssl_\n"
+      ;;
+    openssl_mlkem|openssl_mlkem_wire)
       printf "openssl_mlkem768_\n"
       ;;
     *)
@@ -247,26 +249,11 @@ extract_comp_operation() {
   local file="$3"
   local metric
 
-  if [ "$label" = "pqclean_avx2" ]; then
-    metric="${operation}_ns_per_op"
-    awk -F= -v target="$metric" '
-      /^--- pqclean avx2 ---$/ { in_avx2 = 1; next }
-      in_avx2 && /^--- / { in_avx2 = 0 }
-      in_avx2 && $1 == target { print $2; exit }
-    ' "$file"
-    return
+  metric="${operation}_ns_per_op"
+  if [ "$label" != pqclean_avx2 ]; then
+    metric="$(competitor_metric_prefix "$label")$metric"
   fi
-
-  metric="$(competitor_metric_prefix "$label")${operation}_ns_per_op"
   awk -F= -v target="$metric" '$1 == target { print $2; exit }' "$file"
-}
-
-pair_order_for_run() {
-  if (( $1 % 2 == 1 )); then
-    printf "local-first\n"
-  else
-    printf "competitor-first\n"
-  fi
 }
 
 run_suite() {
@@ -281,7 +268,7 @@ run_suite() {
 
   if [ "$GIT_REPOS_PREUPDATED" = "1" ]; then
     case "$label" in
-      libcrux_rust|libjade_mlkem768_avx2) ;;
+      libcrux_rust|libjade_mlkem768_avx2|wolfssl_mlkem) ;;
       *) update_repos_once=0 ;;
     esac
   fi
@@ -292,68 +279,48 @@ run_suite() {
     : > "$raw_dir/${operation}_competitor.txt"
   done
 
-  for i in $(seq 1 "$WARMUP_RUNS"); do
-    local pair_order
-    pair_order="$(pair_order_for_run "$i")"
-    local warmup_file="$raw_dir/warmup_${i}.txt"
+  local -a flags=() args=("$ITERS")
+  if [ "$label" = openssl_mlkem_wire ]; then args+=(wire); fi
+  if [ -n "$upstream_flags" ]; then flags+=("UPSTREAM_CFLAGS=$upstream_flags"); fi
+  echo "[$label] building and running pairs" >&2
+  env "${flags[@]}" UPDATE_REPOS="$update_repos_once" C_COMPILER="$C_COMPILER" \
+    BENCH_PAIR_DIR="$raw_dir" BENCH_PAIR_WARMUPS="$WARMUP_RUNS" BENCH_PAIR_RUNS="$RUNS" \
+    SKIP_LOCAL_BUILD="$GLOBAL_SKIP_LOCAL_BUILD" LOCAL_BENCH_BIN="$GLOBAL_LOCAL_BENCH_BIN" \
+    LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
+    "$ROOT_DIR/$script" "${args[@]}" > "$raw_dir/build.txt" || {
+      tail -n 20 "$raw_dir/build.txt" >&2
+      return 1
+    }
+
+  # Keep reproducible inputs next to the samples, without logging local paths.
+  awk -v label="$label" -F= '
+    $1 ~ /(_binary_sha256|_commit|_lock_sha256|_assembly_sha256|_release_tag|_crate_version)$/ ||
+    $1 == "openssl_key_policy" ||
+    $1 ~ /^wolfssl_(tag|source_sha256|assembly_dispatch|compiler|cflags|latest_verified|avx512_audit)$/ {
+      print "[" label "] " $0
+    }
+  ' "$raw_dir/build.txt"
+
+  local i pair_order stem
+  for ((i=1; i<=WARMUP_RUNS; i++)); do
+    pair_order="$(<"$raw_dir/warmup_$i.order")"
     echo "[$label] warmup=$i/$WARMUP_RUNS order=$pair_order"
-    if [ -n "$upstream_flags" ]; then
-      UPDATE_REPOS="$update_repos_once" \
-      C_COMPILER="$C_COMPILER" \
-      BENCH_PAIR_ORDER="$pair_order" \
-      SKIP_LOCAL_BUILD="$GLOBAL_SKIP_LOCAL_BUILD" \
-      LOCAL_BENCH_BIN="$GLOBAL_LOCAL_BENCH_BIN" \
-      LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
-      UPSTREAM_CFLAGS="$upstream_flags" \
-      "$ROOT_DIR/$script" "$ITERS" > "$warmup_file"
-    else
-      UPDATE_REPOS="$update_repos_once" \
-      C_COMPILER="$C_COMPILER" \
-      BENCH_PAIR_ORDER="$pair_order" \
-      SKIP_LOCAL_BUILD="$GLOBAL_SKIP_LOCAL_BUILD" \
-      LOCAL_BENCH_BIN="$GLOBAL_LOCAL_BENCH_BIN" \
-      LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
-      "$ROOT_DIR/$script" "$ITERS" > "$warmup_file"
-    fi
-    update_repos_once=0
   done
-
-  for i in $(seq 1 "$RUNS"); do
-    local pair_order
-    pair_order="$(pair_order_for_run "$i")"
-    local out_file="$raw_dir/run_${i}.txt"
+  for ((i=1; i<=RUNS; i++)); do
+    stem="$raw_dir/run_$i"
+    pair_order="$(<"$stem.order")"
     echo "[$label] run=$i/$RUNS order=$pair_order"
-    if [ -n "$upstream_flags" ]; then
-      UPDATE_REPOS="$update_repos_once" \
-      C_COMPILER="$C_COMPILER" \
-      BENCH_PAIR_ORDER="$pair_order" \
-      SKIP_LOCAL_BUILD="$GLOBAL_SKIP_LOCAL_BUILD" \
-      LOCAL_BENCH_BIN="$GLOBAL_LOCAL_BENCH_BIN" \
-      LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
-      UPSTREAM_CFLAGS="$upstream_flags" \
-      "$ROOT_DIR/$script" "$ITERS" > "$out_file"
-    else
-      UPDATE_REPOS="$update_repos_once" \
-      C_COMPILER="$C_COMPILER" \
-      BENCH_PAIR_ORDER="$pair_order" \
-      SKIP_LOCAL_BUILD="$GLOBAL_SKIP_LOCAL_BUILD" \
-      LOCAL_BENCH_BIN="$GLOBAL_LOCAL_BENCH_BIN" \
-      LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
-      "$ROOT_DIR/$script" "$ITERS" > "$out_file"
-    fi
-    update_repos_once=0
-
     local -a operation_summary=()
     for operation in "${OPERATIONS[@]}"; do
       local local_value
       local competitor_value
-      local_value="$(extract_local_operation "$operation" "$out_file")"
-      competitor_value="$(extract_comp_operation "$label" "$operation" "$out_file")"
+      local_value="$(extract_local_operation "$operation" "$stem.local")"
+      competitor_value="$(extract_comp_operation "$label" "$operation" "$stem.other")"
 
       if [ -z "$local_value" ] || [ -z "$competitor_value" ]; then
         echo "[$label] failed to parse $operation for run $i" >&2
         echo "--- begin output ---" >&2
-        cat "$out_file" >&2
+        cat "$stem.local" "$stem.other" >&2
         echo "--- end output ---" >&2
         return 1
       fi
@@ -431,7 +398,7 @@ printf "boringssl_c_flags=%s\n" "${BORINGSSL_C_FLAGS:-<none>}"
 printf "boringssl_cxx_flags=%s\n" "${BORINGSSL_CXX_FLAGS:-<none>}"
 printf "boringssl_harness_flags=%s\n" "${BORINGSSL_HARNESS_FLAGS:--O3 -march=native}"
 printf "libcrux_rustflags=%s\n" "${RUSTFLAGS_BENCH:--C target-cpu=native -C codegen-units=1}"
-printf "libcrux_crate_version=%s\n" "${LIBCRUX_CRATE_VERSION:-0.0.10}"
+printf "libcrux_crate_version=%s\n" "${LIBCRUX_CRATE_VERSION:-0.0.13}"
 printf "libcrux_harness_cflags=%s\n" "${LIBCRUX_HARNESS_CFLAGS:--O3 -march=native}"
 printf "libjade_harness_cflags=%s\n" "${LIBJADE_HARNESS_CFLAGS:--D_GNU_SOURCE -O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -std=c99}"
 printf "botan_adapter_mode=internal-core-direct\n"
@@ -511,7 +478,10 @@ for suite in "${selected_suites[@]}"; do
     botan_mlkem)
       run_suite "$suite" "scripts/bench_compare_botan_mlkem.sh"
       ;;
-    openssl_mlkem)
+    wolfssl_mlkem)
+      run_suite "$suite" "scripts/bench_compare_wolfssl.sh"
+      ;;
+    openssl_mlkem|openssl_mlkem_wire)
       run_suite "$suite" "scripts/bench_compare_openssl_mlkem.sh"
       ;;
     *)

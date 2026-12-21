@@ -5,9 +5,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 ITERS="${1:-2000}"
 PQCLEAN_DIR="${PQCLEAN_DIR:-/tmp/PQClean}"
-PQCLEAN_REPO_URL="${PQCLEAN_REPO_URL:-https://github.com/PQClean/PQClean.git}"
 PQCLEAN_FALLBACK_CLONE_ON_UPDATE_FAIL="${PQCLEAN_FALLBACK_CLONE_ON_UPDATE_FAIL:-1}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 PIN_CPU="${PIN_CPU:-}"
@@ -64,22 +64,11 @@ fi
 if [ ! -d "$PQCLEAN_DIR" ]; then
   git clone --depth 1 "$PQCLEAN_REPO_URL" "$PQCLEAN_DIR"
 elif [ "$UPDATE_REPOS" = "1" ]; then
-  if [ -d "$PQCLEAN_DIR/.git" ]; then
-    if ! git -C "$PQCLEAN_DIR" pull --ff-only --depth 1 >/dev/null; then
-      echo "warning: failed to update PQCLEAN_DIR, using existing checkout: $PQCLEAN_DIR" >&2
-      if [ "$PQCLEAN_FALLBACK_CLONE_ON_UPDATE_FAIL" = "1" ]; then
-        FALLBACK_DIR="$WORK_DIR/pqclean-fallback"
-        if git clone --depth 1 "$PQCLEAN_REPO_URL" "$FALLBACK_DIR" >/dev/null 2>&1; then
-          PQCLEAN_DIR="$FALLBACK_DIR"
-          echo "info: using fallback fresh clone: $PQCLEAN_DIR" >&2
-        else
-          echo "warning: fallback clone failed, continuing with existing checkout" >&2
-        fi
-      fi
-    fi
-  else
-    echo "UPDATE_REPOS=1 was set but PQCLEAN_DIR is not a git repo: $PQCLEAN_DIR" >&2
-  fi
+  PQCLEAN_DIR="$(bench_refresh_checkout "$PQCLEAN_DIR" "$PQCLEAN_REPO_URL" \
+    "$PQCLEAN_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
+fi
+if [ -e "$PQCLEAN_DIR/.git" ]; then
+  printf "source_commit=%s\n" "$(git -C "$PQCLEAN_DIR" rev-parse HEAD)"
 fi
 
 echo "[1/4] Building local benchmark"

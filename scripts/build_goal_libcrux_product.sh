@@ -8,7 +8,7 @@ source "$ROOT_DIR/scripts/goal_speed_profile.sh"
 PROFILE="${PROFILE:-${1:-native}}"
 OUTPUT="${OUTPUT:-${2:-/tmp/baby-mlkem-libcrux-${PROFILE}-product.o}}"
 LIBCRUX_BENCH_DIR="${LIBCRUX_BENCH_DIR:-/tmp/libcrux-mlkem-bench}"
-LIBCRUX_CRATE_VERSION="${LIBCRUX_CRATE_VERSION:-0.0.10}"
+LIBCRUX_CRATE_VERSION="${LIBCRUX_CRATE_VERSION:-0.0.13}"
 LIBCRUX_ENABLE_SIMD256="${LIBCRUX_ENABLE_SIMD256:-1}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 C_COMPILER="${C_COMPILER:-clang}"
@@ -220,11 +220,13 @@ if [ -s "$cache_report" ]; then
 fi
 
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-normalization_rustflags="-C codegen-units=1 -C debuginfo=0 -C panic=abort"
-normalization_rustflags+=" --remap-path-prefix=$project_dir=/libcrux-product"
-normalization_rustflags+=" --remap-path-prefix=$cargo_home=/cargo"
-effective_rustflags="$RUSTFLAGS_BENCH $normalization_rustflags"
-RUSTFLAGS="$effective_rustflags" \
+normalization_rustflags=(-C codegen-units=1 -C debuginfo=0 -C panic=abort
+  "--remap-path-prefix=$project_dir=/libcrux-product"
+  "--remap-path-prefix=$cargo_home=/cargo")
+# Preserve spaces inside paths when Cargo passes the remapping flags to rustc.
+read -r -a rustflags <<< "$RUSTFLAGS_BENCH"
+rustflags+=("${normalization_rustflags[@]}")
+CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rustflags[*]}")" \
 LIBCRUX_ENABLE_SIMD256=1 \
 LIBCRUX_DISABLE_SIMD256=0 \
 CARGO_INCREMENTAL=0 \
@@ -302,7 +304,7 @@ printf "latest_crate_version=%s\n" "$latest_version"
 printf "latest_version_audit=%s\n" "$latest_version_audit"
 printf "libcrux_enable_simd256=%s\n" "$LIBCRUX_ENABLE_SIMD256"
 printf "rustflags_bench=%s\n" "$RUSTFLAGS_BENCH"
-printf "normalization_rustflags=%s\n" "$normalization_rustflags"
+printf "normalization_rustflags=%s\n" "${normalization_rustflags[*]}"
 printf "build_jobs=%s\n" "$BUILD_JOBS"
 printf "api_count=%s\n" "$api_count"
 printf "cache_audit=pass\n"

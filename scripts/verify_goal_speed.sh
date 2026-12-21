@@ -5,6 +5,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/goal_speed_profile.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 PROFILE="${PROFILE:-native}"
 ITERS="${1:-100000}"
 RUNS="${RUNS:-15}"
@@ -13,9 +14,8 @@ BOOTSTRAP_SAMPLES="${BOOTSTRAP_SAMPLES:-20000}"
 PIN_CPU="${PIN_CPU:-0}"
 REPORT_FILE="${REPORT_FILE:-/tmp/baby-mlkem-goal-${PROFILE}-speed.txt}"
 PRINT_PROFILE="${PRINT_PROFILE:-0}"
-EXPECTED_SUITES="kyber_upstream_avx2,kyber_upstream_avx2_fair,mlkem_native,"
-EXPECTED_SUITES+="pqclean_avx2,liboqs,boringssl,libcrux_rust,"
-EXPECTED_SUITES+="libjade_mlkem768_avx2,botan_mlkem,openssl_mlkem"
+source "$ROOT_DIR/scripts/benchmark_suites.sh"
+EXPECTED_SUITES="$DEFAULT_BENCH_SUITES"
 
 case "$PROFILE" in
   native|avx2) ;;
@@ -84,25 +84,14 @@ MLKEM_NATIVE_DIR="${MLKEM_NATIVE_DIR:-$ROOT_DIR/../mlkem-native}"
 LIBOQS_DIR="${LIBOQS_DIR:-/tmp/liboqs}"
 BORINGSSL_DIR="${BORINGSSL_DIR:-/tmp/boringssl}"
 LIBCRUX_BENCH_DIR="${LIBCRUX_BENCH_DIR:-/tmp/libcrux-mlkem-bench}"
-LIBCRUX_CRATE_VERSION="${LIBCRUX_CRATE_VERSION:-0.0.10}"
-# The historical libjade release distribution is gone (repository replaced by
-# formosa-crypto/formosa-libjade); the comparator is pinned to that repository's
-# ML-KEM-768 AVX2 sources at a fixed commit.
-DEFAULT_LIBJADE_DIST_URL="https://github.com/formosa-crypto/formosa-libjade.git"
-LIBJADE_REPO_URL="${LIBJADE_REPO_URL:-$DEFAULT_LIBJADE_DIST_URL}"
-LIBJADE_DIST_URL="${LIBJADE_DIST_URL:-$DEFAULT_LIBJADE_DIST_URL}"
-LIBJADE_LATEST_API="${LIBJADE_LATEST_API:-https://api.github.com/repos/formosa-crypto/formosa-libjade/tags}"
-LIBJADE_DIST_ROOT="${LIBJADE_DIST_ROOT:-/tmp/libjade-src-amd64}"
-DEFAULT_LIBJADE_KEM_DIR="$LIBJADE_DIST_ROOT/asm/mlkem/avx2"
-LIBJADE_KEM_DIR="${LIBJADE_KEM_DIR:-$DEFAULT_LIBJADE_KEM_DIR}"
-LIBJADE_HEADER_DIR="${LIBJADE_HEADER_DIR:-$LIBJADE_DIST_ROOT/src/include}"
-LIBJADE_ASSEMBLY_NAME="${LIBJADE_ASSEMBLY_NAME:-mlkem768_avx2_sct.s}"
+LIBCRUX_CRATE_VERSION="${LIBCRUX_CRATE_VERSION:-0.0.13}"
+source "$ROOT_DIR/scripts/libjade_defaults.sh"
 BOTAN_DIR="${BOTAN_DIR:-/tmp/botan-mlkem}"
 OPENSSL_DIR="${OPENSSL_DIR:-/tmp/openssl-mlkem-$BUILD_TAG}"
 
 preflight_git_comparator() {
   local name="$1"
-  local directory="$2"
+  local directory="$2" url="$3"
 
   if ! git -C "$directory" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     echo "missing git checkout for $name: $directory" >&2
@@ -112,8 +101,8 @@ preflight_git_comparator() {
     echo "comparator checkout is dirty before update: $name ($directory)" >&2
     return 1
   fi
-  if ! git -C "$directory" pull --ff-only; then
-    echo "failed to fast-forward comparator before benchmark: $name" >&2
+  if ! bench_refresh_checkout "$directory" "$url" 0 >/dev/null; then
+    echo "failed to verify upstream HEAD before benchmark: $name" >&2
     return 1
   fi
   if [ -n "$(git -C "$directory" status --porcelain --untracked-files=normal)" ]; then
@@ -123,13 +112,13 @@ preflight_git_comparator() {
 }
 
 # Fail before the hour-long suite rather than accepting an inner fallback clone.
-preflight_git_comparator kyber "$KYBER_DIR"
-preflight_git_comparator pqclean "$PQCLEAN_DIR"
-preflight_git_comparator mlkem_native "$MLKEM_NATIVE_DIR"
-preflight_git_comparator liboqs "$LIBOQS_DIR"
-preflight_git_comparator boringssl "$BORINGSSL_DIR"
-preflight_git_comparator botan "$BOTAN_DIR"
-preflight_git_comparator openssl "$OPENSSL_DIR"
+preflight_git_comparator kyber "$KYBER_DIR" "$KYBER_REPO_URL"
+preflight_git_comparator pqclean "$PQCLEAN_DIR" "$PQCLEAN_REPO_URL"
+preflight_git_comparator mlkem_native "$MLKEM_NATIVE_DIR" "$MLKEM_NATIVE_REPO_URL"
+preflight_git_comparator liboqs "$LIBOQS_DIR" "$LIBOQS_REPO_URL"
+preflight_git_comparator boringssl "$BORINGSSL_DIR" "$BORINGSSL_REPO_URL"
+preflight_git_comparator botan "$BOTAN_DIR" "$BOTAN_REPO_URL"
+preflight_git_comparator openssl "$OPENSSL_DIR" "$OPENSSL_REPO_URL"
 
 work_dir="$(mktemp -d /tmp/baby-mlkem-goal-speed.XXXXXX)"
 raw_report="$work_dir/raw-report.txt"
@@ -238,8 +227,11 @@ if [ ! -f "$LIBCRUX_BENCH_DIR/Cargo.lock" ]; then
   echo "missing libcrux Cargo.lock: $LIBCRUX_BENCH_DIR/Cargo.lock" >&2
   exit 2
 fi
-if [ ! -f "$LIBJADE_KEM_DIR/$LIBJADE_ASSEMBLY_NAME" ]; then
-  echo "missing libjade assembly: $LIBJADE_KEM_DIR/$LIBJADE_ASSEMBLY_NAME" >&2
+# The builder can use a temporary checkout. Check the measured input before
+# recording the pin, even when that checkout no longer exists.
+if ! grep -Fqx "[libjade_mlkem768_avx2] libjade_product_libjade_source_commit=$LIBJADE_RELEASE_TAG" "$raw_report" ||
+    ! grep -Fqx "[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=$LIBJADE_EXPECTED_ASSEMBLY_SHA256" "$raw_report"; then
+  echo "libjade benchmark provenance does not match the pin" >&2
   exit 2
 fi
 printf "comparator_libcrux_crate_version=%s\n" "$LIBCRUX_CRATE_VERSION" \
@@ -247,10 +239,9 @@ printf "comparator_libcrux_crate_version=%s\n" "$LIBCRUX_CRATE_VERSION" \
 printf "comparator_libcrux_lock_sha256=%s\n" \
   "$(sha256sum "$LIBCRUX_BENCH_DIR/Cargo.lock" | awk '{print $1}')" \
   >> "$revision_report"
-printf "comparator_libjade_url=%s\n" "$LIBJADE_DIST_URL" >> "$revision_report"
-printf "comparator_libjade_asm_sha256=%s\n" \
-  "$(sha256sum "$LIBJADE_KEM_DIR/$LIBJADE_ASSEMBLY_NAME" | awk '{print $1}')" \
-  >> "$revision_report"
+printf "comparator_libjade_url=%s\n" "$LIBJADE_REPO_URL" >> "$revision_report"
+printf "comparator_libjade_commit=%s\n" "$LIBJADE_RELEASE_TAG" >> "$revision_report"
+printf "comparator_libjade_asm_sha256=%s\n" "$LIBJADE_EXPECTED_ASSEMBLY_SHA256" >> "$revision_report"
 
 host_cpu="$(lscpu | awk -F: '/Model name/ && !seen {
   gsub(/^[[:space:]]+/, "", $2)

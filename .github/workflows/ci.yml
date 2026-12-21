@@ -47,6 +47,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Test benchmark ordering, failure handling and thresholds
+        run: python3 -B scripts/test_benchmark_driver.py
       - name: Check the toolchain
         run: |
           if ! command -v clang >/dev/null || ! command -v gcc >/dev/null; then

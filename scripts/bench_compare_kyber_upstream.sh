@@ -5,9 +5,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 ITERS="${1:-2000}"
 KYBER_DIR="${KYBER_DIR:-/tmp/kyber}"
-KYBER_REPO_URL="${KYBER_REPO_URL:-https://github.com/pq-crystals/kyber.git}"
 KYBER_FALLBACK_CLONE_ON_UPDATE_FAIL="${KYBER_FALLBACK_CLONE_ON_UPDATE_FAIL:-1}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 PIN_CPU="${PIN_CPU:-}"
@@ -74,22 +74,11 @@ fi
 if [ ! -d "$KYBER_DIR" ]; then
   git clone --depth 1 "$KYBER_REPO_URL" "$KYBER_DIR"
 elif [ "$UPDATE_REPOS" = "1" ]; then
-  if [ -d "$KYBER_DIR/.git" ]; then
-    if ! git -C "$KYBER_DIR" pull --ff-only --depth 1 >/dev/null; then
-      echo "warning: failed to update KYBER_DIR, using existing checkout: $KYBER_DIR" >&2
-      if [ "$KYBER_FALLBACK_CLONE_ON_UPDATE_FAIL" = "1" ]; then
-        FALLBACK_DIR="$WORK_DIR/kyber-fallback"
-        if git clone --depth 1 "$KYBER_REPO_URL" "$FALLBACK_DIR" >/dev/null 2>&1; then
-          KYBER_DIR="$FALLBACK_DIR"
-          echo "info: using fallback fresh clone: $KYBER_DIR" >&2
-        else
-          echo "warning: fallback clone failed, continuing with existing checkout" >&2
-        fi
-      fi
-    fi
-  else
-    echo "UPDATE_REPOS=1 was set but KYBER_DIR is not a git repo: $KYBER_DIR" >&2
-  fi
+  KYBER_DIR="$(bench_refresh_checkout "$KYBER_DIR" "$KYBER_REPO_URL" \
+    "$KYBER_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
+fi
+if [ -e "$KYBER_DIR/.git" ]; then
+  printf "source_commit=%s\n" "$(git -C "$KYBER_DIR" rev-parse HEAD)"
 fi
 
 if ! command -v rg >/dev/null 2>&1; then

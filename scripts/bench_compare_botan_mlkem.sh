@@ -5,10 +5,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 source "$ROOT_DIR/scripts/goal_speed_profile.sh"
 
 ITERS="${1:-2000}"
-BOTAN_REPO_URL="${BOTAN_REPO_URL:-https://github.com/randombit/botan.git}"
 BOTAN_DIR="${BOTAN_DIR:-/tmp/botan-mlkem}"
 BOTAN_MODULES="${BOTAN_MODULES:-ml_kem,keccak_perm_bmi2}"
 BOTAN_BUILD_JOBS="${BOTAN_BUILD_JOBS:-$(nproc)}"

@@ -141,9 +141,15 @@ if [ -s "$cache_report" ]; then
 fi
 
 build_cflags="${MLKEM_NATIVE_CFLAGS} ${section_flags[*]} ${assembler_flags[*]} ${config_flags[*]}"
+# AUTO probes the host and can append AVX-512 flags after -mno-avx512f.
+# Disable that probe only for the fixed-ISA build, then audit the product below.
+isa_overrides=()
+if [ "$PROFILE" = "avx2" ]; then
+  isa_overrides+=(MK_COMPILER_SUPPORTS_AVX512=0)
+fi
 env CFLAGS="$build_cflags" \
   make -C "$MLKEM_NATIVE_DIR" BUILD_DIR="$build_dir" \
-    CC="$C_COMPILER" OPT=1 AUTO="$MLKEM_NATIVE_AUTO" "$archive" >/dev/null
+    CC="$C_COMPILER" OPT=1 AUTO="$MLKEM_NATIVE_AUTO" "${isa_overrides[@]}" "$archive" >/dev/null
 if [ ! -f "$archive" ]; then
   echo "mlkem-native archive was not produced: $archive" >&2
   exit 2
@@ -197,6 +203,7 @@ printf "mlkem_native_remote=%s\n" \
   "$(git -C "$MLKEM_NATIVE_DIR" remote get-url origin)"
 printf "mlkem_native_api_mode=%s\n" "$api_mode"
 printf "mlkem_native_auto=%s\n" "$MLKEM_NATIVE_AUTO"
+printf "mlkem_native_isa_overrides=%s\n" "${isa_overrides[*]:-none}"
 printf "mlkem_native_cflags=%s\n" "$MLKEM_NATIVE_CFLAGS"
 printf "normalization_cflags=%s\n" "${section_flags[*]} ${assembler_flags[*]} ${config_flags[*]}"
 printf "api_count=%s\n" "$api_count"

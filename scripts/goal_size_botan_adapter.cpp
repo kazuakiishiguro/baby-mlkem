@@ -4,8 +4,13 @@ extern "C" {
 #include "goal_size_adapter.h"
 }
 
+#if __has_include(<botan/internal/ml_kem_constants.h>)
+#include <botan/internal/ml_kem_constants.h>
+#include <botan/internal/ml_kem_keys.h>
+#else
 #include <botan/internal/kyber_constants.h>
 #include <botan/internal/kyber_keys.h>
+#endif
 #include <botan/internal/ml_kem_impl.h>
 #include <botan/internal/pk_options_impl.h>
 #include <botan/rng.h>
@@ -19,14 +24,27 @@ extern "C" {
 #include <string>
 #include <utility>
 
-static_assert(GOAL_MLKEM768_KEYPAIR_COINS_BYTES ==
-              2 * Botan::KyberConstants::SEED_BYTES);
-static_assert(GOAL_MLKEM768_ENCAPS_COINS_BYTES ==
-              Botan::KyberConstants::SEED_BYTES);
-static_assert(GOAL_MLKEM768_SHARED_SECRET_BYTES ==
-              Botan::KyberConstants::SHARED_KEY_BYTES);
-
 namespace {
+// Botan split ML-KEM from its Kyber implementation in 3.15.
+#if __has_include(<botan/internal/ml_kem_constants.h>)
+using KemConstants = Botan::MlKemConstants;
+using KemMode = Botan::ML_KEM_Mode;
+using PublicKeyInternal = Botan::ML_KEM_PublicKeyInternal;
+using SerializedPublicKey = Botan::MlKemSerializedPublicKey;
+#else
+using KemConstants = Botan::KyberConstants;
+using KemMode = Botan::KyberMode;
+using PublicKeyInternal = Botan::Kyber_PublicKeyInternal;
+using SerializedPublicKey = Botan::KyberSerializedPublicKey;
+#endif
+
+static_assert(GOAL_MLKEM768_KEYPAIR_COINS_BYTES ==
+              2 * KemConstants::SEED_BYTES);
+static_assert(GOAL_MLKEM768_ENCAPS_COINS_BYTES ==
+              KemConstants::SEED_BYTES);
+static_assert(GOAL_MLKEM768_SHARED_SECRET_BYTES ==
+              KemConstants::SHARED_KEY_BYTES);
+
 class FixedInputRng final : public Botan::RandomNumberGenerator {
  public:
   explicit FixedInputRng(std::span<const uint8_t> input) : input_(input) {}
@@ -63,9 +81,8 @@ class FixedInputRng final : public Botan::RandomNumberGenerator {
   bool valid_ = true;
 };
 
-Botan::KyberConstants mlkem768_constants() {
-  return Botan::KyberConstants(
-      Botan::KyberMode(Botan::KyberMode::ML_KEM_768));
+KemConstants mlkem768_constants() {
+  return KemConstants(KemMode(KemMode::ML_KEM_768));
 }
 
 template <typename Container>
@@ -100,9 +117,9 @@ extern "C" int goal_mlkem768_encaps_derand(uint8_t *ct, uint8_t *ss,
                                              const uint8_t *ek,
                                              const uint8_t *coins) {
   try {
-    auto public_key = std::make_shared<Botan::Kyber_PublicKeyInternal>(
+    auto public_key = std::make_shared<PublicKeyInternal>(
         mlkem768_constants(),
-        Botan::KyberSerializedPublicKey(std::span<const uint8_t>(
+        SerializedPublicKey(std::span<const uint8_t>(
             ek, GOAL_MLKEM768_PUBLIC_KEY_BYTES)));
     Botan::PK_KEM_Options kem_options;
     kem_options.with_raw_shared_key();

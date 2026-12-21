@@ -62,8 +62,29 @@ bench_pair_capture() {
 
   local local_out="$4/local-benchmark.out"
   local competitor_out="$4/competitor-benchmark.out"
+  # Keep one pair of binaries for every warmup and measured sample.
+  # Execute under the comparator's lock with its CPU pin and runtime flags.
+  if [ -n "${BENCH_PAIR_DIR:-}" ]; then
+    printf "local_binary_sha256=%s\n" "$(sha256sum "$1" | cut -d' ' -f1)"
+    printf "competitor_binary_sha256=%s\n" "$(sha256sum "$2" | cut -d' ' -f1)"
+    local phase count i stem
+    for phase in warmup run; do
+      count="$BENCH_PAIR_RUNS"
+      if [ "$phase" = warmup ]; then count="$BENCH_PAIR_WARMUPS"; fi
+      for ((i=1; i<=count; i++)); do
+        BENCH_PAIR_ORDER=local-first
+        if (( i % 2 == 0 )); then BENCH_PAIR_ORDER=competitor-first; fi
+        stem="$BENCH_PAIR_DIR/${phase}_$i"
+        local_out="$stem.local"
+        competitor_out="$stem.other"
+        bench_pair_run "$1" "$2" "$3" "$local_out" "$competitor_out"
+        printf '%s\n' "$BENCH_PAIR_ORDER" > "$stem.order"
+      done
+    done
+  else
+    bench_pair_run "$1" "$2" "$3" "$local_out" "$competitor_out"
+  fi
   printf "bench_pair_order=%s\n" "$BENCH_PAIR_ORDER"
-  bench_pair_run "$1" "$2" "$3" "$local_out" "$competitor_out"
   BENCH_LOCAL_OUT="$(cat "$local_out")"
   BENCH_COMPETITOR_OUT="$(cat "$competitor_out")"
 }

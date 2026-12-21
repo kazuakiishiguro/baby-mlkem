@@ -5,9 +5,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 ITERS="${1:-2000}"
 LIBOQS_DIR="${LIBOQS_DIR:-/tmp/liboqs}"
-LIBOQS_REPO_URL="${LIBOQS_REPO_URL:-https://github.com/open-quantum-safe/liboqs.git}"
 LIBOQS_FALLBACK_CLONE_ON_UPDATE_FAIL="${LIBOQS_FALLBACK_CLONE_ON_UPDATE_FAIL:-1}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 PIN_CPU="${PIN_CPU:-}"
@@ -169,23 +169,11 @@ if [ ! -d "$LIBOQS_DIR" ]; then
   fi
 fi
 if [ "$UPDATE_REPOS" = "1" ]; then
-  if git -C "$LIBOQS_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    if ! git -C "$LIBOQS_DIR" pull --ff-only --depth 1 >/dev/null; then
-      echo "warning: failed to update LIBOQS_DIR, using existing checkout: $LIBOQS_DIR" >&2
-      if [ "$LIBOQS_FALLBACK_CLONE_ON_UPDATE_FAIL" = "1" ]; then
-        FALLBACK_DIR="$WORK_DIR/liboqs-fallback"
-        if git clone --depth 1 "$LIBOQS_REPO_URL" "$FALLBACK_DIR" \
-            >/dev/null 2>&1; then
-          LIBOQS_DIR="$FALLBACK_DIR"
-          echo "info: using fallback fresh clone: $LIBOQS_DIR" >&2
-        else
-          echo "warning: fallback clone failed, continuing with existing checkout" >&2
-        fi
-      fi
-    fi
-  else
-    echo "UPDATE_REPOS=1 was set but LIBOQS_DIR is not a git repo: $LIBOQS_DIR" >&2
-  fi
+  LIBOQS_DIR="$(bench_refresh_checkout "$LIBOQS_DIR" "$LIBOQS_REPO_URL" \
+    "$LIBOQS_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
+fi
+if [ -e "$LIBOQS_DIR/.git" ]; then
+  printf "source_commit=%s\n" "$(git -C "$LIBOQS_DIR" rev-parse HEAD)"
 fi
 
 echo "[1/4] Building local benchmark"

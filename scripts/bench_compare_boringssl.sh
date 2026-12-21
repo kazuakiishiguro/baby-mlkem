@@ -5,9 +5,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT_DIR/scripts/bench_pair_order.sh"
+source "$ROOT_DIR/scripts/bench_checkout.sh"
 ITERS="${1:-2000}"
 BORINGSSL_DIR="${BORINGSSL_DIR:-/tmp/boringssl}"
-BORINGSSL_REPO_URL="${BORINGSSL_REPO_URL:-https://boringssl.googlesource.com/boringssl}"
 BORINGSSL_FALLBACK_CLONE_ON_UPDATE_FAIL="${BORINGSSL_FALLBACK_CLONE_ON_UPDATE_FAIL:-1}"
 UPDATE_REPOS="${UPDATE_REPOS:-0}"
 PIN_CPU="${PIN_CPU:-}"
@@ -166,23 +166,11 @@ if [ ! -d "$BORINGSSL_DIR" ]; then
   fi
 fi
 if [ "$UPDATE_REPOS" = "1" ]; then
-  if git -C "$BORINGSSL_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    if ! git -C "$BORINGSSL_DIR" pull --ff-only --depth 1 >/dev/null; then
-      echo "warning: failed to update BORINGSSL_DIR, using existing checkout: $BORINGSSL_DIR" >&2
-      if [ "$BORINGSSL_FALLBACK_CLONE_ON_UPDATE_FAIL" = "1" ]; then
-        fallback_dir="$WORK_DIR/boringssl-fallback"
-        if git clone --depth 1 "$BORINGSSL_REPO_URL" "$fallback_dir" \
-            >/dev/null 2>&1; then
-          BORINGSSL_DIR="$fallback_dir"
-          echo "info: using fallback fresh clone: $BORINGSSL_DIR" >&2
-        else
-          echo "warning: fallback clone failed, continuing with existing checkout" >&2
-        fi
-      fi
-    fi
-  else
-    echo "UPDATE_REPOS=1 was set but BORINGSSL_DIR is not a git repo: $BORINGSSL_DIR" >&2
-  fi
+  BORINGSSL_DIR="$(bench_refresh_checkout "$BORINGSSL_DIR" "$BORINGSSL_REPO_URL" \
+    "$BORINGSSL_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
+fi
+if [ -e "$BORINGSSL_DIR/.git" ]; then
+  printf "source_commit=%s\n" "$(git -C "$BORINGSSL_DIR" rev-parse HEAD)"
 fi
 
 echo "[1/4] Building local benchmark"
