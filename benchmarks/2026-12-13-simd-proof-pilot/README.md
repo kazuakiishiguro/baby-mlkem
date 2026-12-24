@@ -1,9 +1,10 @@
-# SIMD pilot for the AVX2 forward NTT
+# SIMD pilot for the AVX2 forward and inverse NTT
 
 The AVX2 product calls `ntt_mont_lazy_avx2`. Its head and tail multiply
 16-bit lanes by precomputed Montgomery factors. The separate benchmark
 helper `ntt_tail_avx2` widens lanes to 32 bits and uses ordinary roots.
-The checks below keep these paths separate.
+The checks below keep these paths separate. The [inverse proof](#seven-stage-inverse-transform)
+models the AVX2-only implementation in `ntt_inv_mont_final_avx2`.
 
 ## Reproduce from the repository root
 
@@ -184,10 +185,56 @@ counter restarted on every low multiply and missed the subsequence in
 `low high low high sub`. The new matcher accepts that example and rejects
 matches split across symbols. No particular number of windows is required.
 
+## Seven-stage inverse transform
+
+`InverseLanes.lean` follows the permutations, shuffles, unpacks and stores
+of the first three levels in each 32-word block. A symbolic tree records
+the input indices, the order of the operands, the choice of sum or product
+and the root. The kernel checks the tree at every output against three
+scalar layers before any arithmetic is chosen. For levels four through
+six it checks the GCC schedule in two 128-word blocks and the Clang loops
+over groups of 16 adjacent pairs.
+
+`InverseNTT.lean` combines the lane results with the signed 16-bit
+arithmetic. The reference iterates over distances 2, 4, 8, 16, 32, 64
+and 128 with roots 127 down to 1. Each pair produces `a + b` and
+`(b - a) × root` modulo 3329. The reference then scales both outputs by
+3303, the inverse of 128 modulo 3329.
+
+- Both implementations reduce sums at distances 8 and 64. GCC also
+  reduces at distances 16 and 32. Each Barrett residual lies in [0, 3329],
+  including the possible value 3329 for negative multiples. At most three
+  successive additions or subtractions reach a magnitude of 26,632.
+  `inverse_no_wrap` proves that the signed butterfly sums and differences
+  are exact.
+- The last stage folds the scale into two Montgomery factors. The
+  sign correction and both scaled products are checked for all 65,536
+  possible 16-bit inputs. `inverse_correct` proves that both schedules
+  produce the canonical scalar result at every position for every
+  256-coefficient input in [0, 3328].
+
+### Connecting the inverse model to C
+
+`scripts/verify_inverse_factors.py` instruments a temporary source copy
+at the Montgomery multiply. It observes 1,024 pairs of HI/LO arguments
+per compiler, including the two products per final butterfly. It checks
+every occurrence against the expected root order before emitting 126
+unscaled and two scaled factors to `InverseFactors.lean`. The Clang probe
+links the external assembly constants. The GCC probe initializes its tables
+at runtime. Regression tests include a changed block index, exchanged
+scalar entries, a missing vector and an incorrect final factor.
+
+`scripts/trace_inverse_ntt.lean` emits twelve input polynomials per
+compiler with the expected signed words after level six and the canonical
+outputs after level seven. `scripts/check_inverse_ntt.c` runs the original
+C functions on these inputs and checks all 6,144 values per compiler.
+The inputs cover zero, 3328, alternating extremes, a ramp, two endpoint
+impulses and six polynomials with varying coefficients.
+
 ## Proof inventory
 
-The driver compiles all thirteen files in a clean directory and checks for
-the expected theorem declarations and unfinished proofs.
+The driver compiles fifteen proof modules and two generated factor modules
+in a clean directory. It checks 77 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|
@@ -201,14 +248,19 @@ the expected theorem declarations and unfinished proofs.
 | `AddressLanes.lean` | M3g. Exact schedules, coverage, distinct operands, rejection of the old L1 mapping and exchanged roots |
 | `Canonicalize.lean` | Signed Barrett residual range and final canonical residue for every 16-bit input |
 | `ForwardNTT.lean` | Seven-stage bounds, exact sums and differences, schedule checks and final equality with the scalar model |
+| `InverseLanes.lean` | Fused 32-word wiring and compiler-specific schedules through level six |
+| `InverseNTT.lean` | Both reduction schedules, signed bounds, final scaled products and equality with the scalar inverse model |
 | `InPlace.lean` | In-place vector updates and final normalization agree with the scalar model in both product layouts |
 | `BufferSpans.lean` | Byte coverage, contiguous access widths, disjointness and 64-bit address bounds |
 | `AsmShape.lean` | M4b. Subsequence specification, prefix theorem, interleaving, symbol separation and shift examples |
 
 ## Verification boundary
 
-The seven-stage theorem concerns the AVX2 forward model on canonical inputs.
-It does not cover the fused AVX-512 paths or the inverse NTT. The exhaustive
+The seven-stage theorems concern the AVX2 forward and standalone inverse
+models on canonical inputs. The in-place buffer proof applies to the forward
+transform. The inverse proof assumes valid buffers and the modeled intrinsic
+semantics. The specialized fused add, subtract and encoding routines and the
+AVX-512 paths are outside these theorems. The exhaustive
 `native_decide` results trust Lean's native evaluation machinery. The table
 parser, syntax tree checker, LLVM IR interpreter, C instrumentation,
 compilers and disassembler are outside the Lean proofs. The byte model

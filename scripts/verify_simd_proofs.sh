@@ -18,8 +18,10 @@ echo "$version"
   exit 1
 }
 python3 -B "$root/scripts/test_zeta_precomp.py"
+python3 -B "$root/scripts/test_inverse_factors.py"
 cp "$pilot"/*.lean "$work/"
 python3 "$root/scripts/verify_zeta_precomp.py" --emit-lean "$work/ForwardFactors.lean"
+python3 -B "$root/scripts/verify_inverse_factors.py" --emit-lean "$work/InverseFactors.lean"
 cd "$work"
 
 check_module() {
@@ -43,6 +45,7 @@ LEAN
 }
 
 lean -DwarningAsError=true -o ForwardFactors.olean ForwardFactors.lean
+lean -DwarningAsError=true -o InverseFactors.olean InverseFactors.lean
 check_module ButterflyShipped shipped_factors_ok shipped_twiddles_ok
 check_module ButterflyBounds kernel_in_q_range add_no_wrap sub_no_wrap
 check_module LayerL1 tail_twiddles_count tail_reduce_correct tail_add_sub_range
@@ -55,6 +58,12 @@ check_module AddressLanes exact_schedule cover_all distinct_all counts \
 check_module Canonicalize canonicalize_all barrett_residual_range canonicalize_correct
 check_module ForwardNTT lane_product stage_no_wrap lane_step valid_sites paired_sites \
   head_sites tail_sites stage_invariant forward_correct
+check_module InverseLanes inverse_fused_wiring inverse_fused_correct \
+  inverse_gcc_fused_wiring inverse_gcc_fused_correct inverse_clang_schedule \
+  inverse_clang_levels_correct
+check_module InverseNTT inverse_factors_ok inverse_sites inverse_barrett inverse_bounds \
+  inverse_no_wrap inverse_lane inverse_invariant inverse_scale inverse_final_lane \
+  inverse_before_final_eq inverse_final_sites inverse_correct
 check_module InPlace vector_partition same_owner block_invariant in_place_layer \
   in_place_stages finish_prefix in_place_correct
 check_module BufferSpans head_byte_spans tail_byte_spans final_byte_spans \
@@ -70,4 +79,17 @@ printf 'import ForwardNTT\n#eval AVX2BF.emitHeadSchedule\n' | lean --stdin > hea
 python3 -B "$root/scripts/check_ntt_tail_addresses.py" "$work/expected.txt" "$work/head.txt"
 python3 -B "$root/scripts/check_ntt_helpers.py"
 "$root/scripts/verify_ntt_tail_trace.sh" "$work/expected.txt"
+lean -DwarningAsError=true "$root/scripts/trace_inverse_ntt.lean" > inverse.txt
+flags=(-std=c99 -O3 -D_GNU_SOURCE -DBABY_MLKEM_DISABLE_INTERNAL_CACHES
+       -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f)
+for cc in clang gcc; do
+  echo "Checking inverse NTT against Lean with $cc"
+  extra=(-Wno-attributes)
+  if [[ $cc == clang ]]; then
+    extra=(-DMLKEM_AVX2_EXTERNAL_INV_MONT -DMLKEM_AVX2_EXTERNAL_SHARED_CONSTANTS
+           "$root/ntt_roots_avx2_constants.S" "$root/avx2_shared_constants.S")
+  fi
+  "$cc" "${flags[@]}" "$root/scripts/check_inverse_ntt.c" "${extra[@]}" -o inverse
+  awk -v cc="$cc" '$1 == cc {print $2,$3,$4,$5,$6}' inverse.txt | ./inverse
+done
 echo 'simd_proofs_verified=1'
