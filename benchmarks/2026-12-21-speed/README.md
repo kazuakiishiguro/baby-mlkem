@@ -101,6 +101,7 @@ b=benchmarks/2026-12-21-speed
 w=$(mktemp -d)
 "$b/prepare.sh" "$w"
 source "$w/paths.sh"
+export LIBJADE_RELEASE_TAG="$(git -C "$LIBJADE_DIST_ROOT" rev-parse HEAD)"
 export PIN_CPU=0 C_COMPILER=clang SHOW_FULL_OUTPUT_ON_FAIL=0 WOLFSSL_BUILD_JOBS=48
 make clean && make test
 make test-product
@@ -126,6 +127,7 @@ the upstream tips. An upstream change to a pinned source may require a new
 review of its version and checksums.
 
 ```bash
+unset LIBJADE_RELEASE_TAG
 UPDATE_REPOS=1 MAX_RETRIES=2 RETRY_LABELS=kyber_upstream_avx2,kyber_upstream_avx2_fair \
   ./scripts/verify_world_fastest.sh 600 2
 ./scripts/verify_world_fastest_strict.sh 600 2

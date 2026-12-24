@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Pin the generated ML-KEM-768 AVX2 assembly, API and Jasmin source together.
 # LIBJADE_RELEASE_TAG retains its historical name and holds a full Git commit.
-LIBJADE_RELEASE_TAG="${LIBJADE_RELEASE_TAG:-c9d8d2900b3c9fde6b343d297aa939cad3fa618f}"
+LIBJADE_RELEASE_TAG="${LIBJADE_RELEASE_TAG:-6446919bd12b2c280ff3c0ec7cb5ca8f219ed1e8}"
 LIBJADE_REPO_URL="${LIBJADE_REPO_URL:-https://github.com/formosa-crypto/formosa-libjade.git}"
 LIBJADE_DIST_URL="${LIBJADE_DIST_URL:-$LIBJADE_REPO_URL}"
 LIBJADE_DIST_ROOT="${LIBJADE_DIST_ROOT:-/tmp/libjade-src-amd64}"

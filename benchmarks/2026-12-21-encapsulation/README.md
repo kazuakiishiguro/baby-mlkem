@@ -62,8 +62,9 @@ byte for byte, so the native results in the main table are reused.
   sum reductions for up to three levels keeps magnitudes at most
   `8 × 3329 = 26632`. Tests cover all signed 16-bit Barrett inputs and check
   the inverse against a scalar forward transform on boundary and random data.
-  The existing Lean pilot covers the forward transform. It does not prove
-  the new inverse or product code.
+  At the time of this run, the Lean pilot covered the forward transform.
+  The [subsequent inverse proof](../2026-12-13-simd-proof-pilot/README.md#seven-stage-inverse-transform)
+  covers the standalone inverse model. The packed products remain outside it.
 
 Clang and GCC passed `make test` and `make test-product` in scalar, AVX2 and
 native builds. The 16-way corpus matched the pinned 381,228-byte output.
@@ -100,6 +101,7 @@ set -eo pipefail
 w=$(mktemp -d)
 ./benchmarks/2026-12-21-speed/prepare.sh "$w"
 source "$w/paths.sh"
+export LIBJADE_RELEASE_TAG="$(git -C "$LIBJADE_DIST_ROOT" rev-parse HEAD)"
 source scripts/goal_speed_profile.sh
 goal_speed_configure_profile avx2 clang
 export PIN_CPU=0 C_COMPILER=clang UPDATE_REPOS=0 WOLFSSL_BUILD_JOBS=48
