@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.9 — 2026-12-24
 
 - Added wolfSSL 5.9.6 to the speed comparisons, with source digest,
   ACVP and assembly dispatch checks. Updated the Botan, libjade,
@@ -14,8 +14,16 @@
 - Optimized AVX2 matrix sampling, polynomial products and the inverse NTT.
   [Direct measurements](benchmarks/2026-12-21-encapsulation/README.md)
   on a Threadripper 7980X show an 8.56% drop in median encapsulation time
-  and 2,122 fewer bytes in the product object’s code and read-only data.
-  The comparison against OpenSSL with a loaded key remains inconclusive.
+  and 2,122 fewer bytes in the product object's code and read-only data.
+  The public API is unchanged.
+- Proved that the [seven-stage AVX2 inverse NTT model](benchmarks/2026-12-13-simd-proof-pilot/README.md#seven-stage-inverse-transform)
+  agrees with the scalar inverse for canonical inputs under both compiler
+  schedules. CI checks the signed stage-six and canonical stage-seven
+  outputs against Lean and traces the Montgomery factors in GCC and Clang.
+- Recorded a [44/44 AVX2 report](benchmarks/2026-12-24-release/README.md)
+  and five longer OpenSSL comparisons. All five confidence intervals
+  for encapsulation with a loaded EVP key included 1. Updated the libjade
+  revision after verifying that its ML-KEM inputs were unchanged.
 
 ## 1.0.8 — 2026-12-20
 

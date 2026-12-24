@@ -6,16 +6,21 @@ Build the fastest and smallest ML-KEM implementation in this repository while
 maintaining correctness, FIPS 203 compatibility, and security-conscious coding
 practice.
 
-## Speed verification after v1.0.8
+## Results and open work for v1.0.9
 
 The [December 21 measurements](benchmarks/2026-12-21-speed/README.md)
 cover ten projects and eleven configurations. The native roundtrip gates
 passed. The [AVX2 follow-up](benchmarks/2026-12-21-encapsulation/README.md)
-reduced median encapsulation time by 8.56% versus v1.0.8. The remaining
-open check is encapsulation against OpenSSL with an already loaded key.
-Both confidence intervals span 1. Keep loaded-key and serialized-key
-measurements separate. Repeat both profiles on other processors before
-generalizing these results.
+reduced median encapsulation time by 8.56% versus v1.0.8. The
+[December 24 AVX2 comparison](benchmarks/2026-12-24-release/README.md)
+passed all 44 checks. In five longer comparisons with a loaded OpenSSL
+key, every confidence interval for encapsulation included 1. Keep the
+two key policies separate and repeat the measurements on other CPUs.
+
+The [inverse NTT proof](benchmarks/2026-12-13-simd-proof-pilot/README.md#seven-stage-inverse-transform)
+covers both AVX2 compiler schedules for canonical inputs. The next steps
+are to extend the inverse model to the fused additions and encoders and
+to verify the packed polynomial products used by encapsulation.
 
 ## AVX2 forward NTT verification after v1.0.7
 

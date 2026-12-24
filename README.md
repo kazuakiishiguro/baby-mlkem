@@ -19,7 +19,7 @@ automatically (see "Portability" below).
 
 ## Verified results
 
-### ML-KEM-768 roundtrip speed (2026-12-21)
+### ML-KEM-768 roundtrip speed (2026-12-24)
 
 On one AMD Ryzen Threadripper 7980X, baby-mlkem completed the roundtrip
 faster in all **220 native pairs and 220 AVX2 pairs**. The comparison covers
@@ -35,30 +35,31 @@ on CPU 0. The AVX2 profile ran on the same processor.
 
 | Comparator | Native local (ns) | Native comparator (ns) | Native speedup (95% CI) | AVX2 speedup (95% CI) |
 | --- | ---: | ---: | ---: | ---: |
-| Kyber AVX2 | 11,829 | 15,972 | 1.3500x (1.3376–1.3633) | 1.2956x (1.2827–1.3092) |
-| Kyber AVX2, matched flags | 11,756 | 16,110 | 1.3561x (1.3359–1.3770) | 1.3968x (1.3371–1.4786) |
-| mlkem-native | 11,851 | 18,581 | 1.5725x (1.5556–1.5892) | 1.4588x (1.3711–1.5523) |
-| PQClean AVX2 | 11,868 | 21,715 | 1.8228x (1.8003–1.8444) | 1.3382x (1.3297–1.3471) |
-| liboqs | 12,114 | 20,361 | 1.6790x (1.6481–1.7069) | 1.5754x (1.5593–1.5917) |
-| BoringSSL | 11,760 | 29,103 | 2.4562x (2.4272–2.4785) | 2.2535x (2.2409–2.2641) |
-| libcrux 0.0.13 | 11,760 | 22,118 | 1.8776x (1.8646–1.8956) | 1.7226x (1.7126–1.7311) |
-| libjade AVX2 | 11,767 | 19,768 | 1.6647x (1.6385–1.6843) | 1.2873x (1.2784–1.2957) |
-| Botan | 12,062 | 48,027 | 3.9988x (3.9294–4.0696) | 2.9418x (2.8076–3.0915) |
-| OpenSSL EVP | 11,790 | 26,849 | 2.2684x (2.2423–2.2963) | 1.7324x (1.7098–1.7515) |
-| wolfSSL 5.9.6 | 11,805 | 23,067 | 1.9417x (1.9280–1.9562) | 1.3724x (1.3577–1.3874) |
+| Kyber AVX2 | 11,829 | 15,972 | 1.3500x (1.3376–1.3633) | 1.3188x (1.2979–1.3389) |
+| Kyber AVX2, matched flags | 11,756 | 16,110 | 1.3561x (1.3359–1.3770) | 1.2933x (1.2668–1.3204) |
+| mlkem-native | 11,851 | 18,581 | 1.5725x (1.5556–1.5892) | 1.3813x (1.3665–1.3956) |
+| PQClean AVX2 | 11,868 | 21,715 | 1.8228x (1.8003–1.8444) | 1.3303x (1.3110–1.3470) |
+| liboqs | 12,114 | 20,361 | 1.6790x (1.6481–1.7069) | 1.5600x (1.5403–1.5790) |
+| BoringSSL | 11,760 | 29,103 | 2.4562x (2.4272–2.4785) | 2.3068x (2.2447–2.3788) |
+| libcrux 0.0.13 | 11,760 | 22,118 | 1.8776x (1.8646–1.8956) | 1.7033x (1.6852–1.7204) |
+| libjade AVX2 | 11,767 | 19,768 | 1.6647x (1.6385–1.6843) | 1.2792x (1.2731–1.2852) |
+| Botan | 12,062 | 48,027 | 3.9988x (3.9294–4.0696) | 2.9217x (2.8962–2.9492) |
+| OpenSSL EVP | 11,790 | 26,849 | 2.2684x (2.2423–2.2963) | 1.7577x (1.7383–1.7810) |
+| wolfSSL 5.9.6 | 11,805 | 23,067 | 1.9417x (1.9280–1.9562) | 1.3616x (1.3351–1.3852) |
 
-The [native report](benchmarks/2026-12-21-speed/README.md) passed all 44
-checks. Its executable was byte-identical after the AVX2 changes.
-The [new AVX2 report](benchmarks/2026-12-21-encapsulation/README.md) passed
-43 of 44 checks. Against v1.0.8, median AVX2 encapsulation time fell **8.56%**
-from 4,355 to 3,982 ns in a direct comparison.
+Both the [December 21 native report](benchmarks/2026-12-21-speed/README.md)
+and the [December 24 AVX2 report](benchmarks/2026-12-24-release/README.md)
+passed all 44 checks. The native executable was byte-identical after the
+AVX2 changes. In a [direct comparison with v1.0.8](benchmarks/2026-12-21-encapsulation/README.md),
+median AVX2 encapsulation time fell **8.56%** from 4,355 to 3,982 ns.
 
 **AVX2 encapsulation with a loaded OpenSSL key remains inconclusive.**
-Each implementation won 10 of 20 pairs. A longer run also gave a confidence
-interval spanning 1 (1.0099x, 95% CI 0.9909–1.0345). When both APIs took
-serialized keys in a separate run, the local product took 3,969 ns versus
-13,676 ns for OpenSSL. These results apply to this host and workload.
-They do not establish a worldwide ranking.
+The eleven-configuration run favored baby-mlkem by 1.0140x (95% CI
+1.0019–1.0236). In [five longer runs](benchmarks/2026-12-24-release/README.md#openssl-encapsulation),
+the local product won 147 of 200 pairs, but every interval included 1.
+When both APIs took serialized keys in a separate run, the local product
+took 3,964 ns versus 13,755 ns for OpenSSL. These results apply to this
+host and workload. They do not establish a worldwide ranking.
 
 ### Primary object size
 
@@ -222,7 +223,8 @@ UPDATE_REPOS=1 MAX_RETRIES=2 RETRY_LABELS=kyber_upstream_avx2,kyber_upstream_avx
 
 The strict script repeats the standard and upstream comparisons in sequence.
 Both check roundtrip medians. The longer reports above also test each
-operation separately. Set `BENCH_REPORT_DIR` to keep every gate attempt.
+operation separately. The [December 24 strict check](benchmarks/2026-12-24-release/README.md#native-release-checks)
+passed both stages. Set `BENCH_REPORT_DIR` to keep every gate attempt.
 
 ## Portability
 
@@ -240,14 +242,21 @@ the fixups disappear. The statement is machine-checked exhaustively in Lean 4
 same directory records the study of proving machine-code rewrites with
 NoCompiler.
 
-## AVX2 forward NTT verification
+## AVX2 forward and inverse NTT verification
 
 The [SIMD pilot](benchmarks/2026-12-13-simd-proof-pilot/README.md) checks
 the forward Montgomery multiply for all 127 product factors and 65,536 lane
 inputs. For canonical inputs the in-place model proves that signed
 operations stay in range and final outputs equal the scalar reference.
 Checks cover all seven stages, buffer offsets and the byte order of the
-load and store helpers in isolated Clang builds. Run
+load and store helpers in isolated Clang builds.
+
+The [inverse proof](benchmarks/2026-12-13-simd-proof-pilot/README.md#seven-stage-inverse-transform)
+covers the fused lane permutations, both reduction schedules and final
+scaling. For canonical inputs the AVX2 inverse model produces the same
+canonical coefficients as the scalar reference. CI compares the signed
+sixth-stage and canonical seventh-stage results with GCC and Clang on
+twelve fixtures. Full binary equivalence remains outside the proof. Run
 `./scripts/verify_simd_proofs.sh` on an AVX2 host
 with the pinned Lean toolchain. A separate disassembly check records
 instruction subsequences in the AVX2 product and the 32-bit benchmark.

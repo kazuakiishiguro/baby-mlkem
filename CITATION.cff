@@ -4,7 +4,7 @@ title: "baby-mlkem: a single-file ML-KEM-768 implementation"
 abstract: >-
   A from-scratch ML-KEM-768 (FIPS 203) implementation in one C file, with a
   stable three-function API, cycle benchmarks, size and speed comparisons
-  against nine other implementations, and recorded machine-code equivalence
+  against ten other projects, and recorded machine-code equivalence
   proofs in Lean 4.
 authors:
   - family-names: Ishiguro
@@ -12,8 +12,8 @@ authors:
 type: software
 license: Apache-2.0
 repository-code: "https://github.com/kazuakiishiguro/baby-mlkem"
-version: "1.0.8"
-date-released: "2026-12-20"
+version: "1.0.9"
+date-released: "2026-12-24"
 keywords:
   - ML-KEM
   - FIPS 203

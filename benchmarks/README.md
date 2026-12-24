@@ -8,7 +8,8 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
-| [`2026-12-21-encapsulation/`](2026-12-21-encapsulation/README.md) | current AVX2 speed table, direct comparison with v1.0.8, loaded and serialized key timings, local object sizes |
+| [`2026-12-24-release/`](2026-12-24-release/README.md) | v1.0.9 AVX2 report, five OpenSSL repeats and release checks |
+| [`2026-12-21-encapsulation/`](2026-12-21-encapsulation/README.md) | initial AVX2 optimization results, direct comparison with v1.0.8, loaded and serialized key timings, local object sizes |
 | [`2026-12-21-speed/`](2026-12-21-speed/README.md) | current native results and v1.0.8 AVX2 baseline, strict gate results, raw pairs and source pins for 11 configurations |
 | `2026-11-18-current-comparator-refresh/` | primary-object size and per-operation cycles for every comparator (the size table in `README.md`), with the paired-run logs the numbers came from |
 | `2026-12-04-full-gate/` | previous speed table, two-order medians and exclusions |
@@ -19,7 +20,7 @@ subject.
 | `2026-12-04-nocompiler-retry/` | the corrected NoCompiler study (compressed-instruction finding), the distinct-body attempts and the Codex review |
 | `2026-12-04-lean-machine-proof/` | machine-code equivalence proofs for RV64 and x86-64 done with `bv_decide`, without NoCompiler |
 | `2026-12-04-target-isa-measurements/` | the RV64 and AArch64 measurements under qemu (the only ISA-level data we have for those targets) |
-| [`2026-12-13-simd-proof-pilot/`](2026-12-13-simd-proof-pilot/README.md) | AVX2 forward Montgomery factors, lane proofs, tail traces and symbol-specific instruction checks |
+| [`2026-12-13-simd-proof-pilot/`](2026-12-13-simd-proof-pilot/README.md) | AVX2 forward and inverse NTT proofs, factor and lane checks, C traces and instruction checks |
 
 ## Historical A/B records
 

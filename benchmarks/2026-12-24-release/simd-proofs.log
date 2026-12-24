@@ -1,0 +1,100 @@
+Lean (version 4.37.0, x86_64-unknown-linux-gnu, commit 8ace68f13a4e75a6379035dc8cb6366221ca8c1d, Release)
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.019s
+
+OK
+.....
+----------------------------------------------------------------------
+Ran 5 tests in 0.763s
+
+OK
+zeta_precomp_lanes_checked=3847 avx2_forward_factors=127
+inverse_trace=gcc product_lanes=1024 factors=128
+inverse_trace=clang product_lanes=1024 factors=128
+Checking ButterflyShipped
+'AVX2BF.shipped_factors_ok' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ shipped_factors_ok._native.native_decide.ax_1_1]
+'AVX2BF.shipped_twiddles_ok' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ shipped_twiddles_ok._native.native_decide.ax_1_1]
+Checking ButterflyBounds
+'AVX2BF.kernel_in_q_range' depends on axioms: [propext, kernel_in_q_range._native.native_decide.ax_1_1]
+'AVX2BF.add_no_wrap' depends on axioms: [propext, Classical.choice, Quot.sound, add_no_wrap._native.bv_decide.ax_1_5]
+'AVX2BF.sub_no_wrap' depends on axioms: [propext, Classical.choice, Quot.sound, sub_no_wrap._native.bv_decide.ax_1_5]
+Checking LayerL1
+'AVX2BF.tail_reduce_correct' depends on axioms: [propext, tail_reduce_correct._native.native_decide.ax_1_1]
+'AVX2BF.tail_add_sub_range' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking Wiring
+'AVX2BF.pack_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AVX2BF.layer_pointwise' depends on axioms: [propext, Classical.choice, Quot.sound]
+Checking LayerModel
+'AVX2BF.blockStep_lanes' depends on axioms: [propext]
+'AVX2BF.blockStep_lane_local' depends on axioms: [propext]
+Checking Asym
+'AVX2BF.mask_selects_odd' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ mask_selects_odd._native.native_decide.ax_1_1]
+'AVX2BF.asym_even_unchanged' depends on axioms: [propext]
+Checking Address
+'AVX2BF.partition' depends on axioms: [partition._native.native_decide.ax_1_1]
+'AVX2BF.pairs_distinct' depends on axioms: [pairs_distinct._native.native_decide.ax_1_1]
+'AVX2BF.halves_disjoint' depends on axioms: [halves_disjoint._native.native_decide.ax_1_1]
+Checking AddressLanes
+Checking Canonicalize
+'AVX2BF.canonicalize_all' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ canonicalize_all._native.native_decide.ax_1_1]
+Checking ForwardNTT
+'AVX2BF.forward_correct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ canonicalize_all._native.native_decide.ax_1_1,
+ kernel_in_q_range._native.native_decide.ax_1_1,
+ shipped_factors_ok._native.native_decide.ax_1_1,
+ shipped_twiddles_ok._native.native_decide.ax_1_1,
+ valid_sites._native.native_decide.ax_1_1]
+Checking InverseLanes
+Checking InverseNTT
+'AVX2BF.inverse_correct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ inverse_barrett._native.native_decide.ax_1_1,
+ inverse_scale._native.native_decide.ax_1_1,
+ kernel_in_q_range._native.native_decide.ax_1_1,
+ shipped_twiddles_ok._native.native_decide.ax_1_1]
+Checking InPlace
+'AVX2BF.in_place_correct' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ canonicalize_all._native.native_decide.ax_1_1,
+ kernel_in_q_range._native.native_decide.ax_1_1,
+ paired_sites._native.native_decide.ax_1_1,
+ shipped_factors_ok._native.native_decide.ax_1_1,
+ shipped_twiddles_ok._native.native_decide.ax_1_1,
+ valid_sites._native.native_decide.ax_1_1,
+ vector_partition._native.native_decide.ax_1_1]
+Checking BufferSpans
+Checking AsmShape
+ntt_tail_addresses=normal pairs=384
+ntt_tail_addresses=reversed pairs=384
+ntt_tail_addresses=benchmark pairs=384
+ntt_head_addresses=normal pairs=512 final_lanes=256
+ntt_head_addresses=reversed pairs=512 final_lanes=256
+ntt_helper=i16x8_pair groups=2 lanes_per_group=8 load=ok store=ok
+ntt_helper=i16x4_pair groups=2 lanes_per_group=4 load=ok store=ok
+ntt_helper=i16x4_quad_avx2 groups=4 lanes_per_group=4 load=ok store=ok
+ntt_helper=i16x2_quad groups=4 lanes_per_group=2 load=ok store=ok
+ntt_helper=i16x2_oct_avx2 groups=8 lanes_per_group=2 load=ok store=ok
+ntt_tail_trace=gcc layout=normal,benchmark pairs=768
+ntt_tail_trace=clang layout=reversed,benchmark pairs=768
+Checking inverse NTT against Lean with clang
+inverse_ntt_matches_lean=1 fixtures=12 stages=6,7
+Checking inverse NTT against Lean with gcc
+inverse_ntt_matches_lean=1 fixtures=12 stages=6,7
+simd_proofs_verified=1
