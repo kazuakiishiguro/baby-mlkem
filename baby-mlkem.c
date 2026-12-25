@@ -19,6 +19,12 @@
 #include <assert.h>
 #if defined(__AVX2__)
 #include <immintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON) && !defined(MLKEM_DISABLE_NEON)
+#include <arm_neon.h>
+#define MLKEM_HAVE_NEON 1
+#if defined(__ARM_FEATURE_SHA3) && defined(__AARCH64EL__)
+#define MLKEM_HAVE_ARM_SHA3 1
+#endif
 #endif
 #if defined(__linux__)
 #include <linux/random.h>
@@ -541,6 +547,46 @@ static void keccakf(uint64_t state[25])
 #endif
 static MLKEM_ALWAYS_INLINE void keccakf(uint64_t state[25]) {
   mlkem_keccakf1600_avx2(state);
+}
+#endif
+
+#if defined(MLKEM_HAVE_ARM_SHA3)
+/* One independent SHAKE stream in each 64-bit lane. XAR combines
+ * the theta XOR with a right rotation by 64 minus the rho offset. */
+static void keccakf2_neon(uint64x2_t a[25]) {
+  for (int round = 0; round < 24; round++) {
+    uint64x2_t c[5], d[5], b[25];
+    for (int i = 0; i < 5; i++) {
+      c[i] = veor3q_u64(veor3q_u64(a[i], a[i + 5], a[i + 10]),
+                        a[i + 15], a[i + 20]);
+    }
+    for (int i = 0; i < 5; i++)
+      d[i] = vrax1q_u64(c[(i + 4) % 5], c[(i + 1) % 5]);
+
+#define RHO_PI(src, rot) vxarq_u64(a[src], d[(src) % 5], 64 - (rot))
+    b[0] = veorq_u64(a[0], d[0]);
+    b[1] = RHO_PI(6, 44);   b[2] = RHO_PI(12, 43);
+    b[3] = RHO_PI(18, 21);  b[4] = RHO_PI(24, 14);
+    b[5] = RHO_PI(3, 28);   b[6] = RHO_PI(9, 20);
+    b[7] = RHO_PI(10, 3);   b[8] = RHO_PI(16, 45);
+    b[9] = RHO_PI(22, 61);  b[10] = RHO_PI(1, 1);
+    b[11] = RHO_PI(7, 6);   b[12] = RHO_PI(13, 25);
+    b[13] = RHO_PI(19, 8);  b[14] = RHO_PI(20, 18);
+    b[15] = RHO_PI(4, 27);  b[16] = RHO_PI(5, 36);
+    b[17] = RHO_PI(11, 10); b[18] = RHO_PI(17, 15);
+    b[19] = RHO_PI(23, 56); b[20] = RHO_PI(2, 62);
+    b[21] = RHO_PI(8, 55);  b[22] = RHO_PI(14, 39);
+    b[23] = RHO_PI(15, 41); b[24] = RHO_PI(21, 2);
+#undef RHO_PI
+
+    for (int row = 0; row < 25; row += 5) {
+      for (int i = 0; i < 5; i++) {
+        a[row + i] = vbcaxq_u64(b[row + i], b[row + (i + 2) % 5],
+                                 b[row + (i + 1) % 5]);
+      }
+    }
+    a[0] = veorq_u64(a[0], vdupq_n_u64(rc[round]));
+  }
 }
 #endif
 
@@ -4625,6 +4671,115 @@ static void ntt_inv_sub_from_mont_final_avx2(
 }
 #endif
 
+#if defined(MLKEM_HAVE_NEON)
+/* Round 2^15 z / Q using 2^15/Q = 10 - 5138.148.../2^15.
+ * For 0 <= z < Q the error is < 0.516, including rounding. */
+static inline int16x8_t neon_factor(int16x8_t z) {
+  return vsubq_s16(vmulq_n_s16(z, 10), vqrdmulhq_n_s16(z, 5138));
+}
+
+/* For |x| < 8Q, the quotient error is < 0.5 + 0.516 * 8Q/2^15 < 1.
+ * The low halves therefore recover the signed remainder in (-Q, Q). */
+static inline int16x8_t neon_mul(int16x8_t x, int16x8_t z, int16x8_t factor) {
+  return vmlsq_n_s16(vmulq_s16(x, z), vqrdmulhq_s16(x, factor), Q);
+}
+
+/* 20159 is the nearest integer to 2^26 / Q. SQDMULH shifts by 15,
+ * then SRSHR rounds the remaining 11 bits. */
+static inline int16x8_t neon_center(int16x8_t x) {
+  int16x8_t m = vrshrq_n_s16(vqdmulhq_n_s16(x, 20159), 11);
+  return vmlsq_n_s16(x, m, Q);
+}
+
+static inline int16x8_t neon_canonical(int16x8_t x) {
+  return vaddq_s16(x, vandq_s16(vshrq_n_s16(x, 15), vdupq_n_s16(Q)));
+}
+
+/* Each forward stage adds a value of magnitude < Q, starting at [0,Q).
+ * The inverse reduces both outputs at every stage. */
+static inline void neon_butterfly(int16x8_t *lo, int16x8_t *hi,
+                                  int16x8_t z, int16x8_t factor, int inverse) {
+  int16x8_t a = *lo, b = *hi;
+  if (inverse) {
+    *lo = neon_center(vaddq_s16(a, b));
+    *hi = neon_mul(vsubq_s16(b, a), z, factor);
+  } else {
+    int16x8_t t = neon_mul(b, z, factor);
+    *lo = vaddq_s16(a, t);
+    *hi = vsubq_s16(a, t);
+  }
+}
+
+static inline void neon_wide_stage(poly256 f, int len, int inverse) {
+  int first = N / (2 * len);
+  for (int i = 0; i < first; i++) {
+    int k = inverse ? 2 * first - 1 - i : first + i;
+    int16x8_t z = vdupq_n_s16(ZETA[k]);
+    int16x8_t factor = neon_factor(z);
+    int16_t *p = f + 2 * len * i;
+    for (int j = 0; j < len; j += 8) {
+      int16x8_t a = vld1q_s16(p + j), b = vld1q_s16(p + j + len);
+      neon_butterfly(&a, &b, z, factor, inverse);
+      vst1q_s16(p + j, a);
+      vst1q_s16(p + j + len, b);
+    }
+  }
+}
+
+/* Process two length-4 or four length-2 butterflies in parallel. */
+static inline void neon_short_stage(poly256 f, int len, int inverse) {
+  for (int i = 0; i < N; i += 16) {
+    int16x8_t x = vld1q_s16(f + i), y = vld1q_s16(f + i + 8);
+    int16x8_t a, b, z;
+    if (len == 4) {
+      int k = inverse ? 63 - i / 8 : 32 + i / 8;
+      z = vcombine_s16(vdup_n_s16(ZETA[k]),
+                       vdup_n_s16(ZETA[k + (inverse ? -1 : 1)]));
+      a = vcombine_s16(vget_low_s16(x), vget_low_s16(y));
+      b = vcombine_s16(vget_high_s16(x), vget_high_s16(y));
+    } else {
+      uint16x4_t roots = vld1_u16(ZETA + (inverse ? 124 - i / 4 : 64 + i / 4));
+      if (inverse) roots = vrev64_u16(roots);
+      uint16x4x2_t pair = vzip_u16(roots, roots);
+      z = vreinterpretq_s16_u16(vcombine_u16(pair.val[0], pair.val[1]));
+      int32x4_t u = vreinterpretq_s32_s16(x), v = vreinterpretq_s32_s16(y);
+      a = vreinterpretq_s16_s32(vuzp1q_s32(u, v));
+      b = vreinterpretq_s16_s32(vuzp2q_s32(u, v));
+    }
+    neon_butterfly(&a, &b, z, neon_factor(z), inverse);
+    if (len == 4) {
+      x = vcombine_s16(vget_low_s16(a), vget_low_s16(b));
+      y = vcombine_s16(vget_high_s16(a), vget_high_s16(b));
+    } else {
+      int32x4_t u = vreinterpretq_s32_s16(a), v = vreinterpretq_s32_s16(b);
+      x = vreinterpretq_s16_s32(vzip1q_s32(u, v));
+      y = vreinterpretq_s16_s32(vzip2q_s32(u, v));
+    }
+    vst1q_s16(f + i, x);
+    vst1q_s16(f + i + 8, y);
+  }
+}
+
+static void ntt_neon(poly256 f) {
+  for (int len = 128; len >= 8; len /= 2) neon_wide_stage(f, len, 0);
+  neon_short_stage(f, 4, 0);
+  neon_short_stage(f, 2, 0);
+  for (int i = 0; i < N; i += 8)
+    vst1q_s16(f + i, neon_canonical(neon_center(vld1q_s16(f + i))));
+}
+
+static void ntt_inv_neon(poly256 f) {
+  neon_short_stage(f, 2, 1);
+  neon_short_stage(f, 4, 1);
+  for (int len = 8; len <= 128; len *= 2) neon_wide_stage(f, len, 1);
+  int16x8_t scale = vdupq_n_s16(3303);
+  for (int i = 0; i < N; i += 8) {
+    int16x8_t t = neon_mul(vld1q_s16(f + i), scale, neon_factor(scale));
+    vst1q_s16(f + i, neon_canonical(t));
+  }
+}
+#endif
+
 /**
  * Performs a Number Theoretic Transform (NTT)
  */
@@ -4634,6 +4789,8 @@ static void ntt(const poly256 f_in, poly256 f_out) {
   }
 #if defined(__AVX2__)
   ntt_mont_lazy_avx2(f_out);
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_neon(f_out);
 #else
   int k = 1;
   for (int log2len = 7; log2len > 0; log2len--) {
@@ -4951,6 +5108,9 @@ static inline void ntt_inv_add_inplace(const poly256 add, poly256 out) {
   ntt_inv_add_mont_final_avx512(add, out);
 #elif defined(__AVX2__)
   ntt_inv_add_mont_final_avx2(add, out);
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_inv_neon(out);
+  poly256_add(out, add, out);
 #else
   ntt_inv_butterflies_inplace(out);
   for (int i = 0; i < N; i++) {
@@ -4971,6 +5131,10 @@ static inline void ntt_inv_add2_inplace(const poly256 add0,
   ntt_inv_add2_mont_final_avx512(add0, add1, out);
 #elif defined(__AVX2__)
   ntt_inv_add2_mont_final_avx2(add0, add1, out);
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_inv_neon(out);
+  poly256_add(out, add0, out);
+  poly256_add(out, add1, out);
 #else
   ntt_inv_butterflies_inplace(out);
   for (int i = 0; i < N; i++) {
@@ -4998,6 +5162,9 @@ static inline void ntt_inv_sub_from_inplace(const poly256 minuend,
   ntt_inv_sub_from_mont_final_avx512(minuend, out);
 #elif defined(__AVX2__)
   ntt_inv_sub_from_mont_final_avx2(minuend, out);
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_inv_neon(out);
+  poly256_sub(minuend, out, out);
 #else
   ntt_inv_butterflies_inplace(out);
   for (int i = 0; i < N; i++) {
@@ -5013,6 +5180,8 @@ static void ntt_inv(const poly256 f_in, poly256 f_out) {
   ntt_inv_mont_final_avx512(f_out);
 #elif defined(__AVX2__)
   ntt_inv_mont_final_avx2(f_out);
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_inv_neon(f_out);
 #else
   ntt_inv_butterflies_inplace(f_out);
   // multiply by 3303 (128^1 mod Q)
@@ -5063,12 +5232,45 @@ static void ntt_mul_acc3_gamma_avx2(const poly256 a0, const poly256 b0,
                                     poly256 out);
 #endif
 
+#if defined(MLKEM_HAVE_NEON)
+/* 645084 = round(2^31 / Q). Even for six products of 12-bit
+ * coefficients the rounded quotient is within one of the exact value. */
+static inline int32x4_t neon_reduce_i32(int32x4_t x) {
+  return vmlsq_n_s32(x, vqrdmulhq_n_s32(x, 645084), Q);
+}
+
+static void ntt_mul_acc3_neon(const poly256 a0, const poly256 b0,
+                              const poly256 a1, const poly256 b1,
+                              const poly256 a2, const poly256 b2,
+                              poly256 out) {
+  const int16_t *a[K] = {a0, a1, a2}, *b[K] = {b0, b1, b2};
+  for (int i = 0; i < N; i += 8) {
+    int32x4_t even = vdupq_n_s32(0), odd = vdupq_n_s32(0), cross = vdupq_n_s32(0);
+    for (int j = 0; j < K; j++) {
+      int16x4x2_t x = vld2_s16(a[j] + i), y = vld2_s16(b[j] + i);
+      even = vmlal_s16(even, x.val[0], y.val[0]);
+      odd = vmlal_s16(odd, x.val[1], y.val[1]);
+      cross = vmlal_s16(cross, x.val[0], y.val[1]);
+      cross = vmlal_s16(cross, x.val[1], y.val[0]);
+    }
+    int16x4_t g = vreinterpret_s16_u16(vld1_u16(GAMMA + i / 2));
+    even = vmlal_s16(even, vmovn_s32(neon_reduce_i32(odd)), g);
+    int16x4x2_t pairs = vzip_s16(vmovn_s32(neon_reduce_i32(even)),
+                                 vmovn_s32(neon_reduce_i32(cross)));
+    vst1q_s16(out + i, neon_canonical(vcombine_s16(pairs.val[0], pairs.val[1])));
+  }
+}
+#endif
+
 static void ntt_mul_acc3(const poly256 a0, const poly256 b0,
                          const poly256 a1, const poly256 b1,
                          const poly256 a2, const poly256 b2,
                          poly256 out) {
 #if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
   ntt_mul_acc3_gamma_avx2(a0, b0, a1, b1, a2, b2, out);
+  return;
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_mul_acc3_neon(a0, b0, a1, b1, a2, b2, out);
   return;
 #endif
   for (int i = 0; i < 128; i++) {
@@ -6125,6 +6327,9 @@ static void ntt_mul_acc3_factored_gamma(const poly256 a0, const poly256 b0,
 #if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
   ntt_mul_acc3_gamma_avx2(a0, b0, a1, b1, a2, b2, out);
   return;
+#elif defined(MLKEM_HAVE_NEON)
+  ntt_mul_acc3_neon(a0, b0, a1, b1, a2, b2, out);
+  return;
 #endif
   for (int i = 0; i < 128; i++) {
     int idx0 = 2 * i, idx1 = idx0 + 1;
@@ -6510,6 +6715,24 @@ static inline void sample_poly_cbd_eta2_bytes(const uint8_t *data,
 #if defined(__AVX2__)
   sample_poly_cbd_eta2_bytes_avx2(data, out);
   return;
+#elif defined(MLKEM_HAVE_NEON)
+  /* Two eta=2 differences per byte, in low then high nibble order. */
+  for (int i = 0; i < N; i += 32) {
+    uint8x16_t x = vld1q_u8(data + i / 2);
+    int8x16_t lo = vreinterpretq_s8_u8(vsubq_u8(
+        vcntq_u8(vandq_u8(x, vdupq_n_u8(0x03))),
+        vcntq_u8(vandq_u8(x, vdupq_n_u8(0x0c)))));
+    int8x16_t hi = vreinterpretq_s8_u8(vsubq_u8(
+        vcntq_u8(vandq_u8(x, vdupq_n_u8(0x30))),
+        vcntq_u8(vandq_u8(x, vdupq_n_u8(0xc0)))));
+    int8x16x2_t pairs = vzipq_s8(lo, hi);
+    for (int j = 0; j < 2; j++) {
+      int8x16_t v = pairs.val[j];
+      vst1q_s16(out + i + 16 * j, neon_canonical(vmovl_s8(vget_low_s8(v))));
+      vst1q_s16(out + i + 16 * j + 8, neon_canonical(vmovl_high_s8(v)));
+    }
+  }
+  return;
 #endif
   for (int i = 0; i < N / 8; i++) {
     uint32_t t = load32_le(data + 4 * i);
@@ -6524,6 +6747,27 @@ static inline void sample_poly_cbd_eta2_bytes(const uint8_t *data,
     }
   }
 }
+
+#if defined(MLKEM_HAVE_ARM_SHA3)
+/* SHAKE256(seed || nonce) for the two eta=2 noise polynomials at
+ * position i. Both 128-byte outputs fit in the first 136-byte rate. */
+static void sample_noise_pair_neon(const uint8_t seed[32], int i,
+                                   poly256 first, poly256 second) {
+  uint64x2_t st[25] = {0};
+  for (int j = 0; j < 4; j++) st[j] = vdupq_n_u64(load64_le(seed + 8 * j));
+  const uint64_t suffix[2] = {0x1f00u + i, 0x1f00u + i + K};
+  st[4] = vld1q_u64(suffix);
+  st[16] = vdupq_n_u64(UINT64_C(1) << 63);
+  keccakf2_neon(st);
+  uint64_t left[16], right[16];
+  for (int j = 0; j < 16; j += 2) {
+    vst1q_u64(left + j, vuzp1q_u64(st[j], st[j + 1]));
+    vst1q_u64(right + j, vuzp2q_u64(st[j], st[j + 1]));
+  }
+  sample_poly_cbd_eta2_bytes((const uint8_t *)left, first);
+  sample_poly_cbd_eta2_bytes((const uint8_t *)right, second);
+}
+#endif
 
 #if defined(__AVX2__)
 #if defined(__AVX512F__)
@@ -6781,7 +7025,9 @@ static void sample_poly_cbd(int eta, const uint8_t *data, poly256 out) {
   }
 }
 
-#if defined(__AVX2__)
+#if defined(__AVX2__) || defined(MLKEM_HAVE_NEON)
+/* AVX2 and NEON use the same byte offsets for accepted 16-bit lanes.
+ * Keep the existing names used by the AVX2 stage benchmarks. */
 static uint8_t sample_ntt_parse_idx_avx2[256][8];
 static int sample_ntt_parse_idx_ready = 0; /* 0 = not started, 1 = initialising, 2 = ready */
 
@@ -6812,7 +7058,9 @@ static void sample_ntt_parse_init_avx2(void) {
   }
   __atomic_store_n(&sample_ntt_parse_idx_ready, 2, __ATOMIC_RELEASE);
 }
+#endif
 
+#if defined(__AVX2__)
 static inline __m256i sample_ntt_cmpgt_epi16_avx2(__m256i a, __m256i b) {
 #if defined(__GNUC__) && !defined(__clang__) && defined(__AVX512F__)
   /* Avoid GCC lowering the AVX2 compare to min-plus-equality. */
@@ -7057,6 +7305,40 @@ static int sample_ntt_parse_stream(const uint8_t *stream,
   const uint8_t *ip = stream;
   int16_t *op = out + count;
   int16_t *const end = out + N;
+#if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+  /* The mask and shuffle depend only on the public matrix seed. A load
+   * reads 16 bytes and consumes 12. Each store may use spare slots up to
+   * N, but only the accepted prefix contributes to the returned count. */
+  sample_ntt_parse_init_avx2();
+  const uint8x16_t unpack = {0, 1, 1, 2, 3, 4, 4, 5, 6, 7, 7, 8, 9, 10, 10, 11};
+  const int16x8_t shifts = {0, -4, 0, -4, 0, -4, 0, -4};
+  const uint16x8_t bits = {1, 2, 4, 8, 16, 32, 64, 128};
+  while (stream_len >= 16 && end - op >= 8) {
+    uint8x16_t bytes = vqtbl1q_u8(vld1q_u8(ip), unpack);
+    uint16x8_t x = vshlq_u16(vreinterpretq_u16_u8(bytes), shifts);
+    x = vandq_u16(x, vdupq_n_u16(4095));
+    uint16x8_t good = vcltq_u16(x, vdupq_n_u16(Q));
+    unsigned mask = vaddvq_u16(vandq_u16(good, bits));
+    uint8x8_t lo = vld1_u8(sample_ntt_parse_idx_avx2[mask]);
+    uint8x8x2_t zip = vzip_u8(lo, vorr_u8(lo, vdup_n_u8(1)));
+    uint8x16_t idx = vcombine_u8(zip.val[0], zip.val[1]);
+    uint8x16_t packed = vqtbl1q_u8(vreinterpretq_u8_u16(x), idx);
+    vst1q_s16(op, vreinterpretq_s16_u8(packed));
+    op += __builtin_popcount(mask);
+    ip += 12;
+    stream_len -= 12;
+  }
+  while (stream_len >= 3 && end - op >= 2) {
+    unsigned x = ip[0] | ((ip[1] & 15u) << 8);
+    unsigned y = (ip[1] >> 4) | (ip[2] << 4);
+    *op = (int16_t)x;
+    op += x < Q;
+    *op = (int16_t)y;
+    op += y < Q;
+    ip += 3;
+    stream_len -= 3;
+  }
+#else
   while (stream_len >= 12 && (end - op) >= 8) {
     uint8_t a0 = ip[0], b0 = ip[1], c0 = ip[2];
     int d0 = ((b0 & 0xF) << 8) | a0;
@@ -7100,6 +7382,7 @@ static int sample_ntt_parse_stream(const uint8_t *stream,
     ip += 6;
     stream_len -= 6;
   }
+#endif
   while (stream_len >= 3 && op < end) {
     uint8_t a = ip[0];
     uint8_t b = ip[1];
@@ -8264,6 +8547,37 @@ static MLKEM_NOINLINE void sha3_512_sample_ntt_tail_noise6_gcc_avx512(
 #endif
 #endif
 
+#if defined(MLKEM_HAVE_ARM_SHA3)
+/* Generate two consecutive matrix entries. Rejection counts depend only
+ * on the public seed. Either stream can require extra rate blocks. */
+static void sample_ntt2_neon(const uint8_t seed[32], int index,
+                             poly256 first, poly256 second) {
+  uint64x2_t st[25] = {0};
+  for (int i = 0; i < 4; i++) st[i] = vdupq_n_u64(load64_le(seed + 8 * i));
+  uint64_t suffix[2];
+  for (int lane = 0; lane < 2; lane++) {
+    int pos = index + lane;
+    suffix[lane] = (pos / K) | ((pos % K) << 8) | (0x1f << 16);
+  }
+  st[4] = vld1q_u64(suffix);
+  st[20] = vdupq_n_u64(UINT64_C(1) << 63);
+
+  int n0 = 0, n1 = 0;
+  while (n0 < N || n1 < N) {
+    uint64_t left[21], right[21];
+    keccakf2_neon(st);
+    for (int i = 0; i < 20; i += 2) {
+      vst1q_u64(left + i, vuzp1q_u64(st[i], st[i + 1]));
+      vst1q_u64(right + i, vuzp2q_u64(st[i], st[i + 1]));
+    }
+    left[20] = vgetq_lane_u64(st[20], 0);
+    right[20] = vgetq_lane_u64(st[20], 1);
+    n0 = sample_ntt_parse_stream((const uint8_t *)left, sizeof left, first, n0);
+    n1 = sample_ntt_parse_stream((const uint8_t *)right, sizeof right, second, n1);
+  }
+}
+#endif
+
 static void sample_matrix(const uint8_t *seed, poly256 out[K][K]) {
 #if defined(__AVX2__)
 #if defined(__AVX512F__)
@@ -8282,6 +8596,11 @@ static void sample_matrix(const uint8_t *seed, poly256 out[K][K]) {
 #else
   sample_ntt(seed, 2, 1, out[2][1]);
 #endif
+#elif defined(MLKEM_HAVE_ARM_SHA3)
+  for (int i = 0; i < K * K - 1; i += 2) {
+    sample_ntt2_neon(seed, i, out[i / K][i % K], out[(i + 1) / K][(i + 1) % K]);
+  }
+  sample_ntt(seed, K - 1, K - 1, out[K - 1][K - 1]);
 #else
   for (int i = 0; i < K; i++) {
     for (int j = 0; j < K; j++) {
@@ -9253,14 +9572,17 @@ static void kpke_keygen(const uint8_t *seed, uint8_t *ek_pke, uint8_t *dk_pke) {
   /* ahat => KxK polynomials */
   sample_matrix(rho, kpke_public_cache_ahat);
   for (int i = 0; i < K; i++) {
+#if defined(MLKEM_HAVE_ARM_SHA3)
+    sample_noise_pair_neon(sigma, i, shat[i], ehat[i]);
+#else
     uint8_t prfout[64 * ETA1];
     mlkem_prf(ETA1, sigma, 32, (uint8_t)i, prfout);
     sample_poly_cbd(ETA1, prfout, shat[i]);
-    ntt(shat[i], shat[i]);
-    byte_encode(12, shat[i], dk_pke + i * 384);
-
     mlkem_prf(ETA1, sigma, 32, (uint8_t)(i + K), prfout);
     sample_poly_cbd(ETA1, prfout, ehat[i]);
+#endif
+    ntt(shat[i], shat[i]);
+    byte_encode(12, shat[i], dk_pke + i * 384);
     ntt(ehat[i], ehat[i]);
   }
 #endif
@@ -9658,6 +9980,13 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
       mlkem_encrypt_prf_cbd_eta2_32(r, rhat[0], rhat[1], rhat[2], e1[0],
                                     e1[1], e1[2], e2);
     }
+  } else
+#elif defined(MLKEM_HAVE_ARM_SHA3)
+  if (rlen == 32) {
+    for (int i = 0; i < K; i++) sample_noise_pair_neon(r, i, rhat[i], e1[i]);
+    uint8_t prfout[64 * ETA2];
+    mlkem_prf(ETA2, r, rlen, 2 * K, prfout);
+    sample_poly_cbd(ETA2, prfout, e2);
   } else
 #endif
   {

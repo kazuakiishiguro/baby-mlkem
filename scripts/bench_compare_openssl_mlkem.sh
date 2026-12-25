@@ -25,6 +25,9 @@ COMPILER_TAG="$(echo "${C_COMPILER}" | tr '/ ' '__')"
 PROFILE_TAG="$(printf '%s' "$BENCH_PROFILE_TAG" | tr -c 'A-Za-z0-9_.-' '_')"
 BUILD_TAG="${COMPILER_TAG}-${PROFILE_TAG}"
 OPENSSL_DIR="${OPENSSL_DIR:-/tmp/openssl-mlkem-$BUILD_TAG}"
+# An explicit installation prefix uses an existing static library read-only.
+# The default release comparison still builds a source checkout.
+OPENSSL_INSTALL_PREFIX="${OPENSSL_INSTALL_PREFIX:-}"
 OPENSSL_CONFIG_TARGET="${OPENSSL_CONFIG_TARGET:-linux-x86_64}"
 OPENSSL_CONFIG_OPTS="${OPENSSL_CONFIG_OPTS:-no-shared no-tests}"
 OPENSSL_CFLAGS="${OPENSSL_CFLAGS:--O3 -fno-semantic-interposition -march=native -mavx2 -mbmi2 -mpopcnt}"
@@ -81,13 +84,23 @@ else
   echo "warning: flock not found; running without benchmark lock" >&2
 fi
 
-if [ ! -d "$OPENSSL_DIR" ]; then
+if [ -n "$OPENSSL_INSTALL_PREFIX" ]; then
+  if [ "$UPDATE_REPOS" = 1 ]; then
+    echo "Cannot update an installed OpenSSL" >&2
+    exit 1
+  fi
+  OPENSSL_DIR="$OPENSSL_INSTALL_PREFIX"
+  if [ ! -f "$OPENSSL_DIR/lib/libcrypto.a" ] || [ ! -f "$OPENSSL_DIR/include/openssl/evp.h" ]; then
+    echo "OpenSSL headers or lib/libcrypto.a missing under $OPENSSL_DIR" >&2
+    exit 1
+  fi
+elif [ ! -d "$OPENSSL_DIR" ]; then
   git clone --depth 1 "$OPENSSL_REPO_URL" "$OPENSSL_DIR" >/dev/null
 elif [ "$UPDATE_REPOS" = "1" ]; then
   OPENSSL_DIR="$(bench_refresh_checkout "$OPENSSL_DIR" "$OPENSSL_REPO_URL" \
     "$OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL" "$WORK_DIR/fallback")"
 fi
-if [ -e "$OPENSSL_DIR/.git" ]; then
+if [ -z "$OPENSSL_INSTALL_PREFIX" ] && [ -e "$OPENSSL_DIR/.git" ]; then
   printf "source_commit=%s\n" "$(git -C "$OPENSSL_DIR" rev-parse HEAD)"
 fi
 
@@ -98,11 +111,13 @@ echo "pin_cpu=${PIN_CPU:-<unset>}"
 echo "c_compiler=${C_COMPILER}"
 echo "update_repos=${UPDATE_REPOS}"
 echo "openssl_dir=${OPENSSL_DIR}"
-echo "openssl_fallback_clone_on_update_fail=${OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL}"
-echo "openssl_config_target=${OPENSSL_CONFIG_TARGET}"
-echo "openssl_config_opts=${OPENSSL_CONFIG_OPTS}"
+if [ -z "$OPENSSL_INSTALL_PREFIX" ]; then
+  echo "openssl_fallback_clone_on_update_fail=${OPENSSL_FALLBACK_CLONE_ON_UPDATE_FAIL}"
+  echo "openssl_config_target=${OPENSSL_CONFIG_TARGET}"
+  echo "openssl_config_opts=${OPENSSL_CONFIG_OPTS}"
+  echo "openssl_cflags=${OPENSSL_CFLAGS}"
+fi
 echo "bench_isa_profile=${BENCH_ISA_PROFILE}"
-echo "openssl_cflags=${OPENSSL_CFLAGS}"
 echo "openssl_harness_cflags=${OPENSSL_HARNESS_CFLAGS}"
 echo "openssl_ia32cap=${OPENSSL_IA32CAP:-<unset>}"
 echo "skip_local_build=${SKIP_LOCAL_BUILD}"
@@ -117,18 +132,25 @@ else
   fi
 fi
 
-echo "[2/4] Building OpenSSL (libcrypto)"
-read -r -a openssl_cfg_opts_arr <<< "$OPENSSL_CONFIG_OPTS"
-read -r -a openssl_cflags_arr <<< "$OPENSSL_CFLAGS"
-(
-  cd "$OPENSSL_DIR"
-  if [ -f Makefile ]; then
-    make -s clean >/dev/null
-  fi
-  CC="$C_COMPILER" ./Configure "$OPENSSL_CONFIG_TARGET" "${openssl_cfg_opts_arr[@]}" "${openssl_cflags_arr[@]}" >/dev/null
-  make -s -j"$OPENSSL_BUILD_JOBS" build_generated >/dev/null
-  make -s -j"$OPENSSL_BUILD_JOBS" libcrypto.a >/dev/null
-)
+if [ -n "$OPENSSL_INSTALL_PREFIX" ]; then
+  echo "[2/4] Using installed OpenSSL (libcrypto)"
+  libcrypto="$OPENSSL_DIR/lib/libcrypto.a"
+  echo "openssl_library_sha256=$(shasum -a 256 "$libcrypto" | cut -d' ' -f1)"
+else
+  libcrypto="$OPENSSL_DIR/libcrypto.a"
+  echo "[2/4] Building OpenSSL (libcrypto)"
+  read -r -a openssl_cfg_opts_arr <<< "$OPENSSL_CONFIG_OPTS"
+  read -r -a openssl_cflags_arr <<< "$OPENSSL_CFLAGS"
+  (
+    cd "$OPENSSL_DIR"
+    if [ -f Makefile ]; then
+      make -s clean >/dev/null
+    fi
+    CC="$C_COMPILER" ./Configure "$OPENSSL_CONFIG_TARGET" "${openssl_cfg_opts_arr[@]}" "${openssl_cflags_arr[@]}" >/dev/null
+    make -s -j"$OPENSSL_BUILD_JOBS" build_generated >/dev/null
+    make -s -j"$OPENSSL_BUILD_JOBS" libcrypto.a >/dev/null
+  )
+fi
 
 # Keep the EVP object benchmark as the gate. The optional wire-key run
 # charges for key serialization and re-import through the same libcrypto.
@@ -449,11 +471,12 @@ fi
 echo "[3/4] Building OpenSSL benchmark harness"
 OPENSSL_BIN="$WORK_DIR/openssl_mlkem_bench"
 read -r -a openssl_harness_cflags_arr <<< "$OPENSSL_HARNESS_CFLAGS"
-# libcrypto.a is built with the goal profile flags (-fno-pic/-fno-PIE), which a
-# default-PIE harness link cannot absorb; link this harness non-PIE as well.
-"$C_COMPILER" "${openssl_harness_cflags_arr[@]}" -no-pie -I"$OPENSSL_DIR/include" \
-  "${harness[@]}" "$OPENSSL_DIR/libcrypto.a" \
-  -ldl -lpthread -o "$OPENSSL_BIN"
+# The source-built goal profile uses non-PIE objects on Linux.
+if [ -z "$OPENSSL_INSTALL_PREFIX" ]; then
+  openssl_harness_cflags_arr+=(-no-pie)
+fi
+"$C_COMPILER" "${openssl_harness_cflags_arr[@]}" -I"$OPENSSL_DIR/include" \
+  "${harness[@]}" "$libcrypto" -ldl -lpthread -o "$OPENSSL_BIN"
 if [ -n "$OPENSSL_IA32CAP" ]; then
   BENCH_COMPETITOR_ENV="${BENCH_COMPETITOR_ENV:+$BENCH_COMPETITOR_ENV }OPENSSL_ia32cap=$OPENSSL_IA32CAP"
 fi

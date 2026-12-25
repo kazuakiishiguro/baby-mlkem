@@ -503,7 +503,7 @@ static void test_gcc_avx512_ntt_head_fusion(void) {
 }
 #endif
 
-#if defined(__AVX2__)
+#if defined(__AVX2__) || defined(MLKEM_HAVE_NEON)
 static uint64_t test_ntt_tail_next_u64(uint64_t *state) {
   uint64_t x = *state;
   x ^= x >> 12;
@@ -585,7 +585,7 @@ static void test_avx512_ntt_tail_fusion(void) {
     }
   }
 }
-#else
+#elif defined(__AVX2__)
 /* Check the actual vectors after initialization, including the inverse
  * constants that Clang reuses in reverse group order for the forward tail. */
 static void test_ntt_mont_vector(__m256i lo, __m256i hi, int first,
@@ -723,7 +723,9 @@ static void test_avx2_ntt_canonicalize(void) {
 static void check_simd_ntt(const poly256 source) {
   poly256 expected, actual;
 #if !(defined(__AVX512F__) && defined(__AVX512BW__))
+#if defined(__AVX2__)
   check_avx2_ntt_stages(source);
+#endif
   /* Exercise the lazy inverse on canonical boundary values directly. */
   ntt_inv(source, actual);
   for (int i = 0; i < N; i++) assert(0 <= actual[i] && actual[i] < Q);
@@ -770,6 +772,88 @@ static void test_simd_ntt_against_scalar(void) {
     }
 
     check_simd_ntt(source);
+  }
+}
+#endif
+
+#if defined(MLKEM_HAVE_NEON)
+static void test_neon_arithmetic(void) {
+  ensure_ntt_roots();
+  for (int x = INT16_MIN; x <= INT16_MAX; x += 8) {
+    int16_t v[8];
+    for (int j = 0; j < 8; j++) v[j] = (int16_t)(x + j);
+    vst1q_s16(v, neon_canonical(neon_center(vld1q_s16(v))));
+    for (int j = 0; j < 8; j++) assert(v[j] == ((x + j) % Q + Q) % Q);
+  }
+  /* Check the actual multiplier and signed bound for every root and
+   * every possible lazy operand, including the inverse scale. */
+  for (int k = 0; k < 128; k++) {
+    int z = k == 0 ? 3303 : ZETA[k];
+    int16x8_t root = vdupq_n_s16((int16_t)z);
+    int16x8_t factor = neon_factor(root);
+    for (int x = -8 * Q; x < 8 * Q; x += 8) {
+      int16_t v[8];
+      for (int j = 0; j < 8; j++) v[j] = (int16_t)(x + j);
+      vst1q_s16(v, neon_mul(vld1q_s16(v), root, factor));
+      for (int j = 0; j < 8; j++) {
+        assert(-Q < v[j] && v[j] < Q);
+        assert((v[j] - (x + j) * z) % Q == 0);
+      }
+    }
+  }
+
+  uint64_t state = UINT64_C(0x6e656f6e646f7433);
+  for (int n = 0; n < 1024; n++) {
+    poly256 a[K], b[K], expected = {0}, actual;
+    for (int j = 0; j < K; j++) {
+      for (int i = 0; i < N; i++) {
+        a[j][i] = n == 0 ? 4095 : (int16_t)(test_ntt_tail_next_u64(&state) & 4095);
+        b[j][i] = n == 0 ? 4095 : (int16_t)(test_ntt_tail_next_u64(&state) & 4095);
+      }
+      ntt_mul_add(a[j], b[j], expected);
+    }
+    ntt_mul_acc3(a[0], b[0], a[1], b[1], a[2], b[2], actual);
+    assert(memcmp(actual, expected, sizeof actual) == 0);
+  }
+}
+
+static void test_neon_cbd(void) {
+  uint8_t data[128];
+  poly256 actual;
+  for (int n = 0; n < 256; n++) {
+    for (int i = 0; i < 128; i++) data[i] = (uint8_t)(i + n);
+    sample_poly_cbd_eta2_bytes(data, actual);
+    for (int i = 0; i < N; i++) {
+      int x = data[i / 2] >> (4 * (i & 1));
+      int a = (x & 1) + ((x >> 1) & 1);
+      int b = ((x >> 2) & 1) + ((x >> 3) & 1);
+      assert(actual[i] == (a + Q - b) % Q);
+    }
+  }
+}
+#endif
+
+#if defined(MLKEM_HAVE_ARM_SHA3)
+static void test_neon_shake_pairs(void) {
+  /* Seeds 01...01 and 02...02 require a fourth SHAKE128 block in
+   * opposite lanes of the (0,2), (1,0) pair. */
+  for (int n = 0; n < 64; n++) {
+    uint8_t seed[32], prf[128];
+    poly256 matrix[K][K], pair[2], expected;
+    memset(seed, n, sizeof seed);
+    sample_matrix(seed, matrix);
+    for (int i = 0; i < K; i++) {
+      for (int j = 0; j < K; j++) {
+        sample_ntt(seed, i, j, expected);
+        assert(memcmp(matrix[i][j], expected, sizeof expected) == 0);
+      }
+      sample_noise_pair_neon(seed, i, pair[0], pair[1]);
+      for (int lane = 0; lane < 2; lane++) {
+        mlkem_prf(2, seed, sizeof seed, (uint8_t)(i + lane * K), prf);
+        sample_poly_cbd_eta2_bytes(prf, expected);
+        assert(memcmp(pair[lane], expected, sizeof expected) == 0);
+      }
+    }
   }
 }
 #endif
@@ -880,7 +964,7 @@ static void test_sample_ntt() {
   }
 }
 
-#if defined(__AVX2__)
+#if defined(__AVX2__) || defined(MLKEM_HAVE_NEON)
 static uint64_t test_sample_ntt_parse_next_u64(uint64_t *state) {
   uint64_t x = *state;
   x ^= x >> 12;
@@ -926,7 +1010,7 @@ static void test_sample_ntt_parse_case(const uint8_t stream[504],
 
   int expected_count = test_sample_ntt_parse_scalar(
       stream, stream_len, expected.values, initial_count);
-  int actual_count = sample_ntt_parse_stream_avx2(
+  int actual_count = sample_ntt_parse_stream(
       stream, stream_len, actual.values, initial_count);
 
   assert(actual_count == expected_count);
@@ -936,6 +1020,7 @@ static void test_sample_ntt_parse_case(const uint8_t stream[504],
                 (size_t)actual_count * sizeof(actual.values[0])) == 0);
 }
 
+#if defined(__AVX2__)
 /* The first Keccak lane belongs to H(pk). Each other lane produces
  * exactly 21 words per rate, including a final unpaired word. */
 static void test_hash_matrix_x3_store_block(void) {
@@ -957,7 +1042,9 @@ static void test_hash_matrix_x3_store_block(void) {
   }
 }
 
-static void test_sample_ntt_parse_stream_avx2(void) {
+#endif
+
+static void test_sample_ntt_parse_stream_simd(void) {
   static const size_t stream_lengths[] = {
       0, 1, 2, 3, 5, 6, 11, 12, 15, 16, 47, 48, 55, 56, 59, 60, 503, 504};
   static const int initial_counts[] = {
@@ -1394,7 +1481,7 @@ static void test_acvp_vectors(void) {
       exit(1);
     }
   }
-  printf("ACVP: %zu keygen, %zu encaps, %zu decaps cases match\n", KG, EN, DE);
+  printf("ACVP: %d keygen, %d encaps, %d decaps cases match\n", KG, EN, DE);
 }
 
 /* FIPS 203 4.2.1: Compress_1(x) = 1 exactly for 833 <= x <= 2496, i.e. for
@@ -1686,7 +1773,6 @@ int main(void) {
 #endif
 #if defined(__AVX2__)
   test_hash_matrix_x3_store_block();
-  test_sample_ntt_parse_stream_avx2();
   test_sample_ntt_cmpgt_epi16_avx2();
 #if defined(__AVX512F__)
   test_avx512_encrypt_prf_cbd_eta2x7();
@@ -1711,7 +1797,17 @@ int main(void) {
   test_avx2_ntt_canonicalize();
   test_avx2_encrypt_products();
 #endif
+#endif
+#if defined(__AVX2__) || defined(MLKEM_HAVE_NEON)
   test_simd_ntt_against_scalar();
+  test_sample_ntt_parse_stream_simd();
+#endif
+#if defined(MLKEM_HAVE_NEON)
+  test_neon_arithmetic();
+  test_neon_cbd();
+#endif
+#if defined(MLKEM_HAVE_ARM_SHA3)
+  test_neon_shake_pairs();
 #endif
   test_ntts();
   printf("OK\n");

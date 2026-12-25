@@ -2,24 +2,33 @@
 
 An ML-KEM-768 (FIPS 203) implementation written from scratch in one C
 translation unit: `baby-mlkem.c`. No external libraries and no generated code.
-The Clang builds measured here need only `memcpy` for native and `memcpy`
-and `memset` for AVX2 in a freestanding image.
+The measured x86-64 Clang builds need only `memcpy` for AVX-512 and
+`memcpy` and `memset` for AVX2 in a freestanding image.
 
-The same source builds three ways, selected by the compiler flags:
+Compiler flags select the implementation at build time.
 
 | Profile | Flags | Notes |
 | --- | --- | --- |
-| scalar | no SIMD | readable reference path, portable |
+| scalar | no AVX2 and `-DMLKEM_DISABLE_NEON` on AArch64 | portable C reference path |
+| AArch64 NEON | `-march=armv8-a` | vector NTT, polynomial products, rejection sampling and noise sampling |
+| Apple Silicon native | `-mcpu=native` (default on arm64 macOS) | adds two-stream SHAKE when the target supports SHA3 |
 | AVX2-only | `-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f` | runs on any AVX2 x86-64 |
-| native | `-march=native` | AVX-512 (VL/BW/VBMI/VBMI2, optional VNNI) |
+| x86-64 native | `-march=native` | AVX-512 (VL/BW/VBMI/VBMI2, optional VNNI) |
 
-Other targets (RISC-V, AArch64) cross-compile from the same file; on any
-non-x86 target the scalar reductions switch to a 40-bit reciprocal
-automatically (see "Portability" below).
+Use `-march=armv8-a` for an AArch64 binary that must run without the SHA3
+extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ## Verified results
 
-### ML-KEM-768 roundtrip speed (2026-12-24)
+### Apple Silicon (2026-12-25)
+
+On one arm64 Mac the median ML-KEM-768 roundtrip took **26.21 µs** with
+NEON and SHA3 and **52.30 µs** with the scalar implementation. Each
+comparison used 20 alternating pairs of 1,000 iterations with internal caches
+disabled. The [ARM64 report](benchmarks/2026-12-25-apple-arm64/README.md)
+includes the NEON-only build, OpenSSL comparisons and raw measurements.
+
+### x86-64 ML-KEM-768 roundtrip speed (2026-12-24)
 
 On one AMD Ryzen Threadripper 7980X, baby-mlkem completed the roundtrip
 faster in all **220 native pairs and 220 AVX2 pairs**. The comparison covers
@@ -90,6 +99,8 @@ than the recorded mlkem-native AVX2 object and 43 bytes smaller for native.
 
 ```sh
 make clean && make test          # correctness vectors, native profile
+make clean && make test test-product ARCH_CFLAGS="-march=armv8-a"  # AArch64
+make clean && make test test-product ARCH_CFLAGS="-march=armv8-a -DMLKEM_DISABLE_NEON"
 make clean && make test ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
 make clean && make test CC=gcc   # the scalar and AVX2 paths are compiler-agnostic
 make check-ntt-roots             # NTT root tables match their generator
@@ -98,6 +109,15 @@ make check-ntt-roots             # NTT root tables match their generator
 `make product` builds the three-entry-point artifact (`baby_mlkem768_product.o`)
 and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
 `make bench-keccak` and `make bench-stages` build the cycle benchmarks.
+
+On Apple Silicon, run the following from the repository root. The optional
+OpenSSL test uses an installed static library with ML-KEM support.
+
+```sh
+make clean && make test test-product bench-product
+./bench_productc 1000
+make test-openssl OPENSSL_INSTALL_PREFIX="$(brew --prefix openssl@3)"
+```
 
 Two build rules to know:
 
@@ -110,15 +130,15 @@ Two build rules to know:
   the code also cross-compiles for `riscv64` and `aarch64`. The AVX2 profile
   needs `-march=x86-64-v3` or an explicit feature set; a bare `-mavx2` is not
   enough because the kernels use `-mbmi2`-level instructions in places.
-  Freestanding links need `memcpy` in every configuration and `memset` for the
-  clang AVX2 object; other toolchains can also emit `memcmp`.
+  Check undefined symbols with `nm -u baby_mlkem768_product.o` before
+  linking a freestanding image.
 
 ## Using it
 
 Build the artifact for the profile you ship:
 
 ```sh
-make clean && make product       # native (AVX-512)
+make clean && make product       # native CPU
 make clean && make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
 ```
 
@@ -126,9 +146,8 @@ make clean && make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt 
 compiler or the architecture flags.)
 
 That writes `baby_mlkem768_product.o`, a relocatable object defining the three
-functions below. What it leaves undefined, measured here: `memcpy` in every
-configuration, and `memset` as well for the clang AVX2 build. It links into
-ordinary applications directly, and into freestanding images that provide those.
+functions below. The measured Apple Clang native object references `bzero`,
+`memcpy` and `memset`. Ordinary macOS applications get these from libSystem.
 
 ```c
 #include "baby_mlkem_api.h"

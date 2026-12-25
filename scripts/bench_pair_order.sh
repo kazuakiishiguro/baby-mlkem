@@ -23,13 +23,14 @@ bench_pair_run_one() {
   local bin="$2"
   local iters="$3"
   local output="$4"
+  # Bash 3.2 on macOS treats an empty array as unset under nounset.
   local -a env_args=()
 
   if [ -n "$env_spec" ]; then
     read -r -a env_args <<< "$env_spec"
-    env "${env_args[@]}" "${RUNNER[@]}" "$bin" "$iters" > "$output"
+    env "${env_args[@]}" ${RUNNER[@]+"${RUNNER[@]}"} "$bin" "$iters" > "$output"
   else
-    "${RUNNER[@]}" "$bin" "$iters" > "$output"
+    ${RUNNER[@]+"${RUNNER[@]}"} "$bin" "$iters" > "$output"
   fi
 }
 

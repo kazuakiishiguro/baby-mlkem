@@ -283,7 +283,7 @@ run_suite() {
   if [ "$label" = openssl_mlkem_wire ]; then args+=(wire); fi
   if [ -n "$upstream_flags" ]; then flags+=("UPSTREAM_CFLAGS=$upstream_flags"); fi
   echo "[$label] building and running pairs" >&2
-  env "${flags[@]}" UPDATE_REPOS="$update_repos_once" C_COMPILER="$C_COMPILER" \
+  env ${flags[@]+"${flags[@]}"} UPDATE_REPOS="$update_repos_once" C_COMPILER="$C_COMPILER" \
     BENCH_PAIR_DIR="$raw_dir" BENCH_PAIR_WARMUPS="$WARMUP_RUNS" BENCH_PAIR_RUNS="$RUNS" \
     SKIP_LOCAL_BUILD="$GLOBAL_SKIP_LOCAL_BUILD" LOCAL_BENCH_BIN="$GLOBAL_LOCAL_BENCH_BIN" \
     LOCAL_ROUNDTRIP_METRIC="$LOCAL_ROUNDTRIP_METRIC" \
@@ -295,7 +295,7 @@ run_suite() {
   # Keep reproducible inputs next to the samples, without logging local paths.
   awk -v label="$label" -F= '
     $1 ~ /(_binary_sha256|_commit|_lock_sha256|_assembly_sha256|_release_tag|_crate_version)$/ ||
-    $1 == "openssl_key_policy" ||
+    $1 == "openssl_key_policy" || $1 == "openssl_library_sha256" ||
     $1 ~ /^wolfssl_(tag|source_sha256|assembly_dispatch|compiler|cflags|latest_verified|avx512_audit)$/ {
       print "[" label "] " $0
     }

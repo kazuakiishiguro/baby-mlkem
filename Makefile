@@ -76,6 +76,18 @@ endif
 endif
 ASFLAGS ?= -Wa,--noexecstack
 CFLAGS = -D_GNU_SOURCE $(OPT_CFLAGS) -Wall -Wextra -std=c99 $(EXTRA_CFLAGS)
+# Detect the compiler target even when cross-compiling.
+TARGET_DEFS := $(shell $(CC) $(CFLAGS) $(ARCH_CFLAGS) -dM -E -x c /dev/null 2>/dev/null | \
+	awk '$$2 ~ /^(__MACH__|__ELF__|__x86_64__|__aarch64__)$$/ { print $$2 }')
+ifneq ($(filter __MACH__,$(TARGET_DEFS)),)
+ifeq ($(origin OPT_CFLAGS),file)
+OPT_CFLAGS := $(filter-out -fno-semantic-interposition,$(OPT_CFLAGS))
+endif
+ifneq ($(filter __aarch64__,$(TARGET_DEFS)),)
+# Apple Clang needs -mcpu to retain native extensions such as SHA3.
+ARCH_CFLAGS ?= -mcpu=native
+endif
+endif
 ARCH_CFLAGS ?= -march=native
 TARGET = testc
 BENCH_TARGET = benchc
@@ -97,6 +109,12 @@ PRODUCT_ROOT_SYMBOLS = \
 	baby_mlkem768_encaps_derand \
 	baby_mlkem768_decaps
 PRODUCT_ROOT_FLAGS = $(foreach symbol,$(PRODUCT_ROOT_SYMBOLS),-Wl,--undefined=$(symbol))
+ifneq ($(filter __MACH__,$(TARGET_DEFS)),)
+# Keep hidden API symbols externally linkable through the Mach-O partial link.
+PRODUCT_LINK_FLAGS = -Wl,-keep_private_externs
+else
+PRODUCT_LINK_FLAGS = $(PRODUCT_LTO_FINAL_FLAGS) $(PRODUCT_ROOT_FLAGS) -Wl,--gc-sections
+endif
 PRODUCT_SECTION_FLAGS = -ffunction-sections -fdata-sections
 PRODUCT_CORE_DEF = -DBABY_MLKEM_DISABLE_INTERNAL_CACHES
 BENCH_ITERS ?= 200
@@ -178,7 +196,12 @@ BENCH_NTT_SRCS = bench_ntt.c
 BENCH_KECCAK_SRCS = bench_keccak.c
 BENCH_KECCAK_VENDOR_OBJS = bench_keccak_vendor.o $(PQ_AVX2_KECCAK_DIR)/KeccakP-1600-times4-SIMD256.o
 BENCH_KECCAK_VENDOR_OBJS += $(CORE_ASM_OBJS)
-BENCH_STAGES_SRCS = bench_core_stages.c bench_keccakf4_avx2.S
+BENCH_STAGES_SRCS = bench_core_stages.c
+ifneq ($(and $(filter __x86_64__,$(TARGET_DEFS)),$(filter __ELF__,$(TARGET_DEFS))),)
+BENCH_STAGES_SRCS += bench_keccakf4_avx2.S
+else
+bench_core_stages.o: CFLAGS += -DBENCH_NO_ASM_HELPER
+endif
 TEST_OBJS := $(TEST_SRCS:.c=.o)
 TEST_OBJS := $(TEST_OBJS:.S=.o)
 TEST_OBJS += $(CORE_ASM_OBJS)
@@ -195,7 +218,7 @@ BENCH_STAGES_OBJS += $(CORE_ASM_OBJS)
 OBJS := $(sort $(TEST_OBJS) $(BENCH_OBJS) $(BENCH_NTT_OBJS) $(BENCH_KECCAK_OBJS) $(BENCH_KECCAK_VENDOR_OBJS) $(BENCH_STAGES_OBJS) $(PRODUCT_OBJS) test_product.o $(PRODUCT_TARGET) $(BENCH_PRODUCT_OBJ))
 TARGETS := $(TARGET) $(BENCH_TARGET) $(BENCH_NTT_TARGET) $(BENCH_KECCAK_TARGET) $(BENCH_KECCAK_VENDOR_TARGET) $(BENCH_STAGES_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET)
 
-.PHONY: all clean test bench bench-run bench-ntt bench-ntt-run bench-keccak bench-keccak-run bench-keccak-vendor bench-keccak-vendor-run bench-stages bench-stages-run product product-size test-product bench-product bench-product-run generate-ntt-roots check-ntt-roots
+.PHONY: all clean test bench bench-run bench-ntt bench-ntt-run bench-keccak bench-keccak-run bench-keccak-vendor bench-keccak-vendor-run bench-stages bench-stages-run product product-size test-product test-openssl bench-product bench-product-run generate-ntt-roots check-ntt-roots
 
 all: $(TARGET)
 $(PQ_FIPS_DIR)/fips202.o: CFLAGS += \
@@ -260,7 +283,7 @@ baby_mlkem_api.product.o: baby_mlkem_api.c baby_mlkem_api.h baby-mlkem.c keccakf
 test_product.o: baby_mlkem_api.h
 
 $(PRODUCT_TARGET): $(PRODUCT_OBJS)
-	$(CC) -r -nostdlib $(PRODUCT_OBJS) -o $(PRODUCT_TARGET) $(CFLAGS) $(ARCH_CFLAGS) $(PRODUCT_LTO_FINAL_FLAGS) $(PRODUCT_ROOT_FLAGS) -Wl,--gc-sections
+	$(CC) -r -nostdlib $(PRODUCT_OBJS) -o $(PRODUCT_TARGET) $(CFLAGS) $(ARCH_CFLAGS) $(PRODUCT_LINK_FLAGS)
 
 $(PRODUCT_TEST_TARGET): test_product.o $(PRODUCT_TARGET)
 	$(CC) test_product.o $(PRODUCT_TARGET) -o $(PRODUCT_TEST_TARGET) $(CFLAGS) $(ARCH_CFLAGS)
@@ -342,10 +365,26 @@ product: $(PRODUCT_TARGET)
 product-size: $(PRODUCT_TARGET)
 	@printf "compiler=%s\n" "$(CC)"
 	@printf "arch_cflags=%s\n" "$(ARCH_CFLAGS)"
+ifneq ($(filter __MACH__,$(TARGET_DEFS)),)
+	@printf "artifact_file_bytes=%s\n" "$$(stat -f %z $(PRODUCT_TARGET))"
+	@size -m $(PRODUCT_TARGET)
+else
 	./scripts/measure_product_size.sh $(PRODUCT_TARGET)
+endif
 
 test-product: $(PRODUCT_TEST_TARGET)
 	./$(PRODUCT_TEST_TARGET)
+
+# Optional interoperability check against an installed OpenSSL >= 3.5.
+test-openssl: $(PRODUCT_TARGET)
+	@set -e; tmp_dir="$$(mktemp -d)"; \
+	trap 'rm -rf "$$tmp_dir"' EXIT; \
+	$(CC) $(CFLAGS) $(ARCH_CFLAGS) -I. \
+		$(if $(OPENSSL_INSTALL_PREFIX),-I"$(OPENSSL_INSTALL_PREFIX)/include") \
+		scripts/test_openssl_interop.c scripts/goal_size_openssl_adapter.c \
+		$(PRODUCT_TARGET) $(if $(OPENSSL_INSTALL_PREFIX),"$(OPENSSL_INSTALL_PREFIX)/lib/libcrypto.a",-lcrypto) \
+		-ldl -lpthread -o "$$tmp_dir/test_openssl"; \
+	"$$tmp_dir/test_openssl"
 
 bench: $(BENCH_TARGET)
 

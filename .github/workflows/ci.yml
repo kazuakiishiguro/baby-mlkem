@@ -42,6 +42,29 @@ jobs:
       - name: NTT root tables match their generator
         run: make clean && make check-ntt-roots CC=${{ matrix.compiler }}
 
+  arm64:
+    name: ARM64 scalar, NEON and native (Apple Clang)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check vectors and compare product corpora
+        run: |
+          test "$(uname -m)" = arm64
+          check_profile() {
+            local profile="$1"
+            shift
+            make clean
+            make -j3 test test-product bench_productc CC=clang "$@"
+            ./bench_productc --emit-corpus > "$RUNNER_TEMP/$profile.bin"
+            test -s "$RUNNER_TEMP/$profile.bin"
+          }
+          check_profile scalar ARCH_CFLAGS="-march=armv8-a -DMLKEM_DISABLE_NEON"
+          check_profile neon ARCH_CFLAGS="-march=armv8-a"
+          # The native build uses SHA3 only when supported by the runner.
+          check_profile native
+          cmp "$RUNNER_TEMP/scalar.bin" "$RUNNER_TEMP/neon.bin"
+          cmp "$RUNNER_TEMP/scalar.bin" "$RUNNER_TEMP/native.bin"
+
   product:
     name: product artifact
     runs-on: ubuntu-24.04
