@@ -83,10 +83,10 @@ ifneq ($(filter __MACH__,$(TARGET_DEFS)),)
 ifeq ($(origin OPT_CFLAGS),file)
 OPT_CFLAGS := $(filter-out -fno-semantic-interposition,$(OPT_CFLAGS))
 endif
-ifneq ($(filter __aarch64__,$(TARGET_DEFS)),)
-# Apple Clang needs -mcpu to retain native extensions such as SHA3.
-ARCH_CFLAGS ?= -mcpu=native
 endif
+ifneq ($(filter __aarch64__,$(TARGET_DEFS)),)
+# Clang can omit native extensions such as SHA3 with -march=native.
+ARCH_CFLAGS ?= -mcpu=native
 endif
 ARCH_CFLAGS ?= -march=native
 TARGET = testc

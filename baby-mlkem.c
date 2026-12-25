@@ -10836,9 +10836,13 @@ shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
 
 /* Constant-time helpers for the FIPS 203 check, kept out of line so the
    decapsulation stays small. */
-static __attribute__((noinline, minsize)) uint32_t mlkem_ct_diff(const uint8_t *a,
-                                                        const uint8_t *b,
-                                                        size_t len) {
+#if defined(__clang__)
+#define MLKEM_CT_HELPER MLKEM_NOINLINE __attribute__((minsize))
+#else
+#define MLKEM_CT_HELPER MLKEM_NOINLINE
+#endif
+static MLKEM_CT_HELPER uint32_t mlkem_ct_diff(const uint8_t *a,
+                                             const uint8_t *b, size_t len) {
   uint32_t diff = 0;
   for (size_t i = 0; i < len; i++) {
     diff |= (uint32_t)(a[i] ^ b[i]);
@@ -10846,14 +10850,13 @@ static __attribute__((noinline, minsize)) uint32_t mlkem_ct_diff(const uint8_t *
   return diff;
 }
 
-static __attribute__((noinline, minsize)) void mlkem_ct_select(uint8_t out[32],
-                                                      const uint8_t k[32],
-                                                      const uint8_t j[32],
-                                                      uint8_t mask) {
+static MLKEM_CT_HELPER void mlkem_ct_select(uint8_t out[32], const uint8_t k[32],
+                                           const uint8_t j[32], uint8_t mask) {
   for (size_t i = 0; i < 32; i++) {
     out[i] = (uint8_t)((k[i] & (uint8_t)~mask) | (j[i] & mask));
   }
 }
+#undef MLKEM_CT_HELPER
 
 /* kbar = SHAKE-256(z || c), kept out of line so that the constant-time
    decapsulation stays small. */

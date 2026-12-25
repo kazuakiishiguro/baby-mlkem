@@ -16,7 +16,19 @@ CHECK = r"""
 #include "baby-mlkem.c"
 
 #if !defined(MLKEM_HAVE_ARM_SHA3)
-int main(void) { return 77; }
+#if defined(__linux__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+int main(void) {
+#if defined(__linux__) && defined(HWCAP_SHA3) && defined(HWCAP_SHA512)
+  /* On some virtual CPUs Clang omits SHA3 from -mcpu=native. The +sha3
+     target also enables SHA2 and SHA512, so check all three first. */
+  const unsigned long required = HWCAP_SHA2 | HWCAP_SHA3 | HWCAP_SHA512;
+  if ((getauxval(AT_HWCAP) & required) == required) return 78;
+#endif
+  return 77;
+}
 #else
 int main(void) {
   for (int fixture = 0; fixture < 8; ++fixture) {
@@ -56,6 +68,16 @@ int main(void) {
 """
 
 
+def run_check(binary, arch, *extra):
+    subprocess.run(
+        [os.environ.get("CC", "clang"), "-std=c99", "-O3", arch,
+         "-D_GNU_SOURCE", "-DBABY_MLKEM_DISABLE_INTERNAL_CACHES", "-UNDEBUG",
+         *extra, "-x", "c", "-", "-o", binary],
+        input=CHECK, text=True, cwd=ROOT, check=True,
+    )
+    return subprocess.run([binary], stdout=subprocess.PIPE, text=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", type=Path, help="Lean output, one decimal uint64 per line")
@@ -65,24 +87,22 @@ def main():
         return
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "check_neon_sha3"
-        # The native one-stream implementation also uses SHA3 instructions.
+        arch = "-mcpu=native"
+        result = run_check(binary, arch)
+        if result.returncode == 77:
+            print("neon_sha3=SKIP ARM SHA3 backend is unavailable")
+            return
+        if result.returncode == 78:
+            arch = "-march=armv8-a+sha3"
+            print(f"neon_sha3_test_flags={arch} source=linux_hwcap")
+            result = run_check(binary, arch)
+        result.check_returncode()
+        actual = result.stdout.splitlines()
         # Rebuild with the independent portable permutation as a second oracle.
-        for extra in ([], ["-DMLKEM_SCALAR_KECCAKF"]):
-            subprocess.run(
-                [os.environ.get("CC", "clang"), "-std=c99", "-O3", "-mcpu=native",
-                 "-D_GNU_SOURCE", "-DBABY_MLKEM_DISABLE_INTERNAL_CACHES", "-UNDEBUG",
-                 *extra, "-x", "c", "-", "-o", binary],
-                input=CHECK, text=True, cwd=ROOT, check=True,
-            )
-            result = subprocess.run([binary], stdout=subprocess.PIPE, text=True)
-            if result.returncode == 77:
-                print("neon_sha3=SKIP ARM SHA3 backend is unavailable")
-                return
-            result.check_returncode()
-            if not extra:
-                actual = result.stdout.splitlines()
-            elif actual != result.stdout.splitlines():
-                raise SystemExit("native and portable Keccak traces differ")
+        portable = run_check(binary, arch, "-DMLKEM_SCALAR_KECCAKF")
+        portable.check_returncode()
+        if actual != portable.stdout.splitlines():
+            raise SystemExit("native and portable Keccak traces differ")
 
     if len(actual) != WORDS:
         raise SystemExit(f"expected {WORDS} NEON words, got {len(actual)}")

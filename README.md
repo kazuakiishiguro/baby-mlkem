@@ -11,7 +11,7 @@ Compiler flags select the implementation at build time.
 | --- | --- | --- |
 | scalar | no AVX2 and `-DMLKEM_DISABLE_NEON` on AArch64 | portable C reference path |
 | AArch64 NEON | `-march=armv8-a` | vector NTT, polynomial products, sampling and wire encoding |
-| Apple Silicon native | `-mcpu=native` (default on arm64 macOS) | adds single-stream and paired Keccak on SHA3-capable targets |
+| AArch64 native | `-mcpu=native` (default on Linux and macOS) | adds single-stream and paired Keccak on SHA3-capable targets |
 | AVX2-only | `-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f` | runs on any AVX2 x86-64 |
 | x86-64 native | `-march=native` | AVX-512 (VL/BW/VBMI/VBMI2, optional VNNI) |
 
@@ -276,16 +276,71 @@ NoCompiler.
 
 ## ARM64 verification
 
+On AArch64 Linux, install GCC, Clang, Make and Python 3. Each invocation
+runs scalar, NEON and native builds in sequence and cleans between them.
+
+```sh
+CC=gcc ./scripts/verify_arm64.sh
+CC=clang ./scripts/verify_arm64.sh
+```
+
+Pass `scalar`, `neon` or `native` to test one profile. The script checks
+the selected backend, ACVP vectors, the linked product and the 381,228-byte
+corpus against the same SHA-256 digest as x86-64. Native builds also check
+NEON arithmetic and paired Keccak. When a Linux compiler omits SHA3 from
+`-mcpu=native`, the Keccak test checks the kernel's CPU capabilities before
+trying `-march=armv8-a+sha3`. This affects the test only. The log reports
+a skip when the instructions are unavailable.
+
+CI runs all six Linux configurations on `ubuntu-24.04-arm` and the three
+Apple Clang profiles on macOS. Both native Linux jobs run the pinned Lean
+checks. The nightly workflow compares the product with pinned versions of
+mlkem-native, liboqs and PQClean. Reproduce that check with Git and CMake
+installed, using either compiler.
+
+```sh
+./scripts/fetch_arm_comparators.sh
+CC=clang ./scripts/bench_arm64.sh --check-only
+```
+
+For timing on dedicated Linux hardware, omit `--check-only`. Set
+`PIN_CPU` to an allowed CPU number to pin both programs with `taskset`.
+The benchmark checks interoperability and corpus equality before timing.
+It writes paired measurements under `.verify-work/arm-comparison.*`.
+
+### Ubuntu ARM64 on Apple Silicon
+
+```sh
+brew install qemu
+./scripts/test_arm64_vm.sh --interop
+```
+
+The script verifies and caches the Ubuntu 24.04 ARM64 cloud image under
+`.verify-work/arm64-vm/`. It boots a temporary 4-vCPU, 4 GiB guest using
+Apple's Hypervisor framework. A read-only ISO supplies the current C
+sources and test scripts. The guest installs build tools, runs the six
+C configurations and powers off. The console log remains in the printed
+run directory. Omit `--interop` to skip the three external libraries.
+The guest needs outbound network access.
+
+In an Ubuntu 24.04.5 guest, GCC 13.3 and Clang 18.1.3 passed all six
+configurations and 64 interoperability cases per library and compiler.
+GCC selected SHA3 with `-mcpu=native`. Clang used baseline NEON and also
+passed a separate `-march=armv8-a+sha3` build. Use dedicated hardware for
+performance comparisons.
+
+### Lean models and C traces
+
 The [NEON proofs](benchmarks/2026-12-13-simd-proof-pilot/README.md#aarch64-neon)
 cover the forward and inverse NTT models, their lane schedules, polynomial
 products and paired Keccak. The SHAKE model checks the fixed ML-KEM-768
 suffixes, padding and extraction for the two streams. It also checks that
 each reset of the matrix lane leaves the nine-block hash independent. Run
 `./scripts/verify_simd_proofs.sh --neon-only` on AArch64 with Lean 4.37.0 and
-Clang. It checks 34 theorems and compares compiled C with Lean on 49,152
-NTT words and, where ARM SHA3 is available, 1,600 Keccak words. The proofs
-assume the stated instruction semantics and do not establish machine-code
-equivalence or cover the complete sampling routines.
+`CC=clang` or `CC=gcc`. It checks 34 theorems and compares compiled C with
+Lean on 49,152 NTT words and, where ARM SHA3 is available, 1,600 Keccak
+words. The proofs assume the stated instruction semantics and do not
+establish machine-code equivalence or cover the complete sampling routines.
 
 ## AVX2 forward and inverse NTT verification
 

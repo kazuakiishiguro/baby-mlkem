@@ -28,11 +28,14 @@ flags=(-O3 -mcpu=native -I"$src/mlkem"
 
 # Check calls from the C object, since the assembly may contain unused backends.
 nm -u "$work/native.o" > "$work/native.calls"
-if ! grep -q '_ntt_aarch64_asm' "$work/native.calls" ||
-   ! grep -q 'keccak.*aarch64_asm' "$work/native.calls"; then
-  echo "mlkem-native did not select AArch64 NTT and Keccak routines" >&2
-  exit 1
-fi
+for routine in ntt intt 'keccak_f1600_.*'; do
+  if ! grep -q "_${routine}_aarch64_asm$" "$work/native.calls"; then
+    echo "mlkem-native did not select AArch64 $routine" >&2
+    exit 1
+  fi
+done
+# SHA3 selects an x2 permutation on Apple Silicon and a hybrid x4 on
+# typical Linux CPUs. ARMv8-A without SHA3 uses the v8a scalar hybrid.
 "$cc" -mcpu=native -dM -E -x c /dev/null > "$work/features"
 if grep -q __ARM_FEATURE_SHA3 "$work/features" &&
    ! grep -q 'keccak.*v84a' "$work/native.calls"; then
@@ -40,5 +43,7 @@ if grep -q __ARM_FEATURE_SHA3 "$work/features" &&
   exit 1
 fi
 ar rcs "$work/adapter.a" "$work/adapter.o" "$work/native.o" "$work/native_asm.o"
-"$cc" -O3 -mcpu=native "$scripts/goal_size_adapter_test.c" "$work/adapter.a" -o "$work/smoke"
+link_flags=(-O3 -mcpu=native)
+if [[ $(uname -s) == Linux ]]; then link_flags+=(-Wl,-z,noexecstack); fi
+"$cc" "${link_flags[@]}" "$scripts/goal_size_adapter_test.c" "$work/adapter.a" -o "$work/smoke"
 "$work/smoke"

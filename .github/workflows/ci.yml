@@ -47,27 +47,43 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Check vectors and compare product corpora
+      - name: Check all ARM64 profiles and compare product corpora
+        run: CC=clang ./scripts/verify_arm64.sh
+
+  linux-arm64:
+    name: Linux ARM64 (${{ matrix.compiler }}, ${{ matrix.profile }})
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        profile: [scalar, neon, native]
+    env:
+      CC: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the AArch64 toolchain
         run: |
-          test "$(uname -m)" = arm64
-          check_profile() {
-            local profile="$1"
-            shift
-            make clean
-            make -j3 test test-product bench_productc CC=clang "$@"
-            ./bench_productc --emit-corpus > "$RUNNER_TEMP/$profile.bin"
-            test -s "$RUNNER_TEMP/$profile.bin"
-          }
-          check_profile scalar ARCH_CFLAGS="-march=armv8-a -DMLKEM_DISABLE_NEON"
-          check_profile neon ARCH_CFLAGS="-march=armv8-a"
-          # The native build uses SHA3 only when supported by the runner.
-          check_profile native
-          cmp "$RUNNER_TEMP/scalar.bin" "$RUNNER_TEMP/neon.bin"
-          cmp "$RUNNER_TEMP/scalar.bin" "$RUNNER_TEMP/native.bin"
-      - name: Check NEON arithmetic and paired Keccak against scalar results
+          test "$(uname -m)" = aarch64
+          if ! command -v "$CC" >/dev/null || ! command -v zstd >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y build-essential "$CC" zstd
+          fi
+      - name: Check vectors, product, backend and corpus
+        run: ./scripts/verify_arm64.sh "${{ matrix.profile }}"
+      - name: Check ARM64 Lean proofs and native C traces
+        if: matrix.profile == 'native'
         run: |
-          python3 -B scripts/check_neon_helpers.py
-          python3 -B scripts/check_neon_sha3.py
+          # The official Linux ARM64 tarball includes the lean executable.
+          toolchain=$(cat benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain)
+          version=${toolchain##*:v}
+          archive="lean-$version-linux_aarch64.tar.zst"
+          sha256=fa099aaa5180a3fe5ee9765eacab0db88f4c7c510b39fe01d03095643fef0483
+          curl -fSL --retry 3 "https://github.com/leanprover/lean4/releases/download/v$version/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$sha256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/lean"
+          tar --zstd -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/lean" --strip-components=1
+          PATH="$RUNNER_TEMP/lean/bin:$PATH" ./scripts/verify_simd_proofs.sh --neon-only
 
   product:
     name: product artifact

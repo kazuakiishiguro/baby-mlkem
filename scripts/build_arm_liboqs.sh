@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Build the ML-KEM-768 adapter against liboqs' native Apple Silicon backend.
+# Build the ML-KEM-768 adapter against liboqs' native AArch64 backend.
 
 set -euo pipefail
 
@@ -41,7 +41,12 @@ cp "$build/lib/liboqs.a" "$work/adapter.a"
 ar rcs "$work/adapter.a" "$work/adapter.o"
 
 # Check both transforms after the linker discards unused code.
-"$cc" "${flags[@]}" -Wl,-dead_strip "$scripts/goal_size_adapter_test.c" \
+if [[ $(uname -s) == Linux ]]; then
+  link_flags=(-Wl,--gc-sections -Wl,-z,noexecstack -pthread)
+else
+  link_flags=(-Wl,-dead_strip)
+fi
+"$cc" "${flags[@]}" "${link_flags[@]}" "$scripts/goal_size_adapter_test.c" \
   "$work/adapter.a" -o "$work/smoke"
 "$work/smoke"
 nm "$work/smoke" > "$work/symbols.txt"

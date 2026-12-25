@@ -30,6 +30,8 @@ flags=(-O3 -mcpu=native -I"$src/common" -I"$impl" -I"$scripts")
     "$impl"/{poly,polyvec,reduce,rejsample,symmetric-shake,verify}.c \
     "$impl"/__asm_{base_mul,NTT,iNTT,poly}.S
   ar rcs adapter.a ./*.o
+  # The upstream assembly does not declare a GNU stack note.
+  if [[ $(uname -s) == Linux ]]; then flags+=(-Wl,-z,noexecstack); fi
   "$cc" "${flags[@]}" "$scripts/goal_size_adapter_test.c" adapter.a -o smoke
   ./smoke
   nm smoke > symbols.txt
@@ -39,5 +41,11 @@ flags=(-O3 -mcpu=native -I"$src/common" -I"$impl" -I"$scripts")
       exit 1
     fi
   done
+  # Without SHA3, PQClean uses the NEON C implementation in fips202x2.c.
+  "$cc" -mcpu=native -dM -E -x c /dev/null > features
+  if grep -q __ARM_FEATURE_SHA3 features && ! grep -Eq ' [Tt] _?f1600x2$' symbols.txt; then
+    echo "PQClean did not select the SHA3 permutation on a capable CPU" >&2
+    exit 1
+  fi
 )
 echo "pqclean_backend=aarch64"
