@@ -261,6 +261,15 @@ the fixups disappear. The statement is machine-checked exhaustively in Lean 4
 same directory records the study of proving machine-code rewrites with
 NoCompiler.
 
+## ARM64 verification
+
+The [NEON proofs](benchmarks/2026-12-13-simd-proof-pilot/README.md#aarch64-neon)
+cover the forward and inverse NTT models, their lane schedules and the
+polynomial product arithmetic. Run `./scripts/verify_simd_proofs.sh --neon-only`
+on AArch64 with Lean 4.37.0 and Clang to compare the signed values at every
+stage with compiled C on twelve fixtures. The models exclude SHAKE and
+machine-code equivalence.
+
 ## AVX2 forward and inverse NTT verification
 
 The [SIMD pilot](benchmarks/2026-12-13-simd-proof-pilot/README.md) checks

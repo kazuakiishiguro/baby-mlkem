@@ -1,4 +1,54 @@
-# SIMD pilot for the AVX2 forward and inverse NTT
+# SIMD verification for NEON and AVX2
+
+## AArch64 NEON
+
+From the repository root on arm64 macOS or AArch64 Linux, use Python 3,
+Clang and the pinned Lean toolchain. The driver builds the models in a
+temporary directory and checks each named theorem for unfinished proofs.
+
+```sh
+elan toolchain install "$(cat benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain)"
+./scripts/verify_simd_proofs.sh --neon-only
+```
+
+The NEON models use the ordinary roots from the generated forward factors.
+The generator compares the root table with powers of 17 in bit-reversed
+order. The ARM model assigns index zero to the separate scale 3303 and
+checks that multiplying it by 128 gives 1 modulo 3329.
+
+* **Schedule.** `NEONSchedule.lean` traces both stores of each eight-lane
+  operation through the wide stages and the two packed stages at distances
+  four and two. For both directions it checks that every output has one
+  writer, that the writer reads the scalar pair and root and that the
+  two operands belong to the same vector and lane.
+* **Transforms.** `NEONNTT.lean` models signed doubling multiply-high with
+  saturation, optional rounding, low-half operations and sign correction.
+  It checks the multiply on the interval [−26,632, 26,632) for 127 roots
+  and the inverse scale, and centered reduction over all 65,536 signed
+  inputs. Induction over the seven stages gives equality with the scalar
+  model for every canonical input polynomial. The forward result before
+  normalization lies in [−23,296, 26,624]. The inverse restores a magnitude
+  below 3329 after every stage.
+* **Polynomial products.** `NEONProducts.lean` bounds three-term dot
+  products and six cross terms for 12-bit inputs. The proof covers the
+  rounded 32-bit quotient, narrowing of the odd product, multiplication by
+  the gamma coefficient and both canonical outputs.
+* **Connection to C.** On ARM the driver runs `scripts/trace_neon_ntt.lean`
+  and compares 49,152 words with the compiled C helpers. This covers both
+  directions, twelve fixtures, all seven signed intermediate states and
+  the final canonical values. Run `python3 -B scripts/check_neon_helpers.py`
+  separately to exercise the arithmetic helpers without Lean, including
+  all 201,228,301 integers in the signed accumulator interval. The macOS
+  CI job runs this independent check. The Linux proof job checks all Lean
+  declarations, including the NEON ones.
+
+The proofs concern arithmetic and lane models. They assume the stated
+intrinsic semantics, valid buffers and the generated roots. The finite
+checks use Lean's native evaluator. Trace comparisons exercise compiled C
+on selected inputs. They do not prove compiler correctness, machine-code
+equivalence, SHAKE correctness or side-channel properties.
+
+## AVX2
 
 The AVX2 product calls `ntt_mont_lazy_avx2`. Its head and tail multiply
 16-bit lanes by precomputed Montgomery factors. The separate benchmark
@@ -233,11 +283,14 @@ impulses and six polynomials with varying coefficients.
 
 ## Proof inventory
 
-The driver compiles fifteen proof modules and two generated factor modules
-in a clean directory. It checks 77 theorem declarations for unfinished proofs.
+The full driver compiles eighteen proof modules and two generated factor modules
+in a clean directory. It checks 98 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|
+| `NEONSchedule.lean` | Vector lane order, scalar sites, coverage and in-place ownership |
+| `NEONNTT.lean` | Signed products, reduction, forward and inverse stage invariants and final results |
+| `NEONProducts.lean` | 32-bit reduction, narrowing and polynomial dot products |
 | `ButterflyShipped.lean` | M1–M2. Factor count, distinct HI values, precomputation, scalar reduction and ordinary residue by `native_decide` |
 | `ButterflyBounds.lean` | M3a. Signed range by `native_decide`, conditional add and subtract bounds by `bv_decide` |
 | `LayerL1.lean` | M3b. Benchmark reciprocal reduction on 64 ordinary roots × 3,329 coefficients and lazy output bounds |
@@ -256,7 +309,7 @@ in a clean directory. It checks 77 theorem declarations for unfinished proofs.
 
 ## Verification boundary
 
-The seven-stage theorems concern the AVX2 forward and standalone inverse
+The AVX2 seven-stage theorems concern the forward and standalone inverse
 models on canonical inputs. The in-place buffer proof applies to the forward
 transform. The inverse proof assumes valid buffers and the modeled intrinsic
 semantics. The specialized fused add, subtract and encoding routines and the

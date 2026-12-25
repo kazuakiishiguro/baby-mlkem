@@ -49,8 +49,10 @@ The ARM tests cover every signed 16-bit input to the final reduction, the
 lazy product range for every NTT factor, 12-bit polynomial products, parser
 tails, eta=2 samples and asymmetric SHAKE refills. The sanitizer suite
 (ASan and UBSan) and four threads performing 100 roundtrips each passed
-locally. These checks cover functional behavior. The existing Lean proofs
-for AVX2 do not cover the ARM instructions.
+locally. These checks cover functional behavior. The subsequent [NEON proof suite](../2026-12-13-simd-proof-pilot/README.md#aarch64-neon)
+checks 21 theorems and compares 49,152 signed stage and final words against
+compiled C on this arm64 host. Run `./scripts/verify_simd_proofs.sh --neon-only`
+with Lean 4.37.0 to repeat the checks.
 
 ## Reproduction
 

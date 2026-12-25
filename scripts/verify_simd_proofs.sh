@@ -3,6 +3,10 @@
 # Build the independent pilot modules in a clean directory. Some of them
 # intentionally define the same names, so audit their theorems separately.
 set -euo pipefail
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != --neon-only ) ]]; then
+  echo "usage: $0 [--neon-only]" >&2
+  exit 2
+fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 pilot="$root/benchmarks/2026-12-13-simd-proof-pilot"
 ELAN_TOOLCHAIN="$(cat "$pilot/lean-toolchain")"
@@ -18,14 +22,13 @@ echo "$version"
   exit 1
 }
 python3 -B "$root/scripts/test_zeta_precomp.py"
-python3 -B "$root/scripts/test_inverse_factors.py"
 cp "$pilot"/*.lean "$work/"
 python3 "$root/scripts/verify_zeta_precomp.py" --emit-lean "$work/ForwardFactors.lean"
-python3 -B "$root/scripts/verify_inverse_factors.py" --emit-lean "$work/InverseFactors.lean"
 cd "$work"
 
 check_module() {
-  local module="$1"
+  local module="$1" ns=AVX2BF name
+  if [[ "$module" == NEON* ]]; then ns=NEON; fi
   shift
   echo "Checking $module"
   lean -DwarningAsError=true -o "$module.olean" "$module.lean"
@@ -34,7 +37,7 @@ check_module() {
     echo 'import Lean'
     echo "import $module"
     printf 'open Lean\nrun_cmd do\n  for name in ['
-    printf '``AVX2BF.%s, ' "$@"
+    for name in "$@"; do printf '``%s.%s, ' "$ns" "$name"; done
     cat <<'LEAN'
 ] do
     let .thmInfo _ ← getConstInfo name | throwError "{name} must be a theorem"
@@ -45,6 +48,19 @@ LEAN
 }
 
 lean -DwarningAsError=true -o ForwardFactors.olean ForwardFactors.lean
+check_module NEONSchedule valid_sites paired_sites vector_partition same_owner final_partition
+check_module NEONNTT roots_ok product_all center_all canonical_all forward_lane \
+  inverse_lane invariant forward_correct inverse_correct
+check_module NEONProducts mul_bounds reduce32_ok narrow32_ok finish32_ok acc3_correct dot_bounds pair_correct
+if [[ $(uname -m) == arm64 || $(uname -m) == aarch64 ]]; then
+  lean -DwarningAsError=true --run "$root/scripts/trace_neon_ntt.lean" > neon.txt
+  python3 -B "$root/scripts/check_neon_helpers.py" --trace neon.txt
+fi
+echo 'neon_proofs_verified=1'
+if [[ "${1:-}" == --neon-only ]]; then exit 0; fi
+
+python3 -B "$root/scripts/test_inverse_factors.py"
+python3 -B "$root/scripts/verify_inverse_factors.py" --emit-lean "$work/InverseFactors.lean"
 lean -DwarningAsError=true -o InverseFactors.olean InverseFactors.lean
 check_module ButterflyShipped shipped_factors_ok shipped_twiddles_ok
 check_module ButterflyBounds kernel_in_q_range add_no_wrap sub_no_wrap
