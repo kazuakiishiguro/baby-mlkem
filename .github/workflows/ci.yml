@@ -64,8 +64,10 @@ jobs:
           check_profile native
           cmp "$RUNNER_TEMP/scalar.bin" "$RUNNER_TEMP/neon.bin"
           cmp "$RUNNER_TEMP/scalar.bin" "$RUNNER_TEMP/native.bin"
-      - name: Check NEON lanes against integer arithmetic
-        run: python3 -B scripts/check_neon_helpers.py
+      - name: Check NEON arithmetic and paired Keccak against scalar results
+        run: |
+          python3 -B scripts/check_neon_helpers.py
+          python3 -B scripts/check_neon_sha3.py
 
   product:
     name: product artifact

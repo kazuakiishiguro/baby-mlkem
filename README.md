@@ -28,6 +28,13 @@ comparison used 20 alternating pairs of 1,000 iterations with internal caches
 disabled. The [ARM64 report](benchmarks/2026-12-25-apple-arm64/README.md)
 includes the NEON-only build, OpenSSL comparisons and raw measurements.
 
+In [two comparisons with native ARM libraries](benchmarks/2026-12-25-arm-comparison/README.md)
+using a shared harness, baby-mlkem took **26.41–26.65 µs** per roundtrip
+across the six medians. The corresponding medians were **22.91–23.01 µs**
+for mlkem-native, **25.83–25.97 µs** for PQClean and **41.24–41.70 µs**
+for liboqs with its built-in SHA3 backend. All four implementations
+produced the same deterministic corpus.
+
 ### x86-64 ML-KEM-768 roundtrip speed (2026-12-24)
 
 On one AMD Ryzen Threadripper 7980X, baby-mlkem completed the roundtrip
@@ -264,11 +271,14 @@ NoCompiler.
 ## ARM64 verification
 
 The [NEON proofs](benchmarks/2026-12-13-simd-proof-pilot/README.md#aarch64-neon)
-cover the forward and inverse NTT models, their lane schedules and the
-polynomial product arithmetic. Run `./scripts/verify_simd_proofs.sh --neon-only`
-on AArch64 with Lean 4.37.0 and Clang to compare the signed values at every
-stage with compiled C on twelve fixtures. The models exclude SHAKE and
-machine-code equivalence.
+cover the forward and inverse NTT models, their lane schedules, polynomial
+products and paired Keccak. The SHAKE model checks the fixed ML-KEM-768
+suffixes, padding and extraction for the two streams. Run
+`./scripts/verify_simd_proofs.sh --neon-only` on AArch64 with Lean 4.37.0 and
+Clang. It checks 29 theorems and compares compiled C with Lean on 49,152
+NTT words and, where ARM SHA3 is available, 1,600 Keccak words. The proofs
+assume the stated instruction semantics and do not establish machine-code
+equivalence or cover the complete sampling routines.
 
 ## AVX2 forward and inverse NTT verification
 

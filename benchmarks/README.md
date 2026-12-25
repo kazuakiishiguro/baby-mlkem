@@ -8,6 +8,7 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
+| [`2026-12-25-arm-comparison/`](2026-12-25-arm-comparison/README.md) | Apple Silicon comparisons and interoperability with mlkem-native, liboqs and PQClean |
 | [`2026-12-25-apple-arm64/`](2026-12-25-apple-arm64/README.md) | Apple Silicon scalar, NEON and SHA3 profiles, OpenSSL interoperability and timings |
 | [`2026-12-24-release/`](2026-12-24-release/README.md) | v1.0.9 AVX2 report, five OpenSSL repeats and release checks |
 | [`2026-12-21-encapsulation/`](2026-12-21-encapsulation/README.md) | initial AVX2 optimization results, direct comparison with v1.0.8, loaded and serialized key timings, local object sizes |

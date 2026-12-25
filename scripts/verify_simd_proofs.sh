@@ -52,9 +52,13 @@ check_module NEONSchedule valid_sites paired_sites vector_partition same_owner f
 check_module NEONNTT roots_ok product_all center_all canonical_all forward_lane \
   inverse_lane invariant forward_correct inverse_correct
 check_module NEONProducts mul_bounds reduce32_ok narrow32_ok finish32_ok acc3_correct dot_bounds pair_correct
+check_module NEONKeccak Keccak.wiring Keccak.xar_ok Keccak.shuffle_lane Keccak.round_lane \
+  Keccak.rounds_lane Keccak.padding Keccak.extract_lane Keccak.shake_lane
 if [[ $(uname -m) == arm64 || $(uname -m) == aarch64 ]]; then
   lean -DwarningAsError=true --run "$root/scripts/trace_neon_ntt.lean" > neon.txt
   python3 -B "$root/scripts/check_neon_helpers.py" --trace neon.txt
+  lean -DwarningAsError=true --run "$root/scripts/trace_neon_sha3.lean" > sha3.txt
+  python3 -B "$root/scripts/check_neon_sha3.py" --trace sha3.txt
 fi
 echo 'neon_proofs_verified=1'
 if [[ "${1:-}" == --neon-only ]]; then exit 0; fi

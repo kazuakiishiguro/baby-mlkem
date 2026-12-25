@@ -33,20 +33,36 @@ checks that multiplying it by 128 gives 1 modulo 3329.
   products and six cross terms for 12-bit inputs. The proof covers the
   rounded 32-bit quotient, narrowing of the odd product, multiplication by
   the gamma coefficient and both canonical outputs.
+* **Paired Keccak.** `NEONKeccak.lean` checks the 25 source indices and
+  rotations in the two-stream permutation against the inverse π map and
+  scalar ρ offsets. It proves the right-rotation identity for XAR and
+  equality with a scalar round in either lane for arbitrary 64-bit words.
+  Induction covers any list of round constants, including repeated
+  permutations. The SHAKE128 matrix and SHAKE256 noise models check the
+  suffix bytes, domain separation and final padding bit for every paired
+  index. Starting with the same four little-endian seed words, the model
+  proves that each extracted word agrees with the corresponding scalar
+  stream, including register 20 for SHAKE128.
 * **Connection to C.** On ARM the driver runs `scripts/trace_neon_ntt.lean`
   and compares 49,152 words with the compiled C helpers. This covers both
   directions, twelve fixtures, all seven signed intermediate states and
   the final canonical values. Run `python3 -B scripts/check_neon_helpers.py`
   separately to exercise the arithmetic helpers without Lean, including
   all 201,228,301 integers in the signed accumulator interval. The macOS
-  CI job runs this independent check. The Linux proof job checks all Lean
-  declarations, including the NEON ones.
+  CI job runs this independent check. On ARM with SHA3, the driver also
+  compares `scripts/trace_neon_sha3.lean` with the scalar and two-stream C
+  permutations on eight pairs of states, four successive permutations
+  each, for 1,600 words. The macOS job runs the C comparison independently.
+  The Linux proof job checks all Lean declarations, including the NEON ones.
 
 The proofs concern arithmetic and lane models. They assume the stated
 intrinsic semantics, valid buffers and the generated roots. The finite
 checks use Lean's native evaluator. Trace comparisons exercise compiled C
 on selected inputs. They do not prove compiler correctness, machine-code
-equivalence, SHAKE correctness or side-channel properties.
+equivalence, general SHAKE correctness or side-channel properties.
+The proofs assume the scalar Keccak specification and common round
+constants. They exclude the rejection loop and the conversion of SHAKE
+output bytes to polynomial coefficients.
 
 ## AVX2
 
@@ -283,14 +299,15 @@ impulses and six polynomials with varying coefficients.
 
 ## Proof inventory
 
-The full driver compiles eighteen proof modules and two generated factor modules
-in a clean directory. It checks 98 theorem declarations for unfinished proofs.
+The full driver compiles nineteen proof modules and two generated factor modules
+in a clean directory. It checks 106 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|
 | `NEONSchedule.lean` | Vector lane order, scalar sites, coverage and in-place ownership |
 | `NEONNTT.lean` | Signed products, reduction, forward and inverse stage invariants and final results |
 | `NEONProducts.lean` | 32-bit reduction, narrowing and polynomial dot products |
+| `NEONKeccak.lean` | Paired Keccak, SHAKE padding and per-lane output extraction |
 | `ButterflyShipped.lean` | M1–M2. Factor count, distinct HI values, precomputation, scalar reduction and ordinary residue by `native_decide` |
 | `ButterflyBounds.lean` | M3a. Signed range by `native_decide`, conditional add and subtract bounds by `bv_decide` |
 | `LayerL1.lean` | M3b. Benchmark reciprocal reduction on 64 ordinary roots × 3,329 coefficients and lazy output bounds |
