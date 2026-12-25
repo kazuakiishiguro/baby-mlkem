@@ -50,7 +50,7 @@ lazy product range for every NTT factor, 12-bit polynomial products, parser
 tails, eta=2 samples and asymmetric SHAKE refills. The sanitizer suite
 (ASan and UBSan) and four threads performing 100 roundtrips each passed
 locally. These checks cover functional behavior. The subsequent [NEON proof suite](../2026-12-13-simd-proof-pilot/README.md#aarch64-neon)
-checks 29 theorems and compares 49,152 NTT words and 1,600 paired Keccak
+checks 34 theorems and compares 49,152 NTT words and 1,600 paired Keccak
 words against compiled C on this arm64 host. Run `./scripts/verify_simd_proofs.sh --neon-only`
 with Lean 4.37.0 to repeat the checks.
 

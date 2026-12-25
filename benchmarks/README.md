@@ -8,6 +8,7 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
+| [`2026-12-25-arm-tuning/`](2026-12-25-arm-tuning/README.md) | ARM64 tuning, direct comparison with 0fcb340 and two runs against three native libraries |
 | [`2026-12-25-arm-comparison/`](2026-12-25-arm-comparison/README.md) | Apple Silicon comparisons and interoperability with mlkem-native, liboqs and PQClean |
 | [`2026-12-25-apple-arm64/`](2026-12-25-apple-arm64/README.md) | Apple Silicon scalar, NEON and SHA3 profiles, OpenSSL interoperability and timings |
 | [`2026-12-24-release/`](2026-12-24-release/README.md) | v1.0.9 AVX2 report, five OpenSSL repeats and release checks |

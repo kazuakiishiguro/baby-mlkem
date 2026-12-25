@@ -269,7 +269,9 @@ static inline void keccak_xor_lanes12_avx512(uint64_t st[25],
 #define rotl64x8(x, s) _mm512_rol_epi64((x), (s))
 #endif
 
-#if !defined(__AVX2__)
+/* Keep the scalar path selectable for differential tests on ARM. */
+#if !defined(__AVX2__) && \
+    (!defined(MLKEM_HAVE_ARM_SHA3) || defined(MLKEM_SCALAR_KECCAKF))
 /* The Keccak-f[1600] permutation on the state.
  * Two rounds are scheduled together to reduce scalar permutation overhead. */
 static void keccakf(uint64_t state[25])
@@ -535,7 +537,7 @@ static void keccakf(uint64_t state[25])
         state[23] = Aso;
         state[24] = Asu;
 }
-#else
+#elif defined(__AVX2__)
 #if defined(__clang__) && !defined(__AVX512F__)
 /* Reuse the scalar constants instead of retaining a duplicate four-lane table. */
 #define MLKEM_KECCAKF1_IOTA(round) \
@@ -553,7 +555,7 @@ static MLKEM_ALWAYS_INLINE void keccakf(uint64_t state[25]) {
 #if defined(MLKEM_HAVE_ARM_SHA3)
 /* One independent SHAKE stream in each 64-bit lane. XAR combines
  * the theta XOR with a right rotation by 64 minus the rho offset. */
-static void keccakf2_neon(uint64x2_t a[25]) {
+static MLKEM_NOINLINE void keccakf2_neon(uint64x2_t a[25]) {
   for (int round = 0; round < 24; round++) {
     uint64x2_t c[5], d[5], b[25];
     for (int i = 0; i < 5; i++) {
@@ -588,6 +590,19 @@ static void keccakf2_neon(uint64x2_t a[25]) {
     a[0] = veorq_u64(a[0], vdupq_n_u64(rc[round]));
   }
 }
+
+#if !defined(MLKEM_SCALAR_KECCAKF)
+/* SHA3 instructions operate independently on both 64-bit lanes. For one
+ * stream use only the low lane, so each state access stays 64 bits wide. */
+static MLKEM_NOINLINE void keccakf(uint64_t state[25]) {
+  uint64x2_t a[25];
+  for (int i = 0; i < 25; ++i)
+    a[i] = vcombine_u64(vld1_u64(state + i), vdup_n_u64(0));
+  keccakf2_neon(a);
+  for (int i = 0; i < 25; ++i)
+    vst1_u64(state + i, vget_low_u64(a[i]));
+}
+#endif
 #endif
 
 #if defined(__AVX2__)
@@ -7025,9 +7040,7 @@ static void sample_poly_cbd(int eta, const uint8_t *data, poly256 out) {
   }
 }
 
-#if defined(__AVX2__) || defined(MLKEM_HAVE_NEON)
-/* AVX2 and NEON use the same byte offsets for accepted 16-bit lanes.
- * Keep the existing names used by the AVX2 stage benchmarks. */
+#if defined(__AVX2__)
 static uint8_t sample_ntt_parse_idx_avx2[256][8];
 static int sample_ntt_parse_idx_ready = 0; /* 0 = not started, 1 = initialising, 2 = ready */
 
@@ -7058,9 +7071,7 @@ static void sample_ntt_parse_init_avx2(void) {
   }
   __atomic_store_n(&sample_ntt_parse_idx_ready, 2, __ATOMIC_RELEASE);
 }
-#endif
 
-#if defined(__AVX2__)
 static inline __m256i sample_ntt_cmpgt_epi16_avx2(__m256i a, __m256i b) {
 #if defined(__GNUC__) && !defined(__clang__) && defined(__AVX512F__)
   /* Avoid GCC lowering the AVX2 compare to min-plus-equality. */
@@ -7295,6 +7306,44 @@ sample_ntt_scalar_refill_shared_clang_avx2(uint64_t st[25], poly256 out,
 #endif
 #endif
 
+#if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+/* For each 8-bit acceptance mask, list the accepted byte pairs in input
+ * order. Each expansion enumerates masks without and then with its lane.
+ * Unused entries are zero and overwritten by the next store. */
+#define MLKEM_MASK1(...) {__VA_ARGS__ 0}, {0x0100, __VA_ARGS__}
+#define MLKEM_MASK2(...) MLKEM_MASK1(__VA_ARGS__), MLKEM_MASK1(0x0302, __VA_ARGS__)
+#define MLKEM_MASK3(...) MLKEM_MASK2(__VA_ARGS__), MLKEM_MASK2(0x0504, __VA_ARGS__)
+#define MLKEM_MASK4(...) MLKEM_MASK3(__VA_ARGS__), MLKEM_MASK3(0x0706, __VA_ARGS__)
+#define MLKEM_MASK5(...) MLKEM_MASK4(__VA_ARGS__), MLKEM_MASK4(0x0908, __VA_ARGS__)
+#define MLKEM_MASK6(...) MLKEM_MASK5(__VA_ARGS__), MLKEM_MASK5(0x0b0a, __VA_ARGS__)
+#define MLKEM_MASK7(...) MLKEM_MASK6(__VA_ARGS__), MLKEM_MASK6(0x0d0c, __VA_ARGS__)
+static const uint16_t sample_ntt_idx_neon[256][8] = {
+    MLKEM_MASK7(), MLKEM_MASK7(0x0f0e,)
+};
+#undef MLKEM_MASK1
+#undef MLKEM_MASK2
+#undef MLKEM_MASK3
+#undef MLKEM_MASK4
+#undef MLKEM_MASK5
+#undef MLKEM_MASK6
+#undef MLKEM_MASK7
+
+/* Low nibble = accepted count, high bits = acceptance mask. Since the
+ * count cannot exceed eight, the high bits are unaffected by carries. */
+static inline int16_t *sample_ntt_pack8_neon(int16_t *op, uint8x16_t bytes) {
+  const int16x8_t shifts = {0, -4, 0, -4, 0, -4, 0, -4};
+  const uint16x8_t bits = {17, 33, 65, 129, 257, 513, 1025, 2049};
+  uint16x8_t x = vshlq_u16(vreinterpretq_u16_u8(bytes), shifts);
+  x = vandq_u16(x, vdupq_n_u16(4095));
+  uint16x8_t good = vcltq_u16(x, vdupq_n_u16(Q));
+  unsigned info = vaddvq_u16(vandq_u16(good, bits));
+  uint8x16_t idx = vreinterpretq_u8_u16(vld1q_u16(sample_ntt_idx_neon[info >> 4]));
+  uint8x16_t packed = vqtbl1q_u8(vreinterpretq_u8_u16(x), idx);
+  vst1q_s16(op, vreinterpretq_s16_u8(packed));
+  return op + (info & 15);
+}
+#endif
+
 static int sample_ntt_parse_stream(const uint8_t *stream,
                                    size_t stream_len,
                                    poly256 out,
@@ -7306,25 +7355,21 @@ static int sample_ntt_parse_stream(const uint8_t *stream,
   int16_t *op = out + count;
   int16_t *const end = out + N;
 #if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
-  /* The mask and shuffle depend only on the public matrix seed. A load
-   * reads 16 bytes and consumes 12. Each store may use spare slots up to
-   * N, but only the accepted prefix contributes to the returned count. */
-  sample_ntt_parse_init_avx2();
-  const uint8x16_t unpack = {0, 1, 1, 2, 3, 4, 4, 5, 6, 7, 7, 8, 9, 10, 10, 11};
-  const int16x8_t shifts = {0, -4, 0, -4, 0, -4, 0, -4};
-  const uint16x8_t bits = {1, 2, 4, 8, 16, 32, 64, 128};
+  /* Two overlapping loads consume exactly 24 bytes, including the end
+   * of a 168-byte SHAKE128 rate. Only public seed data drives shuffles
+   * and output positions. Reserve a full store for each eight candidates. */
+  const uint8x16_t first = {0, 1, 1, 2, 3, 4, 4, 5, 6, 7, 7, 8, 9, 10, 10, 11};
+  const uint8x16_t second = vaddq_u8(first, vdupq_n_u8(4));
+  while (stream_len >= 24 && end - op >= 16) {
+    uint8x16_t x = vqtbl1q_u8(vld1q_u8(ip), first);
+    uint8x16_t y = vqtbl1q_u8(vld1q_u8(ip + 8), second);
+    op = sample_ntt_pack8_neon(op, x);
+    op = sample_ntt_pack8_neon(op, y);
+    ip += 24;
+    stream_len -= 24;
+  }
   while (stream_len >= 16 && end - op >= 8) {
-    uint8x16_t bytes = vqtbl1q_u8(vld1q_u8(ip), unpack);
-    uint16x8_t x = vshlq_u16(vreinterpretq_u16_u8(bytes), shifts);
-    x = vandq_u16(x, vdupq_n_u16(4095));
-    uint16x8_t good = vcltq_u16(x, vdupq_n_u16(Q));
-    unsigned mask = vaddvq_u16(vandq_u16(good, bits));
-    uint8x8_t lo = vld1_u8(sample_ntt_parse_idx_avx2[mask]);
-    uint8x8x2_t zip = vzip_u8(lo, vorr_u8(lo, vdup_n_u8(1)));
-    uint8x16_t idx = vcombine_u8(zip.val[0], zip.val[1]);
-    uint8x16_t packed = vqtbl1q_u8(vreinterpretq_u8_u16(x), idx);
-    vst1q_s16(op, vreinterpretq_s16_u8(packed));
-    op += __builtin_popcount(mask);
+    op = sample_ntt_pack8_neon(op, vqtbl1q_u8(vld1q_u8(ip), first));
     ip += 12;
     stream_len -= 12;
   }
@@ -8562,20 +8607,93 @@ static void sample_ntt2_neon(const uint8_t seed[32], int index,
   st[4] = vld1q_u64(suffix);
   st[20] = vdupq_n_u64(UINT64_C(1) << 63);
 
+  /* Two rates contain at most 224 candidates. Squeeze three rates
+   * before the first parse, then refill one rate at a time. */
+  uint64_t left[3 * 21], right[3 * 21];
   int n0 = 0, n1 = 0;
-  while (n0 < N || n1 < N) {
-    uint64_t left[21], right[21];
-    keccakf2_neon(st);
-    for (int i = 0; i < 20; i += 2) {
-      vst1q_u64(left + i, vuzp1q_u64(st[i], st[i + 1]));
-      vst1q_u64(right + i, vuzp2q_u64(st[i], st[i + 1]));
+  int blocks = 3;
+  do {
+    for (int j = 0; j < blocks; j++) {
+      keccakf2_neon(st);
+      for (int i = 0; i < 20; i += 2) {
+        vst1q_u64(left + 21 * j + i, vuzp1q_u64(st[i], st[i + 1]));
+        vst1q_u64(right + 21 * j + i, vuzp2q_u64(st[i], st[i + 1]));
+      }
+      left[21 * j + 20] = vgetq_lane_u64(st[20], 0);
+      right[21 * j + 20] = vgetq_lane_u64(st[20], 1);
     }
-    left[20] = vgetq_lane_u64(st[20], 0);
-    right[20] = vgetq_lane_u64(st[20], 1);
-    n0 = sample_ntt_parse_stream((const uint8_t *)left, sizeof left, first, n0);
-    n1 = sample_ntt_parse_stream((const uint8_t *)right, sizeof right, second, n1);
-  }
+    n0 = sample_ntt_parse_stream((const uint8_t *)left, blocks * 168, first, n0);
+    n1 = sample_ntt_parse_stream((const uint8_t *)right, blocks * 168, second, n1);
+    blocks = 1;
+  } while (n0 < N || n1 < N);
 }
+
+/* For ML-KEM-768 both H(ek) and J(z || c) take nine 136-byte blocks.
+ * Pair those nine permutations with the first three SHAKE128 blocks of
+ * each entry in the last matrix row. Only the public matrix stream may
+ * need a refill. Keep the other lane at exactly nine permutations.
+ * With a z prefix, input is the 1088-byte ciphertext. Without one,
+ * input is the 1184-byte public key. */
+static MLKEM_NOINLINE void sample_matrix_hash_neon(
+    const uint8_t rho[32], const uint8_t *input, const uint8_t *z,
+    poly256 out[K][K], uint8_t hash[32]) {
+  for (int i = 0; i < 6; i += 2)
+    sample_ntt2_neon(rho, i, out[i / K][i % K], out[(i + 1) / K][(i + 1) % K]);
+
+  uint64x2_t st[25] = {0};
+  const uint8_t *p = input + (z ? 0 : 32);
+  /* Absorb the first block directly, without concatenating z and ct. */
+  for (int i = 0; i < 4; i++) {
+    uint64_t word = load64_le((z ? z : input) + 8 * i);
+    st[i] = vsetq_lane_u64(word, st[i], 1);
+  }
+  for (int i = 4; i < 17; i++, p += 8)
+    st[i] = vsetq_lane_u64(load64_le(p), st[i], 1);
+
+  for (int col = 0; col < K; col++) {
+    /* Replace only the matrix lane. The hash continues across columns. */
+    for (int i = 0; i < 4; i++)
+      st[i] = vsetq_lane_u64(load64_le(rho + i * 8), st[i], 0);
+    st[4] = vsetq_lane_u64(2 | (col << 8) | (0x1f << 16), st[4], 0);
+    for (int i = 5; i < 25; i++) st[i] = vsetq_lane_u64(0, st[i], 0);
+    st[20] = vsetq_lane_u64(UINT64_C(1) << 63, st[20], 0);
+
+    uint64_t stream[3 * 21];
+    for (int j = 0; j < 3; j++) {
+      int block = 3 * col + j;
+      if (block != 0) {
+        int words = block != 8 ? 17 : (z ? 4 : 12);
+        for (int i = 0; i < words; i++, p += 8) {
+          uint64x2_t data = vsetq_lane_u64(load64_le(p), vdupq_n_u64(0), 1);
+          st[i] = veorq_u64(st[i], data);
+        }
+        if (block == 8) {
+          uint64x2_t suffix = vsetq_lane_u64(z ? 0x1f : 0x06, vdupq_n_u64(0), 1);
+          st[words] = veorq_u64(st[words], suffix);
+          st[16] = veorq_u64(st[16], vsetq_lane_u64(UINT64_C(1) << 63,
+                                                    vdupq_n_u64(0), 1));
+        }
+      }
+      keccakf2_neon(st);
+      for (int i = 0; i < 20; i += 2)
+        vst1q_u64(stream + 21 * j + i, vuzp1q_u64(st[i], st[i + 1]));
+      stream[21 * j + 20] = vgetq_lane_u64(st[20], 0);
+    }
+    int n = sample_ntt_parse_stream((const uint8_t *)stream, sizeof stream,
+                                    out[2][col], 0);
+    if (n < N) {
+      uint64_t extra[25];
+      for (int i = 0; i < 25; i++) extra[i] = vgetq_lane_u64(st[i], 0);
+      do {
+        keccakf(extra);
+        n = sample_ntt_parse_stream((const uint8_t *)extra, 168, out[2][col], n);
+      } while (n < N);
+    }
+  }
+  for (int i = 0; i < 4; i += 2)
+    vst1q_u8(hash + 8 * i, vreinterpretq_u8_u64(vuzp2q_u64(st[i], st[i + 1])));
+}
+
 #endif
 
 static void sample_matrix(const uint8_t *seed, poly256 out[K][K]) {
@@ -8646,10 +8764,40 @@ static void byte_encode_d12_avx2(const poly256 f, uint8_t *out) {
 }
 #endif
 
+#if defined(MLKEM_HAVE_NEON)
+static void byte_encode_d12_neon(const poly256 f, uint8_t *out) {
+  for (int i = 0; i < N; i += 16) {
+    int16x8x2_t v = vld2q_s16(f + i);
+    uint16x8_t a = vreinterpretq_u16_s16(v.val[0]);
+    uint16x8_t b = vreinterpretq_u16_s16(v.val[1]);
+    uint8x8x3_t bytes;
+    bytes.val[0] = vmovn_u16(a);
+    bytes.val[1] = vsli_n_u8(vshrn_n_u16(a, 8), vmovn_u16(b), 4);
+    bytes.val[2] = vshrn_n_u16(b, 4);
+    vst3_u8(out + 3 * (i / 2), bytes);
+  }
+}
+
+static void byte_decode_d12_neon(const uint8_t *in, poly256 out) {
+  for (int i = 0; i < N; i += 16) {
+    uint8x8x3_t bytes = vld3_u8(in + 3 * (i / 2));
+    uint16x8_t a = vmovl_u8(bytes.val[0]), b = vmovl_u8(bytes.val[1]);
+    uint16x8_t c = vmovl_u8(bytes.val[2]);
+    int16x8x2_t v;
+    v.val[0] = vreinterpretq_s16_u16(
+        vandq_u16(vsliq_n_u16(a, b, 8), vdupq_n_u16(4095)));
+    v.val[1] = vreinterpretq_s16_u16(vsliq_n_u16(vshrq_n_u16(b, 4), c, 4));
+    vst2q_s16(out + i, v);
+  }
+}
+#endif
+
 static void byte_encode(int d, const poly256 f, uint8_t *out) {
   if (d == 12) {
 #if defined(__AVX2__)
     byte_encode_d12_avx2(f, out);
+#elif defined(MLKEM_HAVE_NEON)
+    byte_encode_d12_neon(f, out);
 #else
     for (int i = 0; i < N / 2; i++) {
       uint16_t v0 = (uint16_t)f[2 * i] & 0x0FFFu;
@@ -8833,6 +8981,9 @@ static void byte_decode(int d, const uint8_t *in, poly256 out) {
 #if defined(__AVX2__)
     byte_decode_d12_avx2(in, out);
     return;
+#elif defined(MLKEM_HAVE_NEON)
+    byte_decode_d12_neon(in, out);
+    return;
 #endif
     for (int i = 0; i < N / 2; i++) {
       uint16_t b0 = in[3 * i + 0];
@@ -8890,6 +9041,64 @@ static inline uint16_t compress_coeff_d4(int16_t x) {
   uint32_t n = (uint32_t)(uint16_t)x * 16u + (Q / 2);
   return (uint16_t)((((uint32_t)n * 315u) >> 20) & 0x000Fu);
 }
+
+#if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+/* Round x * 2^10 / Q with round(2^41 / Q). For 0 <= x < Q the
+ * multiplier error is below Q / 2^32, less than the minimum distance
+ * 1 / (2Q) to a half integer. Pack two four-coefficient groups per TBL. */
+static void compress_encode_poly_d10_neon(const poly256 x, uint8_t *out) {
+  const int16x8_t shifts = {0, 2, 4, 6, 0, 2, 4, 6};
+  const uint8x16_t low = {0, 2, 4, 6, 255, 8, 10, 12, 14, 255};
+  const uint8x16_t high = {255, 1, 3, 5, 7, 255, 9, 11, 13, 15};
+  for (int i = 0; i < N; i += 8) {
+    int16x8_t v = vld1q_s16(x + i);
+    int32x4_t a = vqrdmulhq_n_s32(vmovl_s16(vget_low_s16(v)), 660565712);
+    int32x4_t b = vqrdmulhq_n_s32(vmovl_high_s16(v), 660565712);
+    v = vandq_s16(vcombine_s16(vmovn_s32(a), vmovn_s32(b)), vdupq_n_s16(1023));
+    uint8x16_t t = vreinterpretq_u8_s16(vshlq_s16(v, shifts));
+    uint8x16_t packed = vorrq_u8(vqtbl1q_u8(t, low), vqtbl1q_u8(t, high));
+    memcpy(out + 10 * (i / 8), &packed, 10);
+  }
+}
+
+static void decompress_decode_poly_d10_neon(const uint8_t *in, poly256 out) {
+  const uint8x16_t unpack = {0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8, 9};
+  const int16x8_t shifts = {0, -2, -4, -6, 0, -2, -4, -6};
+  for (int i = 0; i < N; i += 8) {
+    uint8x16_t bytes = vdupq_n_u8(0);
+    memcpy(&bytes, in + 10 * (i / 8), 10);
+    uint16x8_t words = vreinterpretq_u16_u8(vqtbl1q_u8(bytes, unpack));
+    int16x8_t v = vreinterpretq_s16_u16(
+        vandq_u16(vshlq_u16(words, shifts), vdupq_n_u16(1023)));
+    /* Q / 1024 = 3 + 8224 / 32768. */
+    vst1q_s16(out + i, vmlaq_n_s16(vqrdmulhq_n_s16(v, 8224), v, 3));
+  }
+}
+
+/* For Compress_4, round 20159*x / 2^22. The multiplier error
+ * (20159 - 2^26/Q) * x / 2^22 is below 1 / (2Q) for x < Q. */
+static void compress_encode_poly_d4_neon(const poly256 x, uint8_t *out) {
+  for (int i = 0; i < N; i += 16) {
+    int16x8x2_t v = vld2q_s16(x + i);
+    int16x8_t a = vrshrq_n_s16(vqdmulhq_n_s16(v.val[0], 20159), 7);
+    int16x8_t b = vrshrq_n_s16(vqdmulhq_n_s16(v.val[1], 20159), 7);
+    int16x8_t packed = vsliq_n_s16(a, b, 4);
+    vst1_u8(out + i / 2, vmovn_u16(vreinterpretq_u16_s16(packed)));
+  }
+}
+
+static void decompress_decode_poly_d4_neon(const uint8_t *in, poly256 out) {
+  for (int i = 0; i < N; i += 16) {
+    uint16x8_t bytes = vmovl_u8(vld1_u8(in + i / 2));
+    uint16x8_t lo = vandq_u16(bytes, vdupq_n_u16(15));
+    uint16x8_t hi = vshrq_n_u16(bytes, 4);
+    int16x8x2_t v;
+    v.val[0] = vreinterpretq_s16_u16(vrshrq_n_u16(vmulq_n_u16(lo, Q), 4));
+    v.val[1] = vreinterpretq_s16_u16(vrshrq_n_u16(vmulq_n_u16(hi, Q), 4));
+    vst2q_s16(out + i, v);
+  }
+}
+#endif
 
 /* AVX2 fused compression/encoding avoids scalar bit packing in ciphertext output. */
 #if defined(__AVX2__)
@@ -9255,6 +9464,8 @@ static void decompress_decode_poly(int d, const uint8_t *in, poly256 out) {
   if (d == 10) {
 #if defined(__AVX2__)
     decompress_decode_poly_d10_avx2(in, out);
+#elif defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+    decompress_decode_poly_d10_neon(in, out);
 #else
     for (int i = 0; i < N / 4; i++) {
       uint16_t b0 = in[5 * i + 0];
@@ -9278,6 +9489,8 @@ static void decompress_decode_poly(int d, const uint8_t *in, poly256 out) {
   if (d == 4) {
 #if defined(__AVX2__)
     decompress_decode_poly_d4_avx2(in, out);
+#elif defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+    decompress_decode_poly_d4_neon(in, out);
 #else
     for (int i = 0; i < N / 2; i++) {
       uint8_t byte = in[i];
@@ -9451,6 +9664,8 @@ static MLKEM_NOINLINE void kpke_prepare_public_no_cache(
   sha3_256_sample_matrix_x3_avx2(
       ek_pke, rho, kpke_public_cache_ahat, h);
 #endif
+#elif defined(MLKEM_HAVE_ARM_SHA3)
+  sample_matrix_hash_neon(rho, ek_pke, NULL, kpke_public_cache_ahat, h);
 #else
   sha3_256(ek_pke, K * 384 + 32, h);
   sample_matrix(rho, kpke_public_cache_ahat);
@@ -10096,6 +10311,12 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
   }
 #endif
   compress_encode_poly_d4_avx2(v, p);
+#elif defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+  for (int i = 0; i < K; i++) {
+    compress_encode_poly_d10_neon(u[i], p);
+    p += (N * DU) / 8;
+  }
+  compress_encode_poly_d4_neon(v, p);
 #else
   for (int i = 0; i < K; i++) {
     uint16_t cbuf[N];
@@ -10698,6 +10919,12 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   const uint8_t *h = dk + K * 384 + (K * 384 + 32);
   const uint8_t *z = dk + K * 384 + (K * 384 + 32) + 32;
 
+  enum { CT_BYTES = K * ((N * DU) / 8) + (N * DV) / 8 };
+  uint8_t kbar[32];
+#if defined(MLKEM_HAVE_ARM_SHA3)
+  int rejection_prepared = 0;
+#endif
+
   /* mdash = kpke_decrypt(dk_pke, c) => 32 bytes */
   uint8_t mdash[32];
   size_t mdash_len = 0;
@@ -10770,7 +10997,22 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     public_prepared = 1;
     noise_prepared = 1;
 #else
-    kpke_prepare_public_ghash_no_cache(ek_pke, mdash, h, ghash);
+#if defined(MLKEM_HAVE_ARM_SHA3)
+    if (clen == CT_BYTES) {
+      uint8_t inbuf[64];
+      memcpy(inbuf, mdash, 32);
+      memcpy(inbuf + 32, h, 32);
+      pq_sha3_512_mlkem(ghash, inbuf, 64);
+      for (int i = 0; i < K; i++)
+        byte_decode(12, ek_pke + i * 384, kpke_public_cache_that[i]);
+      sample_matrix_hash_neon(ek_pke + K * 384, c, z,
+                              kpke_public_cache_ahat, kbar);
+      rejection_prepared = 1;
+    } else
+#endif
+    {
+      kpke_prepare_public_ghash_no_cache(ek_pke, mdash, h, ghash);
+    }
     public_prepared = 1;
 #endif
   } else {
@@ -10783,7 +11025,6 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   uint8_t *rdash = ghash + 32;
 
   /* cdash = kpke_encrypt(ek_pke, mdash, rdash) => compare with c */
-  enum { CT_BYTES = K * ((N * DU) / 8) + (N * DV) / 8 };
   uint8_t cdash[CT_BYTES];
   if (public_prepared) {
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
@@ -10812,7 +11053,6 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   {
     size_t cmp_len = clen < (size_t)CT_BYTES ? clen : (size_t)CT_BYTES;
     uint32_t diff = mlkem_ct_diff(c, cdash, cmp_len);
-    uint8_t kbar[32];
     uint8_t fail;
     uint8_t mask;
     if (clen != (size_t)CT_BYTES) {
@@ -10820,8 +11060,12 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     }
     fail = (uint8_t)((diff | (0u - diff)) >> 31); /* 1 if the check failed */
     mask = (uint8_t)(0u - fail);                  /* 0xff if it failed */
-    /* kbar = shake256(z||c) => 32, always computed */
-    mlkem_rejection_key(z, c, clen, kbar);
+    /* Always derive kbar. The ARM path may have computed it alongside
+     * the matrix, independently of the comparison and its result. */
+#if defined(MLKEM_HAVE_ARM_SHA3)
+    if (!rejection_prepared)
+#endif
+      mlkem_rejection_key(z, c, clen, kbar);
     mlkem_ct_select(k_out, kdash, kbar, mask);
     memset(kbar, 0, sizeof(kbar));
   }

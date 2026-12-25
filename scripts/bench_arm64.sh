@@ -7,6 +7,13 @@ if [[ "$(uname -sm)" != "Darwin arm64" ]]; then
   echo "This benchmark requires an arm64 macOS host." >&2
   exit 2
 fi
+baseline=
+if [[ $# -eq 2 && "$1" == --baseline ]]; then
+  baseline=$(git rev-parse --verify --end-of-options "$2^{commit}")
+elif [[ $# -ne 0 ]]; then
+  echo "usage: $0 [--baseline REVISION]" >&2
+  exit 2
+fi
 export CC=clang
 flags=(-O3 -mcpu=native)
 sources="$PWD/.verify-work/arm-sources"
@@ -56,7 +63,25 @@ for i in "${!names[@]}"; do
   cmp "$work/native.bin" "$dir/corpus.bin"
 done
 
-# Do not time anything until every adapter has passed both checks.
+# Optionally compare with an earlier local product under the same harness.
+if [[ -n "$baseline" ]]; then
+  name="baseline-${baseline:0:12}"
+  dir="$work/$name"
+  mkdir "$dir"
+  echo "Building baseline $baseline"
+  for file in baby_mlkem_api.c baby_mlkem_api.h baby-mlkem.c ntt_roots_generated.h; do
+    git show "$baseline:$file" > "$dir/$file"
+  done
+  "$CC" "${flags[@]}" -DBABY_MLKEM_DISABLE_INTERNAL_CACHES \
+    -c "$dir/baby_mlkem_api.c" -o "$dir/product.o"
+  "$CC" "${flags[@]}" -I"$dir" "$work/bench.o" scripts/goal_size_baby_adapter.c \
+    "$dir/product.o" -o "$dir/bench"
+  "$dir/bench" --emit-corpus > "$dir/corpus.bin"
+  cmp "$work/native.bin" "$dir/corpus.bin"
+  names+=("$name")
+fi
+
+# Do not time anything until all correctness checks pass.
 if ! command -v sha256sum >/dev/null; then
   sha256sum() { shasum -a 256 "$@"; }
 fi

@@ -10,8 +10,8 @@ Compiler flags select the implementation at build time.
 | Profile | Flags | Notes |
 | --- | --- | --- |
 | scalar | no AVX2 and `-DMLKEM_DISABLE_NEON` on AArch64 | portable C reference path |
-| AArch64 NEON | `-march=armv8-a` | vector NTT, polynomial products, rejection sampling and noise sampling |
-| Apple Silicon native | `-mcpu=native` (default on arm64 macOS) | adds two-stream SHAKE when the target supports SHA3 |
+| AArch64 NEON | `-march=armv8-a` | vector NTT, polynomial products, sampling and wire encoding |
+| Apple Silicon native | `-mcpu=native` (default on arm64 macOS) | adds single-stream and paired Keccak on SHA3-capable targets |
 | AVX2-only | `-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f` | runs on any AVX2 x86-64 |
 | x86-64 native | `-march=native` | AVX-512 (VL/BW/VBMI/VBMI2, optional VNNI) |
 
@@ -22,18 +22,24 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ### Apple Silicon (2026-12-25)
 
-On one arm64 Mac the median ML-KEM-768 roundtrip took **26.21 µs** with
-NEON and SHA3 and **52.30 µs** with the scalar implementation. Each
-comparison used 20 alternating pairs of 1,000 iterations with internal caches
-disabled. The [ARM64 report](benchmarks/2026-12-25-apple-arm64/README.md)
-includes the NEON-only build, OpenSSL comparisons and raw measurements.
+On one arm64 Mac, the native product reduced median roundtrip time from
+**26.66 µs to 21.05 µs** in a direct comparison with `0fcb340`. A second
+build measured **21.04 µs**. Both runs used 20 alternating pairs per
+comparison, 1,000 iterations per timed loop and disabled internal caches.
+The [ARM64 tuning report](benchmarks/2026-12-25-arm-tuning/README.md)
+includes all 160 measured pairs and the exact build settings.
 
-In [two comparisons with native ARM libraries](benchmarks/2026-12-25-arm-comparison/README.md)
-using a shared harness, baby-mlkem took **26.41–26.65 µs** per roundtrip
-across the six medians. The corresponding medians were **22.91–23.01 µs**
-for mlkem-native, **25.83–25.97 µs** for PQClean and **41.24–41.70 µs**
-for liboqs with its built-in SHA3 backend. All four implementations
-produced the same deterministic corpus.
+| Implementation | First run (µs) | Repeat (µs) |
+| --- | ---: | ---: |
+| baby-mlkem, paired with mlkem-native | 21.07 | 21.06 |
+| mlkem-native | 23.29 | 23.21 |
+| PQClean | 25.98 | 25.97 |
+| liboqs with built-in SHA3 | 41.73 | 41.80 |
+
+The [initial ARM64 report](benchmarks/2026-12-25-apple-arm64/README.md)
+compares the earlier scalar, NEON and native paths with OpenSSL. The
+[first native library comparison](benchmarks/2026-12-25-arm-comparison/README.md)
+records the measurements that guided the optimization.
 
 ### x86-64 ML-KEM-768 roundtrip speed (2026-12-24)
 
@@ -153,8 +159,8 @@ make clean && make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt 
 compiler or the architecture flags.)
 
 That writes `baby_mlkem768_product.o`, a relocatable object defining the three
-functions below. The measured Apple Clang native object references `bzero`,
-`memcpy` and `memset`. Ordinary macOS applications get these from libSystem.
+functions below. The measured Apple Clang native object
+references only `memcpy`. Ordinary macOS applications get it from libSystem.
 
 ```c
 #include "baby_mlkem_api.h"
@@ -273,9 +279,10 @@ NoCompiler.
 The [NEON proofs](benchmarks/2026-12-13-simd-proof-pilot/README.md#aarch64-neon)
 cover the forward and inverse NTT models, their lane schedules, polynomial
 products and paired Keccak. The SHAKE model checks the fixed ML-KEM-768
-suffixes, padding and extraction for the two streams. Run
+suffixes, padding and extraction for the two streams. It also checks that
+each reset of the matrix lane leaves the nine-block hash independent. Run
 `./scripts/verify_simd_proofs.sh --neon-only` on AArch64 with Lean 4.37.0 and
-Clang. It checks 29 theorems and compares compiled C with Lean on 49,152
+Clang. It checks 34 theorems and compares compiled C with Lean on 49,152
 NTT words and, where ARM SHA3 is available, 1,600 Keccak words. The proofs
 assume the stated instruction semantics and do not establish machine-code
 equivalence or cover the complete sampling routines.

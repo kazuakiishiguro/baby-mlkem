@@ -53,7 +53,9 @@ check_module NEONNTT roots_ok product_all center_all canonical_all forward_lane 
   inverse_lane invariant forward_correct inverse_correct
 check_module NEONProducts mul_bounds reduce32_ok narrow32_ok finish32_ok acc3_correct dot_bounds pair_correct
 check_module NEONKeccak Keccak.wiring Keccak.xar_ok Keccak.shuffle_lane Keccak.round_lane \
-  Keccak.rounds_lane Keccak.padding Keccak.extract_lane Keccak.shake_lane
+  Keccak.rounds_lane Keccak.padding Keccak.extract_lane Keccak.shake_lane \
+  Keccak.matrix_hash_schedule Keccak.hash_blocks Keccak.hash_padding \
+  Keccak.matrix_hash_low Keccak.matrix_hash_high
 if [[ $(uname -m) == arm64 || $(uname -m) == aarch64 ]]; then
   lean -DwarningAsError=true --run "$root/scripts/trace_neon_ntt.lean" > neon.txt
   python3 -B "$root/scripts/check_neon_helpers.py" --trace neon.txt

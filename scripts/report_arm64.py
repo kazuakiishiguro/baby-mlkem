@@ -5,6 +5,7 @@
 import argparse
 import csv
 import math
+import re
 from pathlib import Path
 from statistics import median
 
@@ -26,7 +27,8 @@ def metrics(path):
 
 def collect(work):
     rows = []
-    for name in NAMES:
+    baselines = [p.name for p in work.glob("baseline-*") if p.is_dir()]
+    for name in (*NAMES, *baselines):
         for i in range(1, 21):
             base = work / name / "pairs" / f"run_{i}"
             order = base.with_suffix(".order").read_text().strip()
@@ -36,9 +38,12 @@ def collect(work):
 
 
 def report(rows):
-    if len(rows) != 20 * len(NAMES):
+    names = NAMES
+    if rows and rows[-1] and re.fullmatch(r"baseline-[a-f0-9]{12}", rows[-1][0]):
+        names += (rows[-1][0],)
+    if len(rows) != 20 * len(names):
         raise ValueError("expected 20 pairs per comparator")
-    for n, name in enumerate(NAMES):
+    for n, name in enumerate(names):
         data = []
         for i, row in enumerate(rows[n * 20:(n + 1) * 20], start=1):
             order = "local-first" if i % 2 else "competitor-first"

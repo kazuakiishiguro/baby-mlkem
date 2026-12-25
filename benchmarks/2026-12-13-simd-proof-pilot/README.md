@@ -43,6 +43,13 @@ checks that multiplying it by 128 gives 1 modulo 3329.
   index. Starting with the same four little-endian seed words, the model
   proves that each extracted word agrees with the corresponding scalar
   stream, including register 20 for SHAKE128.
+* **Matrix and hash schedule.** Five additional theorems in
+  `NEONKeccak.lean` cover the mixed SHAKE128 and hash operations. The
+  model checks the nine matrix indices, the three low-lane restarts and
+  the lengths and padding of all nine 136-byte blocks of H(ek) and J(z || c).
+  The low lane starts each column from its matrix state. The high lane
+  evolves as one independent scalar sponge for arbitrary padded input
+  blocks. Additional matrix refills take place outside this schedule.
 * **Connection to C.** On ARM the driver runs `scripts/trace_neon_ntt.lean`
   and compares 49,152 words with the compiled C helpers. This covers both
   directions, twelve fixtures, all seven signed intermediate states and
@@ -50,8 +57,8 @@ checks that multiplying it by 128 gives 1 modulo 3329.
   separately to exercise the arithmetic helpers without Lean, including
   all 201,228,301 integers in the signed accumulator interval. The macOS
   CI job runs this independent check. On ARM with SHA3, the driver also
-  compares `scripts/trace_neon_sha3.lean` with the scalar and two-stream C
-  permutations on eight pairs of states, four successive permutations
+  compares `scripts/trace_neon_sha3.lean` with the portable, one-stream
+  and two-stream ARM permutations on eight pairs of states, four permutations
   each, for 1,600 words. The macOS job runs the C comparison independently.
   The Linux proof job checks all Lean declarations, including the NEON ones.
 
@@ -300,7 +307,7 @@ impulses and six polynomials with varying coefficients.
 ## Proof inventory
 
 The full driver compiles nineteen proof modules and two generated factor modules
-in a clean directory. It checks 106 theorem declarations for unfinished proofs.
+in a clean directory. It checks 111 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|

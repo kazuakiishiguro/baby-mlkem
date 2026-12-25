@@ -198,5 +198,79 @@ theorem shake_lane (seed : Fin 4 → W) (j : Job) (l : Fin 2)
     · exact padding j l k (by omega)
   rw [extract_lane, rounds_lane, h]
 
+/- sample_matrix_hash_neon: lane 0 starts a new SHAKE128 stream in each
+   column of row 2. Lane 1 absorbs H(ek) or J(z || c) across all columns. -/
+def fusedBlocks : List Nat :=
+  (List.range 3).flatMap fun col => (List.range 3).map fun j => 3 * col + j
+
+theorem matrix_hash_schedule :
+    fusedBlocks = List.range 9 ∧
+    (fusedBlocks.map (· / 3)) = [0,0,0,1,1,1,2,2,2] ∧
+    (fusedBlocks.filter (fun b => b % 3 == 0)) = [0,3,6] ∧
+    ((List.range 3).flatMap fun p => [2 * p, 2 * p + 1]) ++
+      ((List.range 3).map fun col => 2 * 3 + col) = List.range 9 := by decide
+
+def hashBytes (reject : Bool) := if reject then 32 + 1088 else 1184
+
+def blockWords (reject : Bool) (b : Nat) : Nat :=
+  if b = 8 then (if reject then 4 else 12) else 17
+
+/-- The first four words come from z or ek. The pointer into c or ek
+    advances through 13 more words, seven full blocks and the final tail. -/
+theorem hash_blocks : ∀ reject : Bool,
+    blockWords reject 0 = 4 + 13 ∧
+    (if reject then 0 else 32) + (13 + 7 * 17 + blockWords reject 8) * 8 =
+      (if reject then 1088 else 1184) ∧
+    ∀ b : Fin 9,
+      ((List.range b.val).map (blockWords reject)).sum * 8 = 136 * b.val ∧
+      blockWords reject b.val * 8 = min 136 (hashBytes reject - 136 * b.val) := by
+  native_decide
+
+def hashPad (reject : Bool) (b : Nat) (i : Fin 25) : W :=
+  if b = 8 then
+    (if i.val = blockWords reject b then (if reject then 0x1f else 0x06) else 0) ^^^
+    (if i.val = 16 then 1 <<< 63 else 0)
+  else 0
+
+/-- Compare the two XORs with byte padding at the end of the message
+    and the high bit of the last byte of the ninth rate block. -/
+theorem hash_padding : ∀ (reject : Bool) (b : Fin 9) (i : Fin 25),
+    hashPad reject b.val i = BitVec.ofNat 64 ((List.range 8).foldl (fun acc j =>
+      let offset := 136 * b.val + 8 * i.val + j
+      let byte := if i.val ≥ 17 then 0 else
+        if offset = hashBytes reject then (if reject then 0x1f else 0x06)
+        else if offset + 1 = 9 * 136 then 0x80 else 0
+      acc + (byte <<< (8 * j))) 0) := by native_decide
+
+def fusedStep (rc : List W) (matrix block : Nat → State) (a : Pair) (b : Nat) : Pair :=
+  rc.foldl pairRound fun i l =>
+    if l.val = 0 then (if b % 3 = 0 then matrix (b / 3) i else a i 0)
+    else a i 1 ^^^ block b i
+
+/-- The low lane restarts exactly at column boundaries. The hash block
+    (including its padding) has no effect on the matrix permutation. -/
+theorem matrix_hash_low (rc : List W) (matrix block : Nat → State) (a : Pair) (b : Nat) :
+    project (fusedStep rc matrix block a b) 0 =
+      rc.foldl scalarRound (if b % 3 = 0 then matrix (b / 3) else project a 0) := by
+  unfold fusedStep
+  rw [rounds_lane]
+  split <;> simp [*] <;> rfl
+
+/-- Across all nine paired permutations the hash lane evolves as a
+    single sponge, independently of every matrix state and reset. -/
+theorem matrix_hash_high (rc : List W) (matrix block : Nat → State) (a : Pair) :
+    project (fusedBlocks.foldl (fusedStep rc matrix block) a) 1 =
+      (List.range 9).foldl (fun h b =>
+        rc.foldl scalarRound (fun i => h i ^^^ block b i)) (project a 1) := by
+  rw [matrix_hash_schedule.1]
+  generalize List.range 9 = blocks
+  induction blocks generalizing a with
+  | nil => rfl
+  | cons b bs ih =>
+    rw [List.foldl_cons, List.foldl_cons, ih]
+    unfold fusedStep
+    rw [rounds_lane]
+    rfl
+
 end Keccak
 end NEON

@@ -1001,7 +1001,7 @@ typedef struct {
   uint64_t after[4];
 } test_sample_ntt_parse_buffer;
 
-static void test_sample_ntt_parse_case(const uint8_t stream[504],
+static void test_sample_ntt_parse_case(const uint8_t *stream,
                                        size_t stream_len, int initial_count) {
   test_sample_ntt_parse_buffer expected;
   test_sample_ntt_parse_buffer actual;
@@ -1044,14 +1044,63 @@ static void test_hash_matrix_x3_store_block(void) {
 
 #endif
 
+#if defined(MLKEM_HAVE_ARM_SHA3)
+/* One stream absorbs exactly nine blocks, even if any of the three
+ * independent matrix streams needs a fourth block. Exercise both modes
+ * against the separate hash and matrix routines with nonuniform inputs. */
+static void test_neon_matrix_hash(void) {
+  unsigned refills = 0;
+  for (int n = 0; n < 256; n++) {
+    uint8_t ek[1184], zct[32 + 1088], want[32], got[32];
+    uint8_t input[34], stream[504];
+    poly256 matrix[K][K], actual[K][K], tmp;
+    for (size_t i = 0; i < sizeof ek; i++) ek[i] = (uint8_t)(i * 37 + n);
+    for (size_t i = 0; i < sizeof zct; i++) zct[i] = (uint8_t)(i * 73 + n * 3);
+    memcpy(input, ek + K * 384, 32);
+    input[32] = 2;
+    for (int col = 0; col < K; col++) {
+      input[33] = (uint8_t)col;
+      shake128(input, sizeof input, stream, sizeof stream);
+      if (test_sample_ntt_parse_scalar(stream, sizeof stream, tmp, 0) < N)
+        refills |= 1u << col;
+    }
+    sample_matrix(ek + K * 384, matrix);
+    sample_matrix_hash_neon(ek + K * 384, ek, NULL, actual, got);
+    sha3_256(ek, sizeof ek, want);
+    assert(memcmp(got, want, sizeof want) == 0);
+    assert(memcmp(actual, matrix, sizeof matrix) == 0);
+
+    sample_matrix_hash_neon(ek + K * 384, zct + 32, zct, actual, got);
+    shake256(zct, sizeof zct, want, sizeof want);
+    assert(memcmp(got, want, sizeof want) == 0);
+    assert(memcmp(actual, matrix, sizeof matrix) == 0);
+  }
+  assert(refills == 7);
+}
+#endif
+
 static void test_sample_ntt_parse_stream_simd(void) {
   static const size_t stream_lengths[] = {
-      0, 1, 2, 3, 5, 6, 11, 12, 15, 16, 47, 48, 55, 56, 59, 60, 503, 504};
+      0, 1, 2, 3, 5, 6, 11, 12, 15, 16, 23, 24, 25, 47, 48, 55, 56, 59, 60,
+      167, 168, 169, 503, 504};
   static const int initial_counts[] = {
-      0, 1, 7, 8, 223, 224, 225, 247, 248, 249, 255, 256};
+      0, 1, 7, 8, 223, 224, 225, 239, 240, 241, 247, 248, 249, 255, 256};
   uint8_t stream[504];
   uint64_t state = UINT64_C(0x72656a656374696f);
 
+#if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+  /* Both overlapping loads must preserve the accepted lane order for
+   * every mask, even at the last full store of the output buffer. */
+  for (unsigned mask = 0; mask < 256; mask++) {
+    uint8_t block[24];
+    for (int j = 0; j < 16; j += 2) {
+      unsigned bits = mask >> (j % 8);
+      test_sample_ntt_pack_pair(block + 3 * (j / 2),
+                                bits & 1 ? j : Q, bits & 2 ? j + 1 : Q);
+    }
+    test_sample_ntt_parse_case(block, sizeof block, N - 16);
+  }
+#endif
   for (unsigned fixture = 0; fixture < 4096; fixture++) {
     if (fixture == 0) {
       memset(stream, 0, sizeof(stream));
@@ -1283,6 +1332,35 @@ static void test_keccakf8_sparse_eta2x7_final16(void) {
 }
 #endif
 
+#endif
+
+#if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+/* Sweep every input in each lane, including 12-bit values above Q.
+ * Exact-length buffers let ASan catch overreads at the final vector. */
+static void test_neon_codec(int d) {
+  const int limit = d == 12 ? 4096 : Q;
+  uint8_t packed[N * d / 8], expected[N * d / 8];
+  uint16_t values[N];
+  poly256 input, decoded;
+  for (int offset = 0; offset < limit; offset++) {
+    for (int i = 0; i < N; i++) {
+      int x = (offset + i * 37) % limit;
+      input[i] = (int16_t)x;
+      values[i] = d == 12 ? x : (((x << d) + Q / 2) / Q) & ((1 << d) - 1);
+    }
+    byte_encode_u16(d, values, expected);
+    if (d == 12) byte_encode(d, input, packed);
+    else if (d == 10) compress_encode_poly_d10_neon(input, packed);
+    else compress_encode_poly_d4_neon(input, packed);
+    assert(memcmp(packed, expected, sizeof packed) == 0);
+    if (d == 12) byte_decode(d, packed, decoded);
+    else decompress_decode_poly(d, packed, decoded);
+    for (int i = 0; i < N; i++) {
+      int want = d == 12 ? values[i] : (values[i] * Q + (1 << (d - 1))) >> d;
+      assert(decoded[i] == want);
+    }
+  }
+}
 #endif
 
 static void test_byte_encode() {
@@ -1779,6 +1857,11 @@ int main(void) {
 #endif
 #endif
   test_byte_encode();
+#if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
+  test_neon_codec(12);
+  test_neon_codec(10);
+  test_neon_codec(4);
+#endif
   test_kpke();
   test_mlkem();
   test_mlkem_fips203_keygen();
@@ -1808,6 +1891,7 @@ int main(void) {
 #endif
 #if defined(MLKEM_HAVE_ARM_SHA3)
   test_neon_shake_pairs();
+  test_neon_matrix_hash();
 #endif
   test_ntts();
   printf("OK\n");

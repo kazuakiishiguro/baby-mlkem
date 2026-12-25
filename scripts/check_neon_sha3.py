@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check paired ARM SHA3 permutations against scalar Keccak and an optional Lean trace."""
+"""Check paired ARM SHA3 against single-stream ARM and scalar Keccak and an optional Lean trace."""
 
 import argparse
 import os
@@ -15,34 +15,34 @@ CHECK = r"""
 #include <inttypes.h>
 #include "baby-mlkem.c"
 
-#if !defined(__ARM_FEATURE_SHA3)
+#if !defined(MLKEM_HAVE_ARM_SHA3)
 int main(void) { return 77; }
 #else
 int main(void) {
   for (int fixture = 0; fixture < 8; ++fixture) {
-    uint64_t scalar[2][25];
+    uint64_t single[2][25];
     uint64x2_t paired[25];
     for (int word = 0; word < 25; ++word) {
       uint64_t pair[2];
       for (int lane = 0; lane < 2; ++lane) {
         uint64_t index = fixture * 50 + word * 2 + lane + 1;
         pair[lane] = fixture ? index * UINT64_C(0x9e3779b97f4a7c15) : 0;
-        scalar[lane][word] = pair[lane];
+        single[lane][word] = pair[lane];
       }
       paired[word] = vld1q_u64(pair);
     }
     for (int perm = 0; perm < 4; ++perm) {
       keccakf2_neon(paired);
-      keccakf(scalar[0]);
-      keccakf(scalar[1]);
+      keccakf(single[0]);
+      keccakf(single[1]);
       for (int word = 0; word < 25; ++word) {
         uint64_t pair[2];
         vst1q_u64(pair, paired[word]);
         for (int lane = 0; lane < 2; ++lane) {
-          if (pair[lane] != scalar[lane][word]) {
+          if (pair[lane] != single[lane][word]) {
             fprintf(stderr, "fixture=%d permutation=%d word=%d lane=%d "
-                    "neon=%" PRIu64 " scalar=%" PRIu64 "\n",
-                    fixture, perm, word, lane, pair[lane], scalar[lane][word]);
+                    "neon=%" PRIu64 " single=%" PRIu64 "\n",
+                    fixture, perm, word, lane, pair[lane], single[lane][word]);
             return 1;
           }
           printf("%" PRIu64 "\n", pair[lane]);
@@ -65,19 +65,25 @@ def main():
         return
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "check_neon_sha3"
-        subprocess.run(
-            [os.environ.get("CC", "clang"), "-std=c99", "-O3", "-mcpu=native",
-             "-D_GNU_SOURCE", "-DBABY_MLKEM_DISABLE_INTERNAL_CACHES", "-UNDEBUG",
-             "-x", "c", "-", "-o", binary],
-            input=CHECK, text=True, cwd=ROOT, check=True,
-        )
-        result = subprocess.run([binary], stdout=subprocess.PIPE, text=True)
-        if result.returncode == 77:
-            print("neon_sha3=SKIP __ARM_FEATURE_SHA3 is unavailable")
-            return
-        result.check_returncode()
+        # The native one-stream implementation also uses SHA3 instructions.
+        # Rebuild with the independent portable permutation as a second oracle.
+        for extra in ([], ["-DMLKEM_SCALAR_KECCAKF"]):
+            subprocess.run(
+                [os.environ.get("CC", "clang"), "-std=c99", "-O3", "-mcpu=native",
+                 "-D_GNU_SOURCE", "-DBABY_MLKEM_DISABLE_INTERNAL_CACHES", "-UNDEBUG",
+                 *extra, "-x", "c", "-", "-o", binary],
+                input=CHECK, text=True, cwd=ROOT, check=True,
+            )
+            result = subprocess.run([binary], stdout=subprocess.PIPE, text=True)
+            if result.returncode == 77:
+                print("neon_sha3=SKIP ARM SHA3 backend is unavailable")
+                return
+            result.check_returncode()
+            if not extra:
+                actual = result.stdout.splitlines()
+            elif actual != result.stdout.splitlines():
+                raise SystemExit("native and portable Keccak traces differ")
 
-    actual = result.stdout.splitlines()
     if len(actual) != WORDS:
         raise SystemExit(f"expected {WORDS} NEON words, got {len(actual)}")
     if args.trace:
