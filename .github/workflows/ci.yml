@@ -83,7 +83,9 @@ jobs:
           echo "$sha256  $RUNNER_TEMP/$archive" | sha256sum -c -
           mkdir "$RUNNER_TEMP/lean"
           tar --zstd -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/lean" --strip-components=1
-          PATH="$RUNNER_TEMP/lean/bin:$PATH" ./scripts/verify_simd_proofs.sh --neon-only
+          # Lean also ships a clang binary. Keep the compiler used for the product.
+          host_cc=$(command -v "$CC")
+          CC="$host_cc" PATH="$RUNNER_TEMP/lean/bin:$PATH" ./scripts/verify_simd_proofs.sh --neon-only
 
   product:
     name: product artifact
