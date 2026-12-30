@@ -359,14 +359,30 @@ The model assumes fixed operator semantics and identity barriers. The
 constant-time guarantee for a compiled KEM. The C tests cover equality,
 a difference at each position, a fixed rejection key and buffer cleanup.
 
+[`DecisionSchedule.lean`](DecisionSchedule.lean) adds ten theorems. The
+two modeled loops produce values and execution events together. Each read
+records a buffer and offset and returns the corresponding input byte. The
+comparison and selection refine the existing value model. A two-execution
+proof gives identical loop guards, reads, arithmetic operations and writes
+for arbitrary inputs of the same lengths. The cost theorem assumes the full
+event history determines cost. Two further properties within these ten
+check packed key field extraction and equality of a supplied digest.
+
+`scripts/trace_decision.lean` emits six public fixtures for 1,088-byte
+ciphertexts and 32-byte secrets. `scripts/check_decision.c` compares the
+C accumulator, mask and output bytes with Lean. The full driver uses Clang
+and GCC. The ARM-only driver uses the selected compiler. These functional
+comparisons do not establish the event sequence of compiled code.
+
 ## Proof inventory
 
-The full driver compiles 22 proof modules and two generated factor modules
-in a clean directory. It checks 140 theorem declarations for unfinished proofs.
+The full driver compiles 23 proof modules and two generated factor modules
+in a clean directory. It checks 150 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|
 | `ImplicitRejection.lean` | Comparison, mask, key selection, fixed index sequences and scalar corrections |
+| `DecisionSchedule.lean` | Two-execution decision schedule, functional refinement and key checks |
 | `NEONSchedule.lean` | Vector lane order, scalar sites, coverage and in-place ownership |
 | `NEONNTT.lean` | Signed products, reduction, forward and inverse stage invariants and final results |
 | `NEONProducts.lean` | 32-bit reduction, narrowing and polynomial dot products |

@@ -29,7 +29,9 @@ cd "$work"
 check_module() {
   local module="$1" ns=AVX2BF name
   if [[ "$module" == NEON* ]]; then ns=NEON; fi
-  if [[ "$module" == ImplicitRejection ]]; then ns=Rejection; fi
+  if [[ "$module" == ImplicitRejection || "$module" == DecisionSchedule ]]; then
+    ns=Rejection
+  fi
   shift
   echo "Checking $module"
   lean -DwarningAsError=true -o "$module.olean" "$module.lean"
@@ -52,6 +54,18 @@ lean -DwarningAsError=true -o ForwardFactors.olean ForwardFactors.lean
 check_module ImplicitRejection step_zero scan_zero mask_correct choose_correct \
   select_correct decision_correct scan_indices select_indices \
   add_correct sub_correct message_addend
+check_module DecisionSchedule iterations_same compare_refines choose_refines \
+  decision_value comparison_schedule selection_schedule decision_schedule \
+  decision_cost key_fields digest_ok
+lean -DwarningAsError=true --run "$root/scripts/trace_decision.lean" > decision.txt
+compilers=(clang gcc)
+if [[ "${1:-}" == --neon-only ]]; then compilers=("${CC:-clang}"); fi
+for cc in "${compilers[@]}"; do
+  echo "Checking rejection decision against Lean with $cc"
+  "$cc" -O2 -std=gnu11 -DBABY_MLKEM_DISABLE_INTERNAL_CACHES \
+    "$root/scripts/check_decision.c" -o decision
+  ./decision < decision.txt
+done
 check_module NEONSchedule valid_sites paired_sites vector_partition same_owner final_partition
 check_module NEONNTT roots_ok product_all center_all canonical_all forward_lane \
   inverse_lane invariant forward_correct inverse_correct
