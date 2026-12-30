@@ -1,8 +1,8 @@
 # Linked x86-64 product traces
 
 This check covers the eight public functions and all executable sections
-of the regular product object in two final links on Linux. It checks a
-register-dependency model with explicit assumptions about memory loads
+of the regular product object in two final links on Linux. It checks
+register and stack dependencies with explicit assumptions about memory loads
 and call results. The optional fenced object adds a stronger property
 about control-flow boundaries. Neither check proves hardware constant
 time or resistance to arbitrary speculation.
@@ -34,8 +34,11 @@ and the library implementations.
 The printed `trace_evidence` directory contains both executables,
 `*.cert` inputs to Lean and `*.policy` reports keyed by linked PC.
 The reports identify every public entry-register requirement and
-every memory or call-result assumption used in the proof. Review
-these assumptions for the exact executable. The directory is under
+every public load or call result used in the proof. Lines marked
+`derived` list a reload, its reaching stores and any intervening calls.
+Each `frame-contract` line identifies a call where preserving the local
+word depends on the output bounds described below. Review these
+assumptions for the exact executable. The directory is under
 `.verify-work/x86/<profile>/<object-sha256>`. Check a new final link
 again if the linker, instrumentation or packaging changes the code.
 
@@ -50,9 +53,9 @@ masked memory operations, gathers, repeated string operations, library
 arguments and division operands. PCs determine opcodes and operand widths.
 
 For each edge the predecessor must supply the successor's public
-registers. A register written on that edge may instead be computed from
-public inputs. Memory and call results needed for these computations
-require explicit equalities at that site. For internal calls the
+registers. A register written on that edge may be computed from
+public inputs. Remaining memory and call results needed for these
+computations require explicit equalities at that site. For internal calls the
 checker also propagates the target's argument requirements. It tracks
 extra preserved registers when no reachable instruction writes them.
 Function returns use the System V calling convention and a stable return
@@ -65,6 +68,44 @@ steps starting with equal public registers. The theorem assumes the ISA
 respects the decoded dependencies, in particular that equal observed
 inputs determine the same next PC. It abstracts internal calls by the
 stated summaries at their continuations. It makes no termination claim.
+
+### Local stack words
+
+The `v2` certificate marks externally supplied results per register.
+For example, `leave` computes RSP from the old RBP and a constant.
+Only a live restored RBP needs an equality for the saved word.
+
+[frame.py](frame.py) follows predecessors from fixed 4- and 8-byte
+RSP-relative loads and comparisons. It includes both branch arms,
+loops and call continuations reachable from the API. Every incoming
+path must pass a matching whole-word store. Unknown aliases, partial
+overwrites, stack adjustments and unrecognized calls stop derivation.
+The checker also accepts an immediate push followed by a register pop
+when the push is its only predecessor and the pop is not an entry.
+
+Each derived word uses a fresh bit starting at bit 64. The store defines
+that bit and the reload consumes it. Lean checks that the store inputs
+agree and that the word remains available along every required edge.
+A policy release cannot supply a local bit. Only machine registers may
+cross into a callee. The translator reruns inference and rejects any
+new public load or call result required by stack propagation.
+
+Two leaf functions called by `sample_ntt8_matrix` can preserve a word
+across a call. The translator checks the reachable store bases and the
+caller setup against the following [output contracts](../../baby-mlkem.c).
+
+- For `mlkem_keccakf8_sparse_matrix_3_store_blocks_avx512`, the word
+  ends at or below the starts of both stack outputs. The state occupies
+  25 × 64 bytes and the streams occupy 8 × 504 bytes.
+- For `sample_ntt_parse_stream_avx2_ready`, every reaching definition
+  of the saved RDX pointer must address a full 512-byte output within
+  the linked `.bss` section.
+
+The checks assume stores stay within these arrays and the callee's
+private stack space, and that globals and stack frames are disjoint.
+The Python translation supplies word lifetimes and address information
+to the proof. Lean checks dependency propagation under these contracts.
+Run `python3 -B proof/x86/test_models.py` for the translation fixtures.
 
 ### Assumptions requiring review
 

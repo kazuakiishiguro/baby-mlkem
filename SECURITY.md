@@ -3,7 +3,7 @@
 **Status 2026-12-30. Experimental.** The regular C builds have targeted
 timing countermeasures and explicit buffer cleanup. The [x86 trace
 checker](proof/x86/Trace.md) and the optional
-[AArch64 ELF build](proof/aarch64/README.md) checks the code of all eight
+[AArch64 ELF build](proof/aarch64/README.md) check the code of all eight
 functions against restricted trace models. Neither establishes
 hardware timing independence, equivalence to every comparator or FIPS
 validation. Use a reviewed implementation with evidence for your target
@@ -58,7 +58,10 @@ hash kernels and the derivation of the success candidate are separate.
 `make verify-x86-path` checks the machine code for all eight functions
 in the API test and benchmark executables. The [trace model](proof/x86/Trace.md)
 requires agreement on public arguments and enumerated memory and call
-results. Under those contracts, the trace theorem covers PCs, modeled
+results. It traces [selected stack loads](proof/x86/Trace.md#local-stack-words)
+to their stores. Across two matrix helpers it also assumes writes stay
+within the declared outputs and the private frame. Under those contracts,
+the trace theorem covers PCs, modeled
 address operands and selected timing inputs including division operands.
 The entry check covers the path to the first API fence. The optional
 `make test-x86-fenced` profile adds and verifies barriers on direct edges
@@ -197,6 +200,8 @@ identify the speed comparison. Its results provide no security rating.
   model and cover the AVX2 permutation.
 - [x] Check conditional register traces and pre-fence API paths in both
   x86 links, with direct-edge barrier placement in the fenced build.
+- [x] Track selected x86 stack words across branches and bounded matrix
+  calls and distinguish the two results of `leave` in the trace policy.
 - [ ] Prove the listed public memory and call results from the API
   contract and validate the full instruction timing assumptions per CPU.
 - [x] Check the restricted trace policy and direct-edge barriers for all

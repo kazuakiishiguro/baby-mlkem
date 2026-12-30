@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from check import output, require
+from frame import Frames
 
 API = {"baby_mlkem768_" + s for s in (
     "validate_ek", "validate_dk", "keypair_derand", "encaps_derand", "decaps",
@@ -86,6 +87,14 @@ class Row:
     @property
     def transfer(self):
         return self.op in JCC or self.op in {"jmp", "call", "ret"}
+
+    @property
+    def external(self):
+        # LEAVE sets RSP to old RBP+8 independently of the saved frame
+        # pointer fetched from [RBP]. Only the RBP result needs a contract.
+        if self.op == "leave":
+            return BP
+        return self.writes if self.load or self.summary else 0
 
 
 def executable_sections(path):
@@ -305,6 +314,8 @@ def infer(code):
     # Backwards fixed point. Each site must supply the inputs of every
     # observation and every value needed by either possible successor.
     order = sorted(code, reverse=True)
+    for r in code.values():
+        r.before = 0
     changed = True
     while changed:
         changed = False
@@ -323,11 +334,11 @@ def infer(code):
                 changed = True
     for pc in sorted(code):
         r = code[pc]
-        if not (r.load or r.summary):
+        if not r.external:
             continue
         required = 0
         for t in r.edges:
-            required |= r.writes & code[t].before
+            required |= r.external & code[t].before
         if required:
             yield pc, required
 
@@ -398,9 +409,43 @@ def entry_prefix(code, entries):
     return {pc for pc, _ in seen}
 
 
+def bss_ranges(path):
+    for line in output("readelf", "-SW", path).splitlines():
+        section = re.match(r"^\s*\[\s*\d+\]\s+\.bss\s+NOBITS\s+(.+)$", line)
+        if section:
+            addr, _, size, _, flags = section[1].split()[:5]
+            if flags == "WA":
+                yield int(addr, 16), int(addr, 16) + int(size, 16)
+
+
+def derive_frames(code, entries, bss):
+    # A fresh bit denotes a local word from the reaching stores up to
+    # the reload. Backward propagation now requires the store source
+    # register to be public. The bit may never enter a new stack frame.
+    initial = dict(infer(code))
+    frames = Frames(code, entries, REGS, bss)
+    frames.matrix_calls()
+    derived = {}
+    for pc in initial:
+        fact = frames.sources(pc)
+        if not fact or not all(frames.public_store(store) for store in fact[0]):
+            continue
+        bit = 1 << (64 + len(derived))
+        for store in fact[0]:
+            code[store].writes |= bit
+        code[pc].inputs |= bit
+        code[pc].load = False
+        derived[pc] = fact
+    final = dict(infer(code))
+    for pc, mask in final.items():
+        require(not mask & ~initial.get(pc, 0),
+                f"stack propagation needs an additional public result at {pc:x}")
+    return final, derived
+
+
 def certificate(path, spans, fenced, report):
     code, entries = decode(path, spans)
-    releases = dict(infer(code))
+    releases, derived = derive_frames(code, entries, tuple(bss_ranges(path)))
     prefix = entry_prefix(code, entries)
     ids = {pc: i+1 for i, pc in enumerate(sorted(code))}
     args = (DI, SI, DX, CX, REGS["r8"], REGS["r9"])
@@ -416,6 +461,12 @@ def certificate(path, spans, fenced, report):
         r = code[pc]
         desc = policy(r, mask, code)
         lines.append(f"{pc:x} {r.owner} {names(mask)} [{desc}] {r.text}")
+    for pc, (stores, calls) in derived.items():
+        writers = ",".join(f"{s:x}" for s in sorted(stores))
+        crossed = ",".join(f"{s:x}" for s in sorted(calls)) or "-"
+        lines.append(f"derived {pc:x} {code[pc].owner} stores={writers} calls={crossed} {code[pc].text}")
+    for pc in sorted({pc for _, calls in derived.values() for pc in calls}):
+        lines.append(f"frame-contract {pc:x} {code[pc].owner} {code[pc].text}")
     rows = []
     # Zero denotes no edge. A transfer has two potential prediction sites,
     # its linear continuation and its direct internal target, when present.
@@ -424,8 +475,8 @@ def certificate(path, spans, fenced, report):
         if fenced and r.transfer:
             for t in [r.end] + ([r.target] if r.target else []):
                 require(t in code and code[t].op == "lfence", f"missing edge fence at {pc:x}")
-        row = [r.before, r.observe, r.writes, r.inputs, releases.get(pc, 0),
-               int(r.load or r.summary), int(r.op == "lfence"), int(r.transfer),
+        row = ["v2", r.before, r.observe, r.writes, r.inputs, releases.get(pc, 0),
+               r.external, int(r.op == "lfence"), int(r.transfer),
                int(pc in prefix),
                ids.get(r.end, 0) if r.transfer else 0, ids.get(r.target, 0),
                ids.get(r.target, 0) if r.summary else 0,
@@ -433,6 +484,6 @@ def certificate(path, spans, fenced, report):
         rows.append(" ".join(map(str, row)))
     report.write_text("\n".join(lines) + "\n")
     print(f"functions=8 instructions={len(rows)} public_postconditions={len(releases)} "
-          f"transfers={sum(r.transfer for r in code.values())} "
+          f"derived_stack_words={len(derived)} transfers={sum(r.transfer for r in code.values())} "
           f"fences={sum(r.op == 'lfence' for r in code.values())} prefix_sites={len(prefix)}", flush=True)
     return "\n".join(rows) + "\n"

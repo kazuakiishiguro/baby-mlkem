@@ -170,7 +170,8 @@ fenced products passed the API tests and matched the 381,228-byte corpus.
 Each pair of counts lists the regular and fenced values in that order.
 Instruction counts exclude padding inserted between product sections
 by the final linker. A public postcondition is an assumption about the
-indicated register result of a load or call. Counts include frame restores.
+indicated register result of a load or call. This table records the
+original checker at `da2f641`, including frame restores.
 Each build produced the same counts in the API test and benchmark links.
 
 | Build | Product instructions | Public postconditions | Transfers | LFENCE instructions |
@@ -200,3 +201,28 @@ with matching `CC` and `ARCH_CFLAGS`. Run `taskset -c 0 ./bench_productc 3000`
 and the corresponding `bench_productc` under the printed fenced evidence
 directory. These measurements quantify throughput on one host. Hardware
 timing independence and comparative rankings require separate evidence.
+
+### Stack tracking in the x86 trace checker
+
+The [v2 checker](../../proof/x86/Trace.md#local-stack-words) distinguishes
+the stack pointer computed by `leave` from the saved frame pointer and
+tracks selected local words through the linked code. Each pair below gives
+the regular and fenced counts per executable. The old and new checks used
+the same 20 executables. Entry requirements were identical. Every remaining
+public result was already present at the same instruction in the old report.
+
+| Build | Original public results | Remaining public results | Derived stack words | Removed `leave` sites |
+| --- | ---: | ---: | ---: | ---: |
+| Clang v3 | 49 / 49 | 46 / 46 | 3 / 3 | 0 / 0 |
+| Clang v4 | 65 / 65 | 61 / 61 | 3 / 3 | 1 / 1 |
+| GCC v3 | 124 / 124 | 120 / 120 | 0 / 0 | 4 / 4 |
+| GCC v4 | 98 / 97 | 92 / 92 | 0 / 0 | 6 / 5 |
+| Clang native | 81 / 81 | 68 / 68 | 12 / 12 | 1 / 1 |
+
+Clang native supplied four immediate push/pop pairs and eight matrix
+pointer reloads. The latter depend on the output bounds and private
+frames of two matrix helpers at eight call sites per link. Each
+`*.policy` report lists these separately as `frame-contract` entries.
+The remaining public result counts exclude those bounds assumptions.
+All ten [benchmark hashes](fenced.sha256) matched. This update changed
+the verification tools only and uses the original timing measurements.

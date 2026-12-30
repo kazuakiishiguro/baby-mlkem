@@ -16,9 +16,12 @@ products. The [compiled hash check](proof/x86/README.md#compiled-shake256-caller
 covers the nine-block SHAKE256 rejection caller and both single-state
 Keccak permutations. The [x86 trace checker](proof/x86/Trace.md) verifies
 conditional public-register and API entry properties in both final links.
+The [stack analysis](proof/x86/Trace.md#local-stack-words) traces selected
+reloads to their stores and records the output contracts used across calls.
 The optional fenced build checks direct successors and continuations.
-Next, discharge the memory and call-result assumptions in each policy
-report and substantiate instruction latency on deployment CPUs.
+Next, establish the matrix output bounds and cursor results, then cover
+the remaining memory and call-result assumptions in each policy report.
+Instruction latency still needs validation on deployment CPUs.
 Derivation of the other candidate and end-to-end KEM functional
 correctness remain open.
 The separate [Linux AArch64
