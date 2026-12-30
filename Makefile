@@ -98,16 +98,24 @@ BENCH_KECCAK_TARGET = bench_keccakc
 BENCH_KECCAK_VENDOR_TARGET = bench_keccak_vendorc
 BENCH_STAGES_TARGET = bench_core_stagesc
 PRODUCT_TARGET = baby_mlkem768_product.o
+NORMALIZED_TARGET = baby_mlkem768_benchmark.o
+NORMALIZED_API_OBJ = baby_mlkem_api.benchmark.o
 PRODUCT_TEST_TARGET = product_testc
 NTT_ROOTS_HEADER = ntt_roots_generated.h
 NTT_ROOTS_AVX2_ASM = ntt_roots_avx2_constants.S
 AVX2_SHARED_CONSTANTS_ASM = avx2_shared_constants.S
 NTT_ROOTS_GENERATOR = scripts/generate_ntt_constants.c
 HOSTCC ?= cc
-PRODUCT_ROOT_SYMBOLS = \
+PRODUCT_CORE_SYMBOLS = \
 	baby_mlkem768_keypair_derand \
 	baby_mlkem768_encaps_derand \
 	baby_mlkem768_decaps
+PRODUCT_ROOT_SYMBOLS = $(PRODUCT_CORE_SYMBOLS) \
+	baby_mlkem768_validate_ek \
+	baby_mlkem768_validate_dk \
+	baby_mlkem768_encaps_derand_checked \
+	baby_mlkem768_decaps_checked \
+	baby_mlkem768_clear
 PRODUCT_ROOT_FLAGS = $(foreach symbol,$(PRODUCT_ROOT_SYMBOLS),-Wl,--undefined=$(symbol))
 ifneq ($(filter __MACH__,$(TARGET_DEFS)),)
 # Keep hidden API symbols externally linkable through the Mach-O partial link.
@@ -266,7 +274,7 @@ bench.o: CFLAGS += $(AVX2_BACKEND_DEF)
 test.o: CFLAGS += $(AVX2_BACKEND_DEF)
 test.o: CFLAGS += -Wno-unused-function
 test.o bench.o bench_ntt.o bench_keccak.o bench_keccak_vendor.o bench_core_stages.o: CFLAGS += $(CORE_ASM_DEF)
-test.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
+test.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER) acvp_mlkem768_vectors.h
 bench.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 bench_ntt.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 bench_keccak.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
@@ -276,14 +284,18 @@ bench_core_stages.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 bench_product.o: bench.c baby_mlkem_api.h
 	$(CC) -c $< -o $@ $(CFLAGS) $(ARCH_CFLAGS)
 
-baby_mlkem_api.product.o: baby_mlkem_api.c baby_mlkem_api.h baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
+$(NORMALIZED_API_OBJ): PRODUCT_CORE_DEF += -DBABY_MLKEM_BENCHMARK_CORE_ONLY
+$(PRODUCT_API_OBJ) $(NORMALIZED_API_OBJ): baby_mlkem_api.c baby_mlkem_api.h baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 	$(CC) -c $< -o $@ $(CFLAGS) $(ARCH_CFLAGS) $(PRODUCT_SECTION_FLAGS) $(PRODUCT_CORE_DEF) $(CORE_ASM_DEF) -Wno-unused-function
 %.product.o: %.S
 	$(CC) -c $< -o $@ $(CFLAGS) $(ARCH_CFLAGS) $(ASFLAGS) $(PRODUCT_SECTION_FLAGS)
-test_product.o: baby_mlkem_api.h
+test_product.o: baby_mlkem_api.h acvp_mlkem768_vectors.h
 
 $(PRODUCT_TARGET): $(PRODUCT_OBJS)
-	$(CC) -r -nostdlib $(PRODUCT_OBJS) -o $(PRODUCT_TARGET) $(CFLAGS) $(ARCH_CFLAGS) $(PRODUCT_LINK_FLAGS)
+$(NORMALIZED_TARGET): PRODUCT_ROOT_SYMBOLS = $(PRODUCT_CORE_SYMBOLS)
+$(NORMALIZED_TARGET): $(NORMALIZED_API_OBJ) $(PRODUCT_ASM_OBJS)
+$(PRODUCT_TARGET) $(NORMALIZED_TARGET):
+	$(CC) -r -nostdlib $^ -o $@ $(CFLAGS) $(ARCH_CFLAGS) $(PRODUCT_LINK_FLAGS)
 
 $(PRODUCT_TEST_TARGET): test_product.o $(PRODUCT_TARGET)
 	$(CC) test_product.o $(PRODUCT_TARGET) -o $(PRODUCT_TEST_TARGET) $(CFLAGS) $(ARCH_CFLAGS)
@@ -355,7 +367,7 @@ check-ntt-roots:
 	fi
 
 clean:
-	rm -f $(OBJS) $(CORE_ASM_CLEAN_OBJS) $(TARGETS)
+	rm -f $(OBJS) $(CORE_ASM_CLEAN_OBJS) $(TARGETS) $(NORMALIZED_TARGET) $(NORMALIZED_API_OBJ)
 
 test: $(TARGET)
 	./$(TARGET)

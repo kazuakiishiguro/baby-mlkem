@@ -6,7 +6,8 @@ Usage: generate_acvp_vectors.py KEYGEN.json ENCAPDECAP.json OUT.h [CASES]
 
 The header holds a few ML-KEM-768 cases as hex strings: key generation
 (d || z, ek, dk), encapsulation (ek, m, c, k) and decapsulation (dk, c, k),
-where the decapsulation cases include implicit rejections.
+where the decapsulation cases include implicit rejections. Always include
+all ML-KEM-768 encapsulation and decapsulation key validation cases.
 """
 import json
 import sys
@@ -40,6 +41,17 @@ def emit(out, name, cases, fields):
     out.write("};\n\n")
 
 
+def emit_key_checks(out, name, cases, key):
+    out.write(f"static const struct acvp_key_check {name}[] = {{\n")
+    for case in cases:
+        out.write("    {%d, %d,\n" % (case["tcId"], case["testPassed"]))
+        value = case[key]
+        for start in range(0, len(value), 96):
+            out.write(f'     "{value[start:start+96]}"\n')
+        out.write("    },\n")
+    out.write("};\n\n")
+
+
 def digest(path):
     import hashlib
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
@@ -60,6 +72,8 @@ def main():
                             function="encapsulation")["tests"]][:limit]
     dec = group(encapdecap, testType="VAL", function="decapsulation")["tests"]
     dec = dec[:limit]
+    ek = group(encapdecap, function="encapsulationKeyCheck")["tests"]
+    dk = group(encapdecap, function="decapsulationKeyCheck")["tests"]
 
     with open(sys.argv[3], "w", encoding="utf-8") as out:
         out.write("/* SPDX-License-Identifier: Apache-2.0 */\n")
@@ -71,10 +85,17 @@ def main():
         out.write(f"keygen tcId {', '.join(str(t['tcId']) for t in kg)}; ")
         out.write(f"encaps tcId {', '.join(str(t['tcId']) for t in enc)}; ")
         out.write(f"decaps tcId {', '.join(str(t['tcId']) for t in dec)}. */\n\n")
+        out.write("#ifndef BABY_MLKEM_ACVP_KEY_CHECKS\n")
         emit(out, "acvp_keygen_cases", kg, ["d", "z", "ek", "dk"])
         emit(out, "acvp_encaps_cases", enc, ["ek", "m", "c", "k"])
         emit(out, "acvp_decaps_cases", dec, ["dk", "c", "k"])
-    print(f"wrote {sys.argv[3]}: {len(kg)} keygen, {len(enc)} encaps, {len(dec)} decaps")
+        out.write("#else\n")
+        out.write("struct acvp_key_check { int id, valid; const char *hex; };\n")
+        emit_key_checks(out, "acvp_ek_checks", ek, "ek")
+        emit_key_checks(out, "acvp_dk_checks", dk, "dk")
+        out.write("#endif\n")
+    print(f"wrote {sys.argv[3]}: {len(kg)} keygen, {len(enc)} encaps, "
+          f"{len(dec)} decaps, {len(ek) + len(dk)} key checks")
 
 
 if __name__ == "__main__":

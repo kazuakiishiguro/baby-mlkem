@@ -7,7 +7,7 @@ for both AVX-512 and AVX2 in a freestanding image.
 
 **Experimental.** Read the [security checklist](SECURITY.md) before use.
 The full compiled KEM has no constant-time or physical side-channel
-guarantee. The caller supplies random coins and validated keys.
+guarantee. Use the [checked API](#using-it) for externally supplied keys.
 
 Compiler flags select the implementation at build time.
 
@@ -26,11 +26,15 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ### Security changes (2026-12-30)
 
+The current build adds checked encapsulation and decapsulation, key
+validation and caller-controlled buffer clearing. The new [Lean model](benchmarks/2026-12-13-simd-proof-pilot/README.md#implicit-rejection-and-scalar-arithmetic)
+proves identical branch and address observations for the two decision
+loops under the stated assumptions. See [validation results](benchmarks/2026-12-30-hardening/README.md#checked-api-follow-up).
+
 The [hardening check](benchmarks/2026-12-30-hardening/README.md) measured
 a 2.40% increase in median native roundtrip time and 2.09% for AVX2 on
-one Threadripper 7980X. Code plus read-only data measured 53,080 and
-42,708 bytes respectively. The earlier comparisons below predate these
-changes. Their ranking and margins apply to the recorded revisions.
+one Threadripper 7980X at `9689b73`, before the checked API was added.
+The earlier rankings and margins apply to the recorded revisions.
 
 ### x86-64 regression check (2026-12-29)
 
@@ -125,9 +129,9 @@ were measured again on December 21. This table excludes wolfSSL.
 | libcrux | 142,302 | 137,086 |
 | Botan | 172,308 | 204,536 |
 
-The current native object exceeds the recorded mlkem-native size by
-1,836 bytes. The current AVX2 object is 8,617 bytes smaller. A fresh
-comparison would require rebuilding the external projects.
+The [checked API follow-up](benchmarks/2026-12-30-hardening/README.md#checked-api-follow-up)
+reports the full product and the three-operation comparison separately.
+Rebuild the external projects before drawing a new size comparison.
 
 ## Build and test
 
@@ -140,7 +144,7 @@ make clean && make test CC=gcc   # the scalar and AVX2 paths are compiler-agnost
 make check-ntt-roots             # NTT root tables match their generator
 ```
 
-`make product` builds the three-entry-point artifact (`baby_mlkem768_product.o`)
+`make product` builds the eight-entry-point artifact (`baby_mlkem768_product.o`)
 and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
 `make bench-keccak` and `make bench-stages` build the cycle benchmarks.
 
@@ -179,32 +183,49 @@ make clean && make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt 
 (`make clean` matters between profiles: the object name does not encode the
 compiler or the architecture flags.)
 
-That writes `baby_mlkem768_product.o`, a relocatable object defining the three
-functions below. Check the external symbols in the object for the target
-you use. Ordinary macOS applications get the memory routines from libSystem.
+The relocatable object `baby_mlkem768_product.o` exports the functions in
+[`baby_mlkem_api.h`](baby_mlkem_api.h). Use distinct buffers with the exact
+output sizes in that header. The following example assumes fresh CSPRNG
+coins, 64 bytes for key generation and 32 for encapsulation.
 
 ```c
 #include "baby_mlkem_api.h"
 
-uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES];       /* 1184 */
-uint8_t dk[BABY_MLKEM768_SECRET_KEY_BYTES];       /* 2400 */
-uint8_t ct[BABY_MLKEM768_CIPHERTEXT_BYTES];       /* 1088 */
-uint8_t ss_enc[BABY_MLKEM768_SHARED_SECRET_BYTES];/* 32 */
-uint8_t ss_dec[BABY_MLKEM768_SHARED_SECRET_BYTES];
-uint8_t keypair_coins[BABY_MLKEM768_KEYPAIR_COINS_BYTES]; /* 64: d || z */
-uint8_t encaps_coins[BABY_MLKEM768_ENCAPS_COINS_BYTES];   /* 32: m */
+int example(uint8_t keypair_coins[64], uint8_t encaps_coins[32]) {
+  uint8_t ek[1184], dk[2400], ct[1088], ss_enc[32], ss_dec[32];
+  baby_mlkem768_keypair_derand(ek, dk, keypair_coins);
+  baby_mlkem768_clear(keypair_coins, 64);
 
-/* fill the coins from a CSPRNG first */
-baby_mlkem768_keypair_derand(ek, dk, keypair_coins);
-baby_mlkem768_encaps_derand(ct, ss_enc, ek, encaps_coins);
-baby_mlkem768_decaps(ss_dec, ct, dk);             /* ss_dec == ss_enc */
+  int ok = baby_mlkem768_encaps_derand_checked(
+      ct, ss_enc, ek, sizeof(ek), encaps_coins, 32);
+  baby_mlkem768_clear(encaps_coins, 32);
+  if (ok) {
+    ok = baby_mlkem768_decaps_checked(ss_dec, ct, sizeof(ct), dk, sizeof(dk));
+  }
+  baby_mlkem768_clear(dk, sizeof(dk));
+  /* Use the secrets in the protocol only when ok is 1. */
+  baby_mlkem768_clear(ss_enc, sizeof(ss_enc));
+  baby_mlkem768_clear(ss_dec, sizeof(ss_dec));
+  return ok;
+}
 ```
 
-All three functions return `void`. Provide 64 fresh random bytes for key
-generation and 32 for each encapsulation. The caller must validate keys and
-buffer lengths. A correctly sized ciphertext that fails re-encryption yields
-the FIPS 203 implicit-rejection key. The API keeps the decision private.
-Clear caller-owned private keys, coins and shared secrets after use.
+Both checked operations return 1 for accepted inputs. On a length, key
+or pointer error they return 0 and clear each non-null output. The caller
+must provide full-size writable output buffers. Pass the actual input
+lengths when reading external data. A 1,088-byte ciphertext that fails
+re-encryption still returns 1 and yields the implicit-rejection secret.
+
+For key import, `baby_mlkem768_validate_ek(ek, ek_len)` checks the length
+and all 768 encoded coefficients. `baby_mlkem768_validate_dk(dk, dk_len)`
+checks the length and embedded public-key hash. Each returns 1 on success.
+The private-key check leaves the private polynomial and rejection seed
+outside its scope. Protect the integrity of stored keys separately.
+
+The original `baby_mlkem768_encaps_derand` and `baby_mlkem768_decaps`
+remain available for validated inputs. Both return `void`. Ensure the
+key remains unchanged after validation and check the ciphertext length
+on every call.
 
 The default build shares static scratch across calls and requires serialized
 use. Build with `-DMLKEM_THREAD_SAFE` on hosted targets with thread-local
@@ -238,7 +259,8 @@ Two checks produce byte-exact outputs that a downstream user can verify:
   deliberate change.
 - **NIST ACVP vectors.** `acvp_mlkem768_vectors.h` records the SHA-256 of the two
   ACVP-Server files it was generated from and the test-case ids it uses
-  (key generation 26 and 27, encapsulation 26 and 27, decapsulation 86 and 87).
+  (key generation 26 and 27, encapsulation 26 and 27, decapsulation 86 and 87,
+  decapsulation key checks 126–135 and encapsulation key checks 136–145).
   `scripts/generate_acvp_vectors.py` warns when regenerating from files with a
   different hash, so a changed vector source is a visible decision.
 
@@ -342,8 +364,8 @@ products and paired Keccak. The SHAKE model checks the fixed ML-KEM-768
 suffixes, padding and extraction for the two streams. It also checks that
 each reset of the matrix lane leaves the nine-block hash independent. Run
 `./scripts/verify_simd_proofs.sh --neon-only` on AArch64 with Lean 4.37.0 and
-`CC=clang` or `CC=gcc`. It checks 34 NEON theorems and 11 shared decision
-and arithmetic theorems, then compares compiled C with Lean on 49,152
+`CC=clang` or `CC=gcc`. It checks 34 NEON theorems and 21 shared decision,
+validation and arithmetic theorems, then compares compiled C with Lean on 49,152
 NTT words and, where ARM SHA3 is available, 1,600 Keccak
 words. The proofs assume the stated instruction semantics and do not
 establish machine-code equivalence or cover the complete sampling routines.

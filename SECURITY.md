@@ -8,7 +8,7 @@ for your target for production keys.
 
 ## Scope and assumptions
 
-This checklist covers the three fixed-size functions in
+This checklist covers the eight public functions in
 [`baby_mlkem_api.h`](baby_mlkem_api.h) built with the local core. Optional
 third-party backends, benchmark code and the internal variable-length
 interfaces have separate contracts. The intended software timing property
@@ -21,6 +21,26 @@ message, candidate secrets, recomputed ciphertext and rejection flag as
 secret. Matrix sampling may depend on the public matrix seed. A
 [compiler memory barrier](https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html)
 constrains optimization. It provides no processor speculation fence.
+
+## Input validation
+
+The checked functions implement the input checks in
+[FIPS 203 §§7.2–7.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf).
+The result of input validation is public. The ciphertext re-encryption
+decision remains secret.
+
+| Input | Acceptance condition | Coverage |
+| --- | --- | --- |
+| Encapsulation key | 1,184 bytes. Both 12-bit values in every three-byte group of the first 1,152 bytes are below 3,329. The last 32 bytes are the public seed. | 10 ACVP cases and all 768 positions at 3,328, 3,329 and 4,095 |
+| Decapsulation key | 2,400 bytes. SHA3-256 over bytes [1152, 2336) equals bytes [2336, 2368). | 10 ACVP cases, each digest byte and a changed embedded key |
+| Ciphertext | Exactly 1,088 bytes on each decapsulation. | Length checks and exact expected keys for both outcomes |
+| Encapsulation coins | Exactly 32 bytes supplied by the caller. | Fixed test coins and a short input |
+
+The private polynomial vector and the last 32 bytes of the private key
+are outside the hash check. These checks do not establish key provenance,
+key-pair consistency or authenticity. The checked operations return 0
+on an input error and clear non-null outputs. Output capacity and disjoint
+storage remain caller obligations.
 
 ## Implemented controls
 
@@ -37,10 +57,13 @@ The cleanup covers key-generation seed and hash buffers, secret and error
 polynomials, encryption noise, intermediate products, decoded secret
 polynomials, recovered messages, the recomputed ciphertext, both candidate
 secrets, the comparison accumulator and selected SHA3 and SHAKE workspaces.
-The test build checks the contents of instrumented objects immediately
-after clearing them. It requires named buffers and sizes for key generation,
-encapsulation and both decapsulation outcomes. A separate test checks the
-wipe boundaries. These tests leave compiler-created copies, assembly scratch,
+The copy of the encapsulated key and the re-encryption coins are cleared
+after their last use. Rejection hashing absorbs the two inputs directly,
+without a concatenation buffer. The test build checks bytes immediately
+after each instrumented clear and requires specific counts and lengths
+for named buffers, including both uses of the polynomial scratch during
+decapsulation. The direct and incremental rejection hash workspaces have
+separate cleanup tests. A separate test checks the wipe boundaries. These tests leave compiler-created copies, assembly scratch,
 registers, spills, abnormal exits, swap and crash dumps outside their scope.
 
 The existing [nightly workflow](.github/workflows/nightly.yml) also records
@@ -48,13 +71,17 @@ sample timing statistics for decapsulation. Prior measurements apply only
 to the builds that produced them. No new side-channel measurement is
 claimed for this revision.
 
-The [Lean model](benchmarks/2026-12-13-simd-proof-pilot/ImplicitRejection.lean)
-starts with the two ciphertexts and both candidate keys. It assumes
-bit-vector operations, identity barriers, a read of each ciphertext at
-each comparison index, and reads of both key bytes and one write at each
-selection index. It proves output selection and the two index sequences.
-It does not model the derivation of the candidates, instruction selection,
-C-to-machine-code equivalence or physical execution time.
+The [decision model](benchmarks/2026-12-13-simd-proof-pilot/DecisionSchedule.lean)
+relates each loop's computed value to the [functional model](benchmarks/2026-12-13-simd-proof-pilot/ImplicitRejection.lean).
+For any two inputs of the same public lengths it proves equal sequences
+of modeled loop decisions, arithmetic operations, reads and writes, even
+if the selected keys differ. Any cost determined solely by this event
+sequence is equal. The model fixes expression evaluation order, treats
+mask generation and compiler barriers as fixed operations and assumes
+both candidate secrets are available. The C fixture tests compare results
+only. They do not prove that a compiler preserves the event sequence.
+Candidate derivation, instruction latency, machine-code equivalence and
+physical timing remain outside the proof.
 
 ## What the comparison establishes
 
@@ -66,7 +93,7 @@ identify the speed comparison. Its results provide no security rating.
 | Reference | Relevant control | Status here |
 | --- | --- | --- |
 | [Kyber](https://github.com/pq-crystals/kyber/blob/3edd5af5991927164edd4aacebfcbee00b8064e7/avx2/kem.c) and [PQClean](https://github.com/PQClean/PQClean/blob/0586a824fc0d49df0b6b6e9179d8d15d06d0974f/crypto_kem/ml-kem-768/avx2/kem.c) | Re-encryption, comparison and conditional selection | Same decision pattern, tested through the public API |
-| [OpenSSL](https://github.com/openssl/openssl/blob/9f08dad1be856454f2f0efa69ea1defeea26d00f/crypto/ml_kem/ml_kem.c) and [wolfSSL](https://www.wolfssl.com/documentation/manuals/wolfssl/group__ML__KEM.html) | OpenSSL clears intermediate buffers. wolfSSL exposes key destruction for its key objects. | Internal buffer cleanup implemented. The caller owns the serialized keys. |
+| [OpenSSL](https://github.com/openssl/openssl/blob/9f08dad1be856454f2f0efa69ea1defeea26d00f/crypto/ml_kem/ml_kem.c) and [wolfSSL](https://www.wolfssl.com/documentation/manuals/wolfssl/group__ML__KEM.html) | OpenSSL clears intermediate buffers. wolfSSL exposes key destruction for its key objects. | Named intermediate buffers are cleared. The caller can clear serialized keys with `baby_mlkem768_clear`. |
 | [libcrux 0.0.13](https://docs.rs/crate/libcrux-ml-kem/0.0.13/source/README.md) | Intermediate and key cleanup, optional compile-time secret-independence checks for portable ring operations | Partial cleanup coverage. No corresponding type-system check. |
 | [liboqs](https://openquantumsafe.org/liboqs/algorithms/kem/ml-kem.html), [Botan](https://botan.randombit.net/handbook/side_channels.html) and [BoringSSL](https://boringssl.googlesource.com/boringssl/+/HEAD/crypto/fipsmodule/mlkem/mlkem.cc.inc) | Backend-specific test reporting, runtime secret-data checks or annotations | No equivalent evidence across the local product builds. |
 | [mlkem-native](https://github.com/pq-code-package/mlkem-native#security) | HOL Light object-code proofs for AArch64 and x86-64 assembly, including control flow, addresses and variable-latency instructions | Open. The local proofs cover selected models. |
@@ -93,10 +120,10 @@ Choose protections for the deployment environment as described in
 
 - Supply fresh cryptographically random coins for every call. Keep the
   64-byte key-generation seed and 32-byte encapsulation coins confidential.
-- Validate key encodings, key integrity and buffer lengths before calling
-  this low-level API. It assumes valid keys and exactly sized buffers.
-  The implicit-rejection rule accepts all 1,088-byte ciphertexts.
-- Clear caller-owned coins, private keys and shared secrets after use.
+- Prefer the [checked operations](README.md#using-it). The original fixed-size
+  operations require prior validation, unchanged keys and exact lengths.
+- Clear caller-owned coins, private keys and shared secrets after use with
+  `baby_mlkem768_clear` or an equivalent platform facility.
 - Serialize calls to the default build. Concurrent use requires a hosted
   build with `-DMLKEM_THREAD_SAFE` and functioning thread-local storage.
   Keep calls on one thread non-reentrant.

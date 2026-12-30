@@ -39,6 +39,14 @@ jobs:
           esac
       - name: Correctness vectors and linked product API
         run: make clean && make test test-product CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
+      - name: Check the full API and the three-operation size comparison
+        run: |
+          make baby_mlkem768_benchmark.o CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
+          count_api() {
+            nm -g --defined-only "$1" | awk '$3 ~ /^baby_mlkem768_/ { n++ } END { print n + 0 }'
+          }
+          test "$(count_api baby_mlkem768_product.o)" = 8
+          test "$(count_api baby_mlkem768_benchmark.o)" = 3
       - name: NTT root tables match their generator
         run: make clean && make check-ntt-roots CC=${{ matrix.compiler }}
 

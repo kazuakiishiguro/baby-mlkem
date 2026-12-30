@@ -6,7 +6,75 @@
 #include <stdio.h>
 #include <string.h>
 
+#define BABY_MLKEM_ACVP_KEY_CHECKS
+#include "acvp_mlkem768_vectors.h"
+
+#define CHECK(expr) do {                                                   \
+  if (!(expr)) {                                                           \
+    fprintf(stderr, "product check failed at line %d: %s\n", __LINE__, #expr); \
+    return 1;                                                              \
+  }                                                                        \
+} while (0)
+
+static int all_zero(const uint8_t *p, size_t len) {
+  for (size_t i = 0; i < len; i++) if (p[i] != 0) return 0;
+  return 1;
+}
+
+static int check_acvp_keys(const struct acvp_key_check *cases, size_t count,
+                           size_t bytes, int (*validate)(const uint8_t *, size_t)) {
+  uint8_t key[BABY_MLKEM768_SECRET_KEY_BYTES];
+  CHECK(count == 10 && bytes <= sizeof(key));
+  for (size_t i = 0; i < count; i++) {
+    CHECK(strlen(cases[i].hex) == 2 * bytes);
+    for (size_t j = 0; j < bytes; j++) {
+      unsigned value;
+      CHECK(sscanf(cases[i].hex + 2 * j, "%2x", &value) == 1);
+      key[j] = (uint8_t)value;
+    }
+    int valid = validate(key, bytes);
+    baby_mlkem768_clear(key, bytes);
+    CHECK(all_zero(key, bytes));
+    if (valid != cases[i].valid) {
+      fprintf(stderr, "ACVP key check failed for tcId %d\n", cases[i].id);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int test_validation(void) {
+  CHECK(check_acvp_keys(acvp_ek_checks, sizeof(acvp_ek_checks) / sizeof(*acvp_ek_checks),
+                        BABY_MLKEM768_PUBLIC_KEY_BYTES, baby_mlkem768_validate_ek) == 0);
+  CHECK(check_acvp_keys(acvp_dk_checks, sizeof(acvp_dk_checks) / sizeof(*acvp_dk_checks),
+                        BABY_MLKEM768_SECRET_KEY_BYTES, baby_mlkem768_validate_dk) == 0);
+
+  /* Set each packed coefficient to q-1, q, and the largest 12-bit value.
+   * The seed at the end of ek is unrestricted. */
+  uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES] = {0};
+  memset(ek + sizeof(ek) - 32, 0xff, 32);
+  for (size_t i = 0; i < 768; i++) {
+    uint8_t *pair = ek + 3 * (i / 2);
+    static const uint32_t values[] = {3328, 3329, 4095};
+    for (size_t j = 0; j < 3; j++) {
+      uint32_t packed = values[j] << (12 * (i % 2));
+      for (size_t k = 0; k < 3; k++) pair[k] = (uint8_t)(packed >> (8 * k));
+      CHECK(baby_mlkem768_validate_ek(ek, sizeof(ek)) == (j == 0));
+    }
+    memset(pair, 0, 3);
+  }
+  CHECK(!baby_mlkem768_validate_ek(NULL, sizeof(ek)));
+  CHECK(!baby_mlkem768_validate_dk(NULL, BABY_MLKEM768_SECRET_KEY_BYTES));
+  CHECK(!baby_mlkem768_validate_ek(ek, sizeof(ek) - 1));
+  CHECK(!baby_mlkem768_validate_ek(ek, sizeof(ek) + 1));
+  CHECK(!baby_mlkem768_validate_dk(ek, BABY_MLKEM768_SECRET_KEY_BYTES - 1));
+  CHECK(!baby_mlkem768_validate_dk(ek, BABY_MLKEM768_SECRET_KEY_BYTES + 1));
+  baby_mlkem768_clear(NULL, 0);
+  return 0;
+}
+
 int main(void) {
+  CHECK(test_validation() == 0);
   uint8_t keypair_coins[BABY_MLKEM768_KEYPAIR_COINS_BYTES];
   uint8_t encaps_coins[BABY_MLKEM768_ENCAPS_COINS_BYTES];
   uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES];
@@ -54,6 +122,8 @@ int main(void) {
     fprintf(stderr, "product API implicit rejection mismatch\n");
     return 1;
   }
+  CHECK(baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct), dk, sizeof(dk)));
+  CHECK(memcmp(decaps_ss, expected_rejection, sizeof(decaps_ss)) == 0);
 
   ct[17] ^= 0x80;
   baby_mlkem768_decaps(decaps_ss, ct, dk);
@@ -62,5 +132,47 @@ int main(void) {
     return 1;
   }
 
+  CHECK(baby_mlkem768_encaps_derand_checked(ct, valid_ss, ek, sizeof(ek),
+                                           encaps_coins, sizeof(encaps_coins)));
+  CHECK(baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct), dk, sizeof(dk)));
+  CHECK(memcmp(valid_ss, expected_valid, sizeof(valid_ss)) == 0);
+  CHECK(memcmp(decaps_ss, expected_valid, sizeof(decaps_ss)) == 0);
+
+  /* Only H(ek) is checked in dk. The first private byte and z are outside
+   * the hash input, and neither is used for a decapsulation while altered. */
+  dk[0] ^= 1;
+  dk[sizeof(dk) - 1] ^= 1;
+  CHECK(baby_mlkem768_validate_dk(dk, sizeof(dk)));
+  dk[0] ^= 1;
+  dk[sizeof(dk) - 1] ^= 1;
+  for (size_t i = sizeof(dk) - 64; i < sizeof(dk) - 32; i++) {
+    dk[i] ^= 1;
+    CHECK(!baby_mlkem768_validate_dk(dk, sizeof(dk)));
+    memset(decaps_ss, 0xa5, sizeof(decaps_ss));
+    CHECK(!baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct), dk, sizeof(dk)));
+    CHECK(all_zero(decaps_ss, sizeof(decaps_ss)));
+    dk[i] ^= 1;
+  }
+  dk[sizeof(dk) - 65] ^= 1;
+  CHECK(!baby_mlkem768_validate_dk(dk, sizeof(dk)));
+  dk[sizeof(dk) - 65] ^= 1;
+  CHECK(!baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct) - 1, dk, sizeof(dk)));
+  CHECK(!baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct) + 1, dk, sizeof(dk)));
+  CHECK(!baby_mlkem768_decaps_checked(decaps_ss, NULL, sizeof(ct), dk, sizeof(dk)));
+  CHECK(!baby_mlkem768_decaps_checked(NULL, ct, sizeof(ct), dk, sizeof(dk)));
+  CHECK(!baby_mlkem768_encaps_derand_checked(ct, valid_ss, ek, sizeof(ek),
+                                            encaps_coins, sizeof(encaps_coins) - 1));
+  CHECK(all_zero(ct, sizeof(ct)) && all_zero(valid_ss, sizeof(valid_ss)));
+  memset(ct, 0xa5, sizeof(ct));
+  memset(valid_ss, 0xa5, sizeof(valid_ss));
+  ek[0] = ek[1] = 0xff;
+  CHECK(!baby_mlkem768_encaps_derand_checked(ct, valid_ss, ek, sizeof(ek),
+                                            encaps_coins, sizeof(encaps_coins)));
+  CHECK(all_zero(ct, sizeof(ct)) && all_zero(valid_ss, sizeof(valid_ss)));
+  baby_mlkem768_clear(keypair_coins, sizeof(keypair_coins));
+  baby_mlkem768_clear(encaps_coins, sizeof(encaps_coins));
+  baby_mlkem768_clear(dk, sizeof(dk));
+  baby_mlkem768_clear(invalid_ss, sizeof(invalid_ss));
+  puts("product API: 20 ACVP key checks, 768 coefficient positions and checked KEM passed");
   return 0;
 }

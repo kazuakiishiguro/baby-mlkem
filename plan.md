@@ -9,7 +9,7 @@ practice.
 ## Security assurance
 
 Track the [implemented controls and open requirements](SECURITY.md) for the
-three public entry points. The [December 30 results](benchmarks/2026-12-30-hardening/README.md)
+public API. The [December 30 results](benchmarks/2026-12-30-hardening/README.md)
 cover functional behavior and local costs. Full target-level timing assurance
 and speculative execution remain open. Refresh the external performance
 and size comparisons for the hardened artifact before claiming a ranking.

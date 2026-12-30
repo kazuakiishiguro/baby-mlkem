@@ -4152,3 +4152,17 @@
 - The [verification and cost report](benchmarks/2026-12-30-hardening/README.md)
   records local results. The [security checklist](SECURITY.md) tracks
   the remaining requirements before claiming equivalent assurance.
+
+## 2026-12-30 Checked operations and decision model
+
+- Added public key and private key checks, checked encapsulation and
+  decapsulation, and an API to clear caller-owned buffers. The original
+  three functions remain available for prevalidated inputs.
+- Verified all 20 ML-KEM-768 key checks in the pinned ACVP input. The
+  checked decapsulation result reveals only input validation status.
+- Extended cleanup coverage and removed the temporary concatenation of
+  the rejection seed and ciphertext. The [decision schedule](benchmarks/2026-12-13-simd-proof-pilot/DecisionSchedule.lean)
+  models both loop outcomes with address and arithmetic events.
+- Kept the full API and the [three-operation size comparison](benchmarks/2026-12-30-hardening/README.md#checked-api-follow-up)
+  in separate objects. GCC LTO kept extra entry points when only linker
+  roots were changed.

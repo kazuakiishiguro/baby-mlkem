@@ -40,12 +40,18 @@ static void *worker(void *arg) {
     uint8_t ss_dec[BABY_MLKEM768_SHARED_SECRET_BYTES];
 
     baby_mlkem768_keypair_derand(ek, dk, coins);
-    baby_mlkem768_encaps_derand(ct, ss_enc, ek, m);
-    baby_mlkem768_decaps(ss_dec, ct, dk);
-    if (memcmp(ss_enc, ss_dec, sizeof(ss_enc)) != 0) {
+    if (!baby_mlkem768_encaps_derand_checked(ct, ss_enc, ek, sizeof(ek),
+                                             m, sizeof(m)) ||
+        !baby_mlkem768_decaps_checked(ss_dec, ct, sizeof(ct), dk, sizeof(dk)) ||
+        memcmp(ss_enc, ss_dec, sizeof(ss_enc)) != 0) {
       roundtrip_failures++;
     }
+    baby_mlkem768_clear(dk, sizeof(dk));
+    baby_mlkem768_clear(ss_enc, sizeof(ss_enc));
+    baby_mlkem768_clear(ss_dec, sizeof(ss_dec));
   }
+  baby_mlkem768_clear(coins, sizeof(coins));
+  baby_mlkem768_clear(m, sizeof(m));
   if (roundtrip_failures) {
     __atomic_add_fetch(&failures, roundtrip_failures, __ATOMIC_RELAXED);
   }

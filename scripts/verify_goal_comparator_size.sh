@@ -225,8 +225,10 @@ if command -v flock >/dev/null 2>&1; then
 fi
 
 make -C "$ROOT_DIR" clean CC="$C_COMPILER" >/dev/null
-make -C "$ROOT_DIR" product test-product CC="$C_COMPILER" >/dev/null
-cp "$ROOT_DIR/baby_mlkem768_product.o" "$local_artifact"
+# Normalize both sides to the three fixed-size operations. The regular
+# product also exposes key validation, checked operations and cleanup.
+make -C "$ROOT_DIR" test-product baby_mlkem768_benchmark.o CC="$C_COMPILER" >/dev/null
+cp "$ROOT_DIR/baby_mlkem768_benchmark.o" "$local_artifact"
 
 local_api_count="$(nm -g --defined-only "$local_artifact" |
   awk '$3 ~ /^baby_mlkem768_/ { count++ } END { print count + 0 }')"

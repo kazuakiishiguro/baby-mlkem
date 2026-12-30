@@ -55,3 +55,33 @@ This single-host observation can vary with CPU load and compiler version.
   pattern check and four-thread roundtrips with Clang and GCC passed.
 - The verification driver checked 140 declarations across 22 proof
   modules, including the 11 new rejection and arithmetic theorems.
+
+## Checked API follow-up
+
+The measurements above end at `9689b73`. The subsequent checked API adds
+five public functions. The sizes below include code and read-only data
+on the same host. Build `make clean` followed by
+`make product baby_mlkem768_benchmark.o` with the compiler and flags for
+each profile. Run `scripts/measure_product_size.sh` on each object.
+
+| Compiler | Profile | Full product, 8 functions (bytes) | Comparison, 3 functions (bytes) |
+| --- | --- | ---: | ---: |
+| Clang 18 | Native | 54,201 | 53,104 |
+| Clang 18 | AVX2 | 43,587 | 42,777 |
+| GCC 13 | Native | 62,034 | 61,618 |
+| GCC 13 | AVX2 | 53,677 | 51,376 |
+
+`baby_mlkem768_product.o` is the full API. The size comparison builds
+`baby_mlkem768_benchmark.o` from a separate translation unit with the
+additional exports disabled. Both artifacts emitted the pinned 381,228-byte
+corpus in all four configurations. Each full build passed 64 OpenSSL
+interoperability cases. These measurements do not update the speed results
+or external rankings.
+
+The linked tests include ACVP key checks 126–145, all 768 coefficient
+positions, digest and length checks, output clearing and implicit rejection.
+They passed on the three x86-64 profiles with GCC and Clang and on the
+three AArch64 profiles with GCC under QEMU. Both local sanitizer suites
+passed. The Lean driver checked 150 theorem declarations in 23 modules
+and matched the new decision fixtures with both C compilers. See the
+[security checklist](../../SECURITY.md) for the proof assumptions.

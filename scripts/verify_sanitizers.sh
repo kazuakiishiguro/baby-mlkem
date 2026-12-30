@@ -5,7 +5,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CC="${CC:-clang}"
 cd "$ROOT_DIR"
-$CC -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-  -std=gnu11 test.c -o test_asan
-./test_asan
-rm -f test_asan
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -std=gnu11)
+"$CC" "${flags[@]}" test.c -o "$work/test_asan"
+"$work/test_asan"
+"$CC" "${flags[@]}" baby_mlkem_api.c test_product.c -o "$work/product_asan"
+"$work/product_asan"
