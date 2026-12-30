@@ -1,9 +1,10 @@
 # ML-KEM-768 security checklist
 
 **Status 2026-12-30. Experimental.** The regular C builds have targeted
-timing countermeasures and explicit buffer cleanup. The optional
+timing countermeasures and explicit buffer cleanup. The [x86 trace
+checker](proof/x86/Trace.md) and the optional
 [AArch64 ELF build](proof/aarch64/README.md) checks the code of all eight
-functions against a restricted trace model. Neither profile establishes
+functions against restricted trace models. Neither establishes
 hardware timing independence, equivalence to every comparator or FIPS
 validation. Use a reviewed implementation with evidence for your target
 for production keys.
@@ -41,6 +42,28 @@ address sequence, access bounds and final register values in a restricted
 machine model. The trusted encoding and instruction semantics, caller,
 candidate derivation, instruction latency and speculation remain separate
 obligations. The proof covers this function within the fast path.
+
+## x86 fallback key derivation
+
+`make verify-x86-keccak` checks the [compiled rejection hash](proof/x86/README.md#compiled-shake256-caller)
+on x86-64-v3 and v4. The interpreter follows the nine calls on symbolic
+inputs, the output copy and the state clear. Lean checks the recovered
+input offsets and padding and proves agreement of the AVX2 and AVX-512VL
+single-state permutations with the 24 scalar rounds. The interpreter,
+instruction semantics and library clear are trusted. Other specialized
+hash kernels and the derivation of the success candidate are separate.
+
+## Linked x86 product traces
+
+`make verify-x86-path` checks the machine code for all eight functions
+in the API test and benchmark executables. The [trace model](proof/x86/Trace.md)
+requires agreement on public arguments and enumerated memory and call
+results. Under those contracts, the trace theorem covers PCs, modeled
+address operands and selected timing inputs including division operands.
+The entry check covers the path to the first API fence. The optional
+`make test-x86-fenced` profile adds and verifies barriers on direct edges
+and linear continuations. Its [cost](benchmarks/2026-12-30-hardening/README.md#x86-product-trace-and-fence-cost)
+is substantial. The default product keeps the original API barriers.
 
 ## Speculation barriers and machine code
 
@@ -160,13 +183,22 @@ identify the speed comparison. Its results provide no security rating.
 | [OpenSSL](https://github.com/openssl/openssl/blob/9f08dad1be856454f2f0efa69ea1defeea26d00f/crypto/ml_kem/ml_kem.c) and [wolfSSL](https://www.wolfssl.com/documentation/manuals/wolfssl/group__ML__KEM.html) | OpenSSL clears intermediate buffers. wolfSSL exposes key destruction for its key objects. | Named intermediate buffers are cleared. The caller can clear serialized keys with `baby_mlkem768_clear`. |
 | [libcrux 0.0.13](https://docs.rs/crate/libcrux-ml-kem/0.0.13/source/README.md) | Intermediate and key cleanup, optional compile-time secret-independence checks for portable ring operations | Partial cleanup coverage. No corresponding type-system check. |
 | [liboqs](https://openquantumsafe.org/liboqs/algorithms/kem/ml-kem.html), [Botan](https://botan.randombit.net/handbook/side_channels.html) and [BoringSSL](https://boringssl.googlesource.com/boringssl/+/HEAD/crypto/fipsmodule/mlkem/mlkem.cc.inc) | Backend-specific test reporting, runtime secret-data checks or annotations | No equivalent evidence across the local product builds. |
-| [mlkem-native](https://github.com/pq-code-package/mlkem-native#security) | HOL Light object-code proofs for AArch64 and x86-64 assembly, including control flow, addresses and variable-latency instructions | A restricted PC and address proof covers the separate AArch64 artifact. Instruction latency and ISA correspondence remain assumptions. |
-| [libjade](https://github.com/formosa-crypto/formosa-libjade/blob/main/docs/assurance.md#ct-and-sct) | Jasmin checks for constant time and speculative constant time on the covered entry points | Regular API barriers and a direct-edge barrier proof for the separate AArch64 artifact. Full speculative constant time remains open. |
+| [mlkem-native](https://github.com/pq-code-package/mlkem-native#security) | HOL Light object-code proofs for AArch64 and x86-64 assembly, including control flow, addresses and variable-latency instructions | Conditional trace proofs cover the regular x86 product and separate AArch64 artifact. Instruction latency and ISA correspondence remain assumptions. |
+| [libjade](https://github.com/formosa-crypto/formosa-libjade/blob/main/docs/assurance.md#ct-and-sct) | Jasmin checks for constant time and speculative constant time on the covered entry points | Regular API barriers and direct-edge checks for the separate x86 and AArch64 builds. Full speculative constant time remains open. |
 
 ## Assurance checklist
 
 - [x] Bind the fixed-size AVX2 and AVX-512 comparison and key selection
   proof to machine code in the regular x86-64 product and benchmarks.
+- [x] Check the AVX-512VL single-state Keccak loop and referenced round
+  constants in those artifacts and compose the permutation with a model
+  of the fixed-size rejection hash.
+- [x] Verify the compiled rejection hash caller against the nine-block
+  model and cover the AVX2 permutation.
+- [x] Check conditional register traces and pre-fence API paths in both
+  x86 links, with direct-edge barrier placement in the fenced build.
+- [ ] Prove the listed public memory and call results from the API
+  contract and validate the full instruction timing assumptions per CPU.
 - [x] Check the restricted trace policy and direct-edge barriers for all
   eight functions of a pinned, independently linkable Linux AArch64 object.
 - [x] Compare those bytes with the linked API, thread and corpus executables
@@ -206,6 +238,9 @@ lists the flags for each compiler and architecture.
 
 ```sh
 make clean && make test test-product
+make clean && make verify-x86-decision verify-x86-keccak verify-x86-path ARCH_CFLAGS=-march=x86-64-v4
+make verify-x86-fenced ARCH_CFLAGS=-march=x86-64-v4
+make clean
 make check-ntt-roots
 ./scripts/verify_cross_path_corpus.sh
 ./scripts/verify_sanitizers.sh

@@ -158,12 +158,18 @@ jobs:
           elan toolchain install "$(cat benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain)"
       - name: Check generated factors, Lean theorems and C traces
         run: ./scripts/verify_simd_proofs.sh
-      - name: Check the product and benchmark decision code against Lean
+      - name: Verify linked SIMD selection, rejection hashing and x86 trace certificates
         run: |
+          python3 -B proof/x86/test_models.py
           for cc in clang gcc; do
             for arch in x86-64-v3 x86-64-v4; do
               make -s clean
-              make -s -j3 verify-x86-decision CC="$cc" ARCH_CFLAGS="-march=$arch"
+              fenced=verify-x86-fenced
+              if /lib64/ld-linux-x86-64.so.2 --help | grep -Fq "$arch (supported, searched)"; then
+                fenced=test-x86-fenced
+              fi
+              make -s -j3 verify-x86-decision verify-x86-keccak verify-x86-path "$fenced" \
+                CC="$cc" ARCH_CFLAGS="-march=$arch"
             done
           done
 

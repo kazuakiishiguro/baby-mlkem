@@ -138,3 +138,65 @@ Both compilers (Clang 18.1.3 and GCC 13.3.0) passed the v3 and v4
 machine-code checks, all 8,704 single-bit input changes and equality,
 the linked product tests and 64 OpenSSL interoperability cases per
 build. The cross-path corpus still matched in all 16 configurations.
+
+## AVX-512VL single-state Keccak
+
+The [permutation check](../../proof/x86/README.md#avx-512vl-keccak-f1600)
+passed for the v4 product, size comparison object and both executables
+with each compiler. The normalized image includes the wrapper, the
+called core and its 192 bytes of round constants. Its digest was identical
+across all four files for a given assembler.
+
+| Compiler | Normalized Keccak SHA-256 |
+| --- | --- |
+| Clang 18.1.3 | `d3de95394750cf31803b2a358b2ee8f492fe9e01b5a7b815b8b2404de2997b11` |
+| GCC 13.3.0 | `6750ae1ecf7d1f539521c7f3f3c26c07fadfc99b6bd6f019a7a0fda4cb51caf3` |
+
+Rebuilding the same four files for both compilers on v3 and v4 gave
+unchanged file digests relative to `241cfac` in all 16 comparisons.
+The Clang v4 benchmark checked by Lean matches the measured
+[`after-v4` executable](decision.sha256). This proof update adds no
+instructions to the benchmark or product.
+
+## x86 product trace and fence cost
+
+The [whole-product checker](../../proof/x86/Trace.md) checked the
+eight-function object in both linked executables. GCC 13.3.0 and Clang
+18.1.3 passed the v3 and v4 [rejection hash checks](../../proof/x86/README.md#compiled-shake256-caller)
+for all four regular artifacts per build. The regular object and
+executable digests remain unchanged from `241cfac`. The separately
+fenced products passed the API tests and matched the 381,228-byte corpus.
+
+Each pair of counts lists the regular and fenced values in that order.
+Instruction counts exclude padding inserted between product sections
+by the final linker. A public postcondition is an assumption about the
+indicated register result of a load or call. Counts include frame restores.
+Each build produced the same counts in the API test and benchmark links.
+
+| Build | Product instructions | Public postconditions | Transfers | LFENCE instructions |
+| --- | ---: | ---: | ---: | ---: |
+| Clang v3 | 6,928 / 7,413 | 49 / 49 | 297 / 297 | 11 / 455 |
+| Clang v4 | 7,207 / 7,685 | 65 / 65 | 314 / 314 | 12 / 487 |
+| GCC v3 | 9,147 / 9,868 | 124 / 124 | 492 / 492 | 13 / 784 |
+| GCC v4 | 10,262 / 10,725 | 98 / 97 | 465 / 462 | 13 / 741 |
+| Clang native | 7,524 / 7,962 | 81 / 81 | 294 / 294 | 12 / 448 |
+
+The [100 pairs](fenced.csv) and [executable hashes](fenced.sha256) use
+the Threadripper 7980X, CPU 0, 3,000 iterations per invocation, four
+discarded warmup pairs and 20 alternating pairs per configuration.
+The table gives median core roundtrip nanoseconds. Each row measures
+the complete build configuration. The fenced GCC build also disables LTO.
+
+| Build | Regular | Fenced | Change |
+| --- | ---: | ---: | ---: |
+| Clang v3 | 15,710 | 36,882 | +134.77% |
+| Clang v4 | 12,236 | 28,281 | +131.12% |
+| GCC v3 | 16,433 | 41,965 | +155.37% |
+| GCC v4 | 12,423 | 29,022 | +133.61% |
+| Clang native | 12,022 | 27,317 | +127.24% |
+
+To repeat a row, run `make clean`, then `make verify-x86-path test-x86-fenced`
+with matching `CC` and `ARCH_CFLAGS`. Run `taskset -c 0 ./bench_productc 3000`
+and the corresponding `bench_productc` under the printed fenced evidence
+directory. These measurements quantify throughput on one host. Hardware
+timing independence and comparative rankings require separate evidence.

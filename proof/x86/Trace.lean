@@ -1,0 +1,202 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Std
+
+/-! Backwards public-register certificates for the linked x86 product.
+Each bit denotes a full GP, vector or mask register, or a flag group.
+A load or summarized call has a site-specific public result contract.
+Instruction decoding and the contracts are outside this theorem. -/
+namespace X86Trace
+
+structure Row where
+  before : Nat
+  observe : Nat
+  writes : Nat
+  inputs : Nat
+  release : Nat
+  externalValue : Bool
+  fence : Bool
+  transfer : Bool
+  guarded : Bool
+  linear : Nat
+  target : Nat
+  callee : Nat
+  successors : List Nat
+  deriving Inhabited
+
+abbrev Graph := Array Row
+abbrev Regs := Nat → Nat
+def subset (s t : Nat) : Bool := s &&& t == s
+
+theorem member {s t i : Nat} (h : subset s t) (bit : s.testBit i) : t.testBit i := by
+  have eq := congrArg (fun n : Nat => n.testBit i) (eq_of_beq h)
+  simpa [Nat.testBit_and, bit] using eq
+
+def Agree (s : Nat) (a b : Regs) : Prop := ∀ i, s.testBit i → a i = b i
+
+theorem mono {s t : Nat} {a b : Regs} (h : subset s t) (same : Agree t a b) :
+    Agree s a b := fun i hi => same i (member h hi)
+
+def edgeOK (r : Row) (after : Nat) : Bool :=
+  subset after (r.before ||| r.writes) &&
+  (after &&& r.writes == 0 || subset r.inputs r.before) &&
+  (!r.externalValue || subset (after &&& r.writes) r.release)
+
+def atFence (g : Graph) (id : Nat) : Bool := g[id]?.any (·.fence)
+
+-- The lifter validates the stack-only access policy for marked API
+-- prefixes. Check that every edge stays marked until the first fence.
+def edges (r : Row) :=
+  if r.callee == 0 then r.successors else r.callee :: r.successors
+
+def closed (g : Graph) (r : Row) : Bool :=
+  !r.guarded || r.fence || (edges r).all (fun id => g[id]?.any (·.guarded))
+
+def rowOK (g : Graph) (strong : Bool) (r : Row) : Bool :=
+  subset r.observe r.before &&
+  (r.callee == 0 || g[r.callee]?.any (fun callee => subset callee.before r.before)) &&
+  r.successors.all (fun id => g[id]?.any (fun dest => edgeOK r dest.before)) &&
+  ((!strong || !r.transfer || (atFence g r.linear && (r.target == 0 || atFence g r.target))) &&
+    closed g r)
+
+def accepted (g : Graph) (strong : Bool) : Bool := g.all (rowOK g strong)
+
+theorem checked {g : Graph} {strong : Bool} (h : accepted g strong) {p : Nat}
+    {r : Row} (hr : g[p]? = some r) : rowOK g strong r := by
+  simp only [accepted, Array.all_eq_true] at h
+  obtain ⟨hp, rfl⟩ := getElem?_eq_some_iff.mp hr
+  exact h p hp
+
+theorem barriers {g : Graph} (h : accepted g true) {p : Nat} {r : Row}
+    (hr : g[p]? = some r) (transfer : r.transfer) :
+    atFence g r.linear ∧ (r.target = 0 ∨ atFence g r.target) := by
+  have ok := checked h hr
+  simp [rowOK, transfer] at ok
+  exact ok.2.1
+
+theorem guarded_edge {g : Graph} {strong : Bool} (h : accepted g strong) {p : Nat} {r : Row}
+    (hr : g[p]? = some r) (pre : r.guarded) (openPath : r.fence = false)
+    {q : Nat} (edge : q ∈ edges r) : g[q]?.any (·.guarded) := by
+  have ok := checked h hr
+  simp only [rowOK, Bool.and_eq_true] at ok
+  have guard := ok.2.2
+  simp [closed, pre, openPath] at guard
+  simpa using guard q edge
+
+-- Each changed register is a function of the decoded inputs, except
+-- memory and call results licensed by the public policy.
+def Effects (r : Row) (a b x y : Regs) : Prop :=
+  (∀ i, r.writes.testBit i = false → a i = b i → x i = y i) ∧
+  (∀ i, r.writes.testBit i → Agree r.inputs a b →
+        (r.externalValue → r.release.testBit i) → x i = y i)
+
+theorem propagate {r : Row} {after : Nat} (ok : edgeOK r after)
+    {a b x y : Regs} (same : Agree r.before a b) (eff : Effects r a b x y) :
+    Agree after x y := by
+  simp only [edgeOK, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ok
+  intro i hi
+  cases hw : r.writes.testBit i with
+  | false =>
+    have bit := member ok.1.1 hi
+    simp [Nat.testBit_or, hw] at bit
+    exact eff.1 i hw (same i bit)
+  | true =>
+    have both : (after &&& r.writes).testBit i := by simp [Nat.testBit_and, hi, hw]
+    have dep := ok.1.2.resolve_left (by intro hz; simp [hz] at both)
+    apply eff.2 i hw (mono dep same)
+    intro externalValue
+    exact member (ok.2.resolve_left (by simp [externalValue])) both
+
+-- A finite trace ends at a return, a call boundary or the fuel limit.
+-- Calls can be followed into the callee with public argument registers,
+-- or across a call using the explicit result summary at its continuation.
+structure State where
+  pc : Nat
+  regs : Regs
+
+def Related (g : Graph) (a b : State) : Prop :=
+  a.pc = b.pc ∧ ∃ r, g[a.pc]? = some r ∧ Agree r.before a.regs b.regs
+
+def event (g : Graph) (s : State) : Nat × Regs :=
+  let r := g[s.pc]?.getD default
+  (s.pc, fun i => if r.observe.testBit i then s.regs i else 0)
+
+-- An ISA step chooses its successor from PC and the observable inputs.
+-- For a call edge into a callee, the register inputs are unchanged
+-- except for the same public adjustment to the stack pointer.
+def Compatible (g : Graph) (r : Row) (a b x y : State) : Prop :=
+  event g a = event g b →
+    x.pc = y.pc ∧ ((x.pc ∈ r.successors ∧ Effects r a.regs b.regs x.regs y.regs) ∨
+     (x.pc = r.callee ∧ r.callee ≠ 0 ∧ Agree r.before x.regs y.regs))
+
+theorem step {g : Graph} {strong : Bool} (h : accepted g strong)
+    {a b x y : State} (same : Related g a b)
+    (exec : ∀ r, g[a.pc]? = some r → Compatible g r a b x y) :
+    event g a = event g b ∧ Related g x y := by
+  obtain ⟨pc, r, hr, low⟩ := same
+  have ok := checked h hr
+  simp only [rowOK, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.all_eq_true] at ok
+  have obs := mono ok.1.1.1 low
+  have e : event g a = event g b := by
+    simp only [event, ← pc, hr, Option.getD_some]
+    congr 1
+    funext i
+    split <;> simp [obs i, *]
+  obtain ⟨next, cases⟩ := exec r hr e
+  refine ⟨e, next, ?_⟩
+  rcases cases with ⟨mem, eff⟩ | ⟨callee, nz, args⟩
+  · have guard := ok.1.2 _ mem
+    cases found : g[x.pc]? with
+    | none => simp [found] at guard
+    | some dest =>
+      simp [found] at guard
+      exact ⟨dest, rfl, propagate guard low eff⟩
+  · have guard := ok.1.1.2.resolve_left nz
+    rw [callee]
+    cases found : g[r.callee]? with
+    | none => simp [found] at guard
+    | some dest =>
+      simp [found] at guard
+      exact ⟨dest, rfl, mono guard args⟩
+
+theorem traces {g : Graph} {strong : Bool} (h : accepted g strong) (a b : Nat → State)
+    (entry : Related g (a 0) (b 0)) (n : Nat)
+    (runs : ∀ k < n, ∀ r, g[(a k).pc]? = some r →
+      Compatible g r (a k) (b k) (a (k+1)) (b (k+1))) :
+    Related g (a n) (b n) ∧ ∀ k < n, event g (a k) = event g (b k) := by
+  induction n with
+  | zero => exact ⟨entry, by simp⟩
+  | succ n ih =>
+    obtain ⟨now, prev⟩ := ih fun k hk => runs k (by omega)
+    obtain ⟨last, next⟩ := step h now (runs n (by omega))
+    refine ⟨next, fun k hk => ?_⟩
+    by_cases eq : k = n
+    · exact eq ▸ last
+    · exact prev k (by omega)
+
+def parse (line : String) : Option Row := do
+  let before :: obs :: writes :: inputs :: rel :: opq :: bar :: ctrl :: pre :: lin :: target ::
+      callee :: rest ← (line.splitOn " ").mapM String.toNat? | none
+  return ⟨before, obs, writes, inputs, rel, opq == 1, bar == 1, ctrl == 1, pre == 1, lin, target, callee, rest⟩
+
+-- Small failures at the trust boundary, independent of any artifact.
+#guard !edgeOK { (default : Row) with writes := 1, inputs := 2 } 1
+#guard !edgeOK { (default : Row) with writes := 1, externalValue := true } 1
+#guard edgeOK { (default : Row) with writes := 1, externalValue := true, release := 1 } 1
+#guard !rowOK #[default] true { (default : Row) with transfer := true }
+#guard !rowOK #[default] false { (default : Row) with observe := 1 }
+
+end X86Trace
+open X86Trace
+
+#print axioms X86Trace.barriers
+#print axioms X86Trace.traces
+#print axioms X86Trace.guarded_edge
+
+def main (args : List String) : IO Unit := do
+  let [profile, path] := args | throw (IO.userError "expected profile and certificate")
+  let lines := (← IO.FS.lines path)
+  let some rows := lines.mapM parse | throw (IO.userError "invalid trace certificate")
+  let graph := #[default] ++ rows
+  unless !rows.isEmpty && accepted graph (profile == "fenced") do
+    throw (IO.userError "rejected trace certificate")
+  IO.println s!"trace_certificate=PASS profile={profile} instructions={rows.size}"

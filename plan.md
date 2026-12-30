@@ -12,7 +12,15 @@ Track the [implemented controls and open requirements](SECURITY.md) for the
 public API. The [December 30 results](benchmarks/2026-12-30-hardening/README.md)
 cover functional behavior and local costs. The [x86-64 decision proof](proof/x86/README.md)
 covers the comparison and key selection in the actual AVX2 and AVX-512
-products. Candidate derivation and the surrounding caller remain open.
+products. The [compiled hash check](proof/x86/README.md#compiled-shake256-caller)
+covers the nine-block SHAKE256 rejection caller and both single-state
+Keccak permutations. The [x86 trace checker](proof/x86/Trace.md) verifies
+conditional public-register and API entry properties in both final links.
+The optional fenced build checks direct successors and continuations.
+Next, discharge the memory and call-result assumptions in each policy
+report and substantiate instruction latency on deployment CPUs.
+Derivation of the other candidate and end-to-end KEM functional
+correctness remain open.
 The separate [Linux AArch64
 profile](proof/aarch64/README.md) checks all eight functions against a
 restricted trace model and verifies barrier placement on direct edges.

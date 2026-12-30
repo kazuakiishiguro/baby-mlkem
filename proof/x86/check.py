@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 PILOT = HERE.parents[1] / "benchmarks/2026-12-13-simd-proof-pilot"
@@ -20,18 +21,32 @@ def require(ok, message):
 
 
 def output(*args, **kwargs):
+    # Parse stable GNU binutils headings even on a localized host.
+    if args[0] in ("readelf", "objdump"):
+        kwargs["env"] = dict(os.environ, LC_ALL="C")
     return subprocess.check_output(args, text=True, **kwargs)
 
 
-def extract(path):
+class Function(NamedTuple):
+    name: str
+    section: bytes
+    address: int
+    start: int
+    size: int
+
+
+def function(path, symbol):
     # Only ELF metadata is used to locate the bytes. Lean checks the
     # encodings independently of objdump's instruction rendering.
     data = path.read_bytes()
     require(data[:7] == b"\x7fELF\x02\x01\x01" and data[18:20] == b"\x3e\0",
             f"{path} is not little-endian x86-64 ELF")
+    elf_type = int.from_bytes(data[16:18], "little")
+    allowed = (1,) if path.suffix == ".o" else (2, 3)  # ET_REL or ET_EXEC/ET_DYN
+    require(elf_type in allowed, f"unexpected ELF type in {path}")
     symbols = output("readelf", "-sW", path).splitlines()
-    matches = [s.split() for s in symbols if s.endswith(" " + SYMBOL)]
-    require(len(matches) == 1, f"expected one {SYMBOL} in {path}")
+    matches = [s.split() for s in symbols if s.endswith(" " + symbol)]
+    require(len(matches) == 1, f"expected one {symbol} in {path}")
     _, value, size, kind, bind, vis, ndx, _ = matches[0]
     require(kind == "FUNC" and ndx.isdecimal() and (vis == "HIDDEN" or bind == "LOCAL"),
             f"unexpected binding in {path}")
@@ -42,8 +57,15 @@ def extract(path):
     start, size = int(value, 16) - int(addr, 16), int(size)
     require(typ == "PROGBITS" and flags == "AX" and 0 <= start <= int(length, 16) - size,
             f"unexpected function extent in {path}")
+    offset, length = int(offset, 16), int(length, 16)
+    require(offset + length <= len(data), f"truncated text in {path}")
+    return Function(name, data[offset:offset+length], int(addr, 16), start, size)
+
+
+def extract(path):
+    name, data, _, start, size = function(path, SYMBOL)
     if path.suffix == ".o":
-        require(name == ".text.mlkem_decide" and start == 0 and size == int(length, 16),
+        require(name == ".text.mlkem_decide" and start == 0 and size == len(data),
                 f"unexpected decision section in {path}")
         relocs = output("readelf", "-rW", path)
         require(".rela.text.mlkem_decide" not in relocs and ".rel.text.mlkem_decide" not in relocs
@@ -61,13 +83,11 @@ def extract(path):
                 break
         else:
             raise SystemExit(f"missing direct decapsulation call in {path}")
-    start += int(offset, 16)
     return data[start:start + size]
 
 
-def main():
-    require(len(sys.argv) == 6 and sys.argv[1] in ("avx2", "avx512"),
-            "use make verify-x86-decision with an x86-64 ELF AVX2 or AVX-512 profile")
+def run_check(inputs, extract_image, label, dependency, model, marker, *args, modules=()):
+    """Use the same toolchain and isolated workspace for both Lean checks."""
     pin = (PILOT / "lean-toolchain").read_text().strip()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -75,23 +95,35 @@ def main():
         require(output("lean", "--version", env=env).startswith("Lean (version " +
                 pin.split(":v")[1] + ","), f"expected {pin}")
         paths = []
-        for arg in sys.argv[2:]:
+        for arg in inputs:
             path = Path(arg)
-            binary = extract(path)
+            require(path.name not in paths, f"duplicate artifact {path.name}")
+            binary = extract_image(path)
             (work / path.name).write_bytes(binary)
             paths.append(path.name)
-            print(f"{path} decision_sha256={hashlib.sha256(binary).hexdigest()}", flush=True)
+            print(f"{path} {label}_sha256={hashlib.sha256(binary).hexdigest()}", flush=True)
         lean = ["lean", "-DwarningAsError=true"]
-        subprocess.run([*lean, "-o", work / "ImplicitRejection.olean", "ImplicitRejection.lean"],
+        subprocess.run([*lean, "-o", work / f"{dependency}.olean", f"{dependency}.lean"],
                        cwd=PILOT, env=env, check=True)
-        log = output(*lean, "--run", HERE / "Decision.lean", sys.argv[1], *paths,
+        for module in modules:
+            subprocess.run([*lean, "-o", work / f"{module}.olean", f"{module}.lean"],
+                           cwd=HERE, env=env, check=True)
+        log = output(*lean, "--run", HERE / f"{model}.lean", *args, *paths,
                      cwd=work, env=env)
         print(log, end="")
-        for theorem in ("accepted_leaf", "scrubbed", "accesses", "block_partition"):
-            allowed = "propext" if theorem == "block_partition" else "propext, Classical.choice, Quot.sound"
-            require(f"'X86Decision.{theorem}' depends on axioms: [{allowed}]" in log.splitlines(),
-                    f"missing theorem or unexpected axiom in {theorem}")
-        require(log.count("decision_text=") == len(paths), "incomplete byte check")
+        require(log.count(marker) == len(paths), f"incomplete {model} check")
+        return log.splitlines()
+
+
+def main():
+    require(len(sys.argv) == 6 and sys.argv[1] in ("avx2", "avx512"),
+            "use make verify-x86-decision with an x86-64 ELF AVX2 or AVX-512 profile")
+    lines = run_check(sys.argv[2:], extract, "decision", "ImplicitRejection",
+                      "Decision", "decision_text=", sys.argv[1])
+    for theorem in ("accepted_leaf", "scrubbed", "accesses", "block_partition"):
+        allowed = "propext" if theorem == "block_partition" else "propext, Classical.choice, Quot.sound"
+        require(f"'X86Decision.{theorem}' depends on axioms: [{allowed}]" in lines,
+                f"missing theorem or unexpected axiom in {theorem}")
 
 
 if __name__ == "__main__":

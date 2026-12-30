@@ -33,6 +33,14 @@ The Linux x86-64 AVX2 and AVX-512 products now use a
 `make verify-x86-decision` checks its machine code against Lean in the
 product and benchmarks. See the [paired speed and size results](benchmarks/2026-12-30-hardening/README.md#x86-simd-decision).
 
+`make verify-x86-keccak` checks the [compiled rejection hash](proof/x86/README.md#compiled-shake256-caller)
+and the AVX2 or AVX-512VL single-state Keccak permutation. On Linux
+x86-64, `make verify-x86-path` checks the [register and control-flow
+model](proof/x86/Trace.md) for all eight functions in both final links.
+It relies on explicit assumptions about public memory and call results.
+An optional `make test-x86-fenced` build adds direct-edge barriers at a
+[measured cost](benchmarks/2026-12-30-hardening/README.md#x86-product-trace-and-fence-cost).
+
 The regular x86 and AArch64 builds add speculation barriers at selected
 API boundaries. See the [additional Clang hardening flags](SECURITY.md#speculation-barriers-and-machine-code)
 for Linux x86-64-v3. The optional Linux AArch64 object uses the same eight

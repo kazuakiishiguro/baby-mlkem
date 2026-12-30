@@ -375,16 +375,28 @@ check-ntt-roots:
 	fi
 
 clean:
-	rm -f $(OBJS) $(CORE_ASM_CLEAN_OBJS) $(TARGETS) $(NORMALIZED_TARGET) $(NORMALIZED_API_OBJ) baby_mlkem768_aarch64_checked.o
+	rm -f $(OBJS) $(CORE_ASM_CLEAN_OBJS) $(TARGETS) $(NORMALIZED_TARGET) $(NORMALIZED_API_OBJ) baby_mlkem768_aarch64_checked.o baby_mlkem768_x86_fenced.o
 
 test: $(TARGET)
 	./$(TARGET)
 
 product: $(PRODUCT_TARGET)
 
-.PHONY: verify-x86-decision
-verify-x86-decision: $(PRODUCT_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) $(NORMALIZED_TARGET)
+.PHONY: verify-x86-decision verify-x86-keccak
+X86_PROOF_ARTIFACTS = $(PRODUCT_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) $(NORMALIZED_TARGET)
+verify-x86-decision: $(X86_PROOF_ARTIFACTS)
 	python3 -B proof/x86/check.py "$(X86_DECISION_PROFILE)" $^
+
+verify-x86-keccak: $(X86_PROOF_ARTIFACTS)
+	python3 -B proof/x86/check_keccak.py "$(X86_DECISION_PROFILE)" $^
+
+.PHONY: verify-x86-path verify-x86-fenced test-x86-fenced
+verify-x86-path: $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET)
+	python3 -B proof/x86/check_path.py regular $(CC) $(CFLAGS) $(ARCH_CFLAGS)
+
+verify-x86-fenced test-x86-fenced: test_product.o $(BENCH_PRODUCT_OBJ)
+	ARCH_CFLAGS="$(ARCH_CFLAGS)" python3 -B proof/x86/check_path.py \
+	    $(if $(filter test-x86-fenced,$@),test,fenced) $(CC) $(CFLAGS) $(ARCH_CFLAGS)
 
 # Recheck the exact machine code on every build of this separate ELF profile.
 .PHONY: product-aarch64-checked test-aarch64-checked
