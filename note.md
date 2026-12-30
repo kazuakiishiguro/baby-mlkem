@@ -4141,3 +4141,14 @@
   for AVX2. See the [measurements and gate logs](benchmarks/2026-12-29-x86-regression/README.md).
 - Both native strict stages and all 44 AVX2 operation checks passed.
   The product code is unchanged by the new Lean proofs and trace checks.
+
+## 2026-12-30 ML-KEM-768 security controls
+
+- Removed private-key caching. Added compiler barriers for selection,
+  arithmetic corrections and explicit cleanup of secret buffers.
+- Added independent expected keys for both API outcomes, core tests
+  for every comparison position and checks for the requested cleanup ranges
+  on both decapsulation outcomes. Added 11 Lean theorems to the driver.
+- The [verification and cost report](benchmarks/2026-12-30-hardening/README.md)
+  records local results. The [security checklist](SECURITY.md) tracks
+  the remaining requirements before claiming equivalent assurance.

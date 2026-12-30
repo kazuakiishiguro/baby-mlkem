@@ -22,6 +22,11 @@ extern "C" {
 #define BABY_MLKEM_NONNULL(...)
 #endif
 
+/* Supply fresh CSPRNG coins and validated keys. Clear caller-owned coins,
+ * private keys and shared secrets after use. Serialize calls unless the
+ * implementation was built with MLKEM_THREAD_SAFE and working TLS.
+ * See SECURITY.md for the limits of this experimental API. */
+
 /* coins is the FIPS 203 seed encoding d || z. */
 void baby_mlkem768_keypair_derand(
     uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES],

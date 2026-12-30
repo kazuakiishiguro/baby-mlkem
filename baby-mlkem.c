@@ -14,7 +14,7 @@
  *
  * Disclaimer:
  *   - This is reference code only, NOT for production!
- *   - Incomplete side-channel protections, no constant-time, etc.
+ *   - Limited side-channel protections. See SECURITY.md for the scope.
  *****************************************************************************/
 #include <assert.h>
 #if defined(__AVX2__)
@@ -64,6 +64,41 @@
 #define MLKEM_NOINLINE
 #define MLKEM_ALWAYS_INLINE inline
 #endif
+
+/* Keep the zero stores observable even when the object's lifetime ends.
+ * The compiler barrier has no hardware speculation or register semantics. */
+static MLKEM_NOINLINE void mlkem_cleanse(void *ptr, size_t len) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__FILC__) && !defined(__wasm__)
+  memset(ptr, 0, len);
+  __asm__ __volatile__("" : : "r"(ptr) : "memory");
+#else
+  volatile unsigned char *p = (volatile unsigned char *)ptr;
+  while (len != 0) {
+    *p++ = 0;
+    len--;
+  }
+#endif
+}
+
+/* Pass the actual object, never a pointer or an array parameter. */
+#ifndef MLKEM_AFTER_WIPE
+#define MLKEM_AFTER_WIPE(name, ptr, len) ((void)0)
+#endif
+#define MLKEM_WIPE(obj) do {                              \
+  mlkem_cleanse(&(obj), sizeof(obj));                     \
+  MLKEM_AFTER_WIPE(#obj, &(obj), sizeof(obj));            \
+} while (0)
+
+/* Hide the range of a mask from optimizers that recognize selects. */
+static MLKEM_ALWAYS_INLINE uint32_t mlkem_value_barrier(uint32_t x) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__FILC__) && !defined(__wasm__)
+  __asm__ __volatile__("" : "+r"(x));
+  return x;
+#else
+  volatile uint32_t value = x;
+  return value;
+#endif
+}
 
 #if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
 /* Keep the AVX2-only parser and fixed helpers compact without touching other
@@ -835,6 +870,7 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
   parity[2] = c2;
   parity[3] = c3;
   parity[4] = c4;
+  MLKEM_WIPE(e);
 }
 
 #define keccakf4_mem_parity(st, parity) \
@@ -852,6 +888,7 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_mode(__m256i st[25],
         st[column + 20]);
   }
   keccakf4_mem_parity_mode(st, parity, shared_masks);
+  MLKEM_WIPE(parity);
 }
 
 #define keccakf4_mem(st) keccakf4_mem_mode((st), 0)
@@ -1838,6 +1875,7 @@ sha3_512_mlkem_fixed(const uint8_t *in, size_t inlen, uint8_t *out64) {
   ((uint8_t *)st)[71] = 0x80;
   keccakf(st);
   memcpy(out64, st, 64);
+  MLKEM_WIPE(st);
 }
 #define pq_sha3_512_mlkem(output, input, inlen) \
   sha3_512_mlkem_fixed((input), (inlen), (output))
@@ -1863,6 +1901,7 @@ static void sha3_512(const uint8_t *in, size_t inlen, uint8_t *out64) {
     st[8] = 0x8000000000000000ULL;
     keccakf(st);
     memcpy(out64, st, 64);
+    MLKEM_WIPE(st);
     return;
   }
 #else
@@ -1882,6 +1921,7 @@ static void sha3_512(const uint8_t *in, size_t inlen, uint8_t *out64) {
     ((uint8_t *)st)[71] ^= 0x80;
     keccakf(st);
     memcpy(out64, st, 64);
+    MLKEM_WIPE(st);
     return;
   }
 #endif
@@ -1891,6 +1931,7 @@ static void sha3_512(const uint8_t *in, size_t inlen, uint8_t *out64) {
   keccak_absorb(&ctx, in, inlen);
   keccak_finalize(&ctx, 0x06);
   keccak_squeeze(&ctx, out64, 64);
+  MLKEM_WIPE(ctx);
 }
 
 static void shake128(const uint8_t *in, size_t inlen, uint8_t *out,
@@ -1917,6 +1958,7 @@ static void shake256(const uint8_t *in, size_t inlen, uint8_t *out,
   keccak_absorb(&ctx, in, inlen);
   keccak_finalize(&ctx, 0x1F);
   keccak_squeeze(&ctx, out, outlen);
+  MLKEM_WIPE(ctx);
 }
 
 static void shake256_32_suffix1(const uint8_t *in, uint8_t suffix,
@@ -1941,6 +1983,7 @@ static void shake256_32_suffix1(const uint8_t *in, uint8_t suffix,
       keccakf(st);
     }
   }
+  MLKEM_WIPE(st);
 }
 
 /**
@@ -2206,16 +2249,16 @@ ntt_inv_mont_load_final_factors_clang_avx512(void) {
 }
 #endif
 
+/* Canonical inputs keep each difference in [-Q, Q). Bit 31 of the
+ * unsigned representation selects the correction for a negative value. */
 static inline int16_t mod_q_add_i16(int16_t a, int16_t b) {
-  int32_t t = (int32_t)a + (int32_t)b;
-  if (t >= Q) t -= Q;
-  return (int16_t)t;
+  uint32_t t = (uint32_t)((int32_t)a + b - Q);
+  return (int16_t)(t + ((0u - (t >> 31)) & Q));
 }
 
 static inline int16_t mod_q_sub_i16(int16_t a, int16_t b) {
-  int32_t t = (int32_t)a - (int32_t)b;
-  if (t < 0) t += Q;
-  return (int16_t)t;
+  uint32_t t = (uint32_t)((int32_t)a - b);
+  return (int16_t)(t + ((0u - (t >> 31)) & Q));
 }
 
 /* Division by the constant Q is expensive on targets without a fast integer
@@ -6384,6 +6427,7 @@ static void mlkem_prf(int eta, const uint8_t *data, size_t dlen, uint8_t b,
   memcpy(inbuf, data, dlen);
   inbuf[dlen] = b;
   pq_shake256(out, 64 * eta, inbuf, dlen + 1);
+  MLKEM_WIPE(inbuf);
 }
 
 static inline uint32_t load32_le(const uint8_t *x) {
@@ -6781,6 +6825,9 @@ static void sample_noise_pair_neon(const uint8_t seed[32], int i,
   }
   sample_poly_cbd_eta2_bytes((const uint8_t *)left, first);
   sample_poly_cbd_eta2_bytes((const uint8_t *)right, second);
+  MLKEM_WIPE(st);
+  MLKEM_WIPE(left);
+  MLKEM_WIPE(right);
 }
 #endif
 
@@ -6818,6 +6865,7 @@ static void mlkem_prf_cbd_eta2x6_32(const uint8_t seed[32],
   keccakf8(st);
   sample_poly_cbd_eta2x6_signed_state_avx512(st, out0, out1, out2, out3,
                                       out4, out5);
+  MLKEM_WIPE(st);
 }
 
 static void mlkem_prf_cbd_eta2x7_32(const uint8_t seed[32],
@@ -6839,6 +6887,7 @@ static void mlkem_prf_cbd_eta2x7_32(const uint8_t seed[32],
 #endif
   sample_poly_cbd_eta2x7_state_avx512(st, out0, out1, out2, out3,
                                       out4, out5, out6);
+  MLKEM_WIPE(st);
 }
 
 #if defined(__AVX512BW__)
@@ -6859,6 +6908,7 @@ static void mlkem_prf_cbd_eta2x3x4_i8_32(
 #endif
   sample_poly_cbd_eta2x3x4_i8_state_avx512(
       st, out0, out1, out2, out3, out4, out5, out6);
+  MLKEM_WIPE(st);
 }
 #endif
 #endif
@@ -6888,6 +6938,7 @@ static MLKEM_NOINLINE void mlkem_prf_cbd_eta2x4_32(const uint8_t seed[32],
   keccakf4_mem(st);
 
   sample_poly_cbd_eta2x4_state_avx2(st, out0, out1, out2, out3);
+  MLKEM_WIPE(st);
 }
 
 
@@ -6917,6 +6968,7 @@ static MLKEM_NOINLINE void mlkem_prf_cbd_eta2x2_32(const uint8_t seed[32],
     sample_poly_cbd_eta2_store2_avx2(_mm256_castsi256_si128(st[i]),
                                      out0 + 16 * i, out1 + 16 * i);
   }
+  MLKEM_WIPE(st);
 }
 
 static MLKEM_NOINLINE void mlkem_prf_cbd_eta2x3_32(const uint8_t seed[32],
@@ -6961,6 +7013,7 @@ static MLKEM_NOINLINE void mlkem_prf_cbd_eta2x3_32(const uint8_t seed[32],
   sample_poly_cbd_eta2_bytes(stream[0], out0);
   sample_poly_cbd_eta2_bytes(stream[1], out1);
   sample_poly_cbd_eta2_bytes(stream[2], out2);
+  MLKEM_WIPE(stream);
 #else
   for (int i = 0; i < 16; i++) {
     sample_poly_cbd_eta2_store2_avx2(_mm256_castsi256_si128(st[i]),
@@ -6969,6 +7022,7 @@ static MLKEM_NOINLINE void mlkem_prf_cbd_eta2x3_32(const uint8_t seed[32],
                                      out2 + 16 * i);
   }
 #endif
+  MLKEM_WIPE(st);
 }
 
 static void mlkem_keygen_prf_cbd_eta2_32(const uint8_t seed[32],
@@ -7847,6 +7901,7 @@ static void mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx512(
   sample_poly_cbd_eta2x3x4_i8_state_avx512(
       st, r0, r1, r2, e10, e11, e12, e2);
   sample_ntt_tail_lane0_state_avx2(tail_st, stream, tail);
+  MLKEM_WIPE(st);
 }
 #endif
 
@@ -7912,6 +7967,7 @@ mlkem_encrypt_prf_cbd_eta2_32_sample_tail_clang_avx512(
     count = sample_ntt_parse_stream_avx2_ready(
         (const uint8_t *)tail_st, 21 * sizeof(*tail_st), tail, count);
   }
+  MLKEM_WIPE(st);
 }
 #endif
 
@@ -7987,6 +8043,7 @@ mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512(
   }
 
   sample_ntt_tail_scalar_state(tail_st, tail);
+  MLKEM_WIPE(st);
 }
 #endif
 
@@ -8180,6 +8237,8 @@ static MLKEM_NOINLINE void sha3_sample_ntt_tail_shared_clang_avx512(
     keccakf(hst);
     memcpy(hash, hst, 32);
   }
+  MLKEM_WIPE(st);
+  MLKEM_WIPE(hst);
 }
 
 static void sha3_256_sample_ntt_tail_avx2(const uint8_t *pk,
@@ -8470,6 +8529,7 @@ static void sha3_512_sample_ntt_tail_avx2(const uint8_t *in0,
     count = sample_ntt_parse_stream_avx2_ready(
         (const uint8_t *)extra, sizeof(extra), out, count);
   }
+  MLKEM_WIPE(st);
 }
 #endif
 
@@ -8516,6 +8576,7 @@ static MLKEM_ALWAYS_INLINE void mlkem_prf_cbd_eta2_i8_scalar_32(
     sample_poly_cbd_eta2_store2_i8_avx2(
         bytes, out + 32 * block, out + 32 * block + 16);
   }
+  MLKEM_WIPE(st);
 }
 
 static MLKEM_NOINLINE void mlkem_decaps_keccakf4_avx2(__m256i st[25]) {
@@ -8588,6 +8649,7 @@ static MLKEM_NOINLINE void sha3_512_sample_ntt_tail_noise6_gcc_avx512(
     count = sample_ntt_parse_stream_avx2_ready(
         (const uint8_t *)extra, sizeof(extra), tail, count);
   }
+  MLKEM_WIPE(st);
 }
 #endif
 #endif
@@ -8692,6 +8754,7 @@ static MLKEM_NOINLINE void sample_matrix_hash_neon(
   }
   for (int i = 0; i < 4; i += 2)
     vst1q_u8(hash + 8 * i, vreinterpretq_u8_u64(vuzp2q_u64(st[i], st[i + 1])));
+  MLKEM_WIPE(st);
 }
 
 #endif
@@ -9530,10 +9593,6 @@ static MLKEM_CACHE_BUF uint8_t kpke_public_cache_ek[K * 384 + 32];
 static int kpke_public_cache_valid = 0;
 static uint64_t kpke_public_cache_generation = 0;
 
-static MLKEM_CACHE_BUF poly256 kpke_secret_cache_shat[K];
-static MLKEM_CACHE_BUF uint8_t kpke_secret_cache_dk[K * 384];
-static int kpke_secret_cache_valid = 0;
-
 static MLKEM_CACHE_BUF uint8_t mlkem_ek_hash_cache_input[K * 384 + 32];
 static MLKEM_CACHE_BUF uint8_t mlkem_ek_hash_cache_output[32];
 static int mlkem_ek_hash_cache_valid = 0;
@@ -9550,7 +9609,6 @@ static void mlkem_clear_internal_caches(void) {
 #if !defined(BABY_MLKEM_DISABLE_INTERNAL_CACHES)
   kpke_public_cache_valid = 0;
   kpke_public_cache_generation = 0;
-  kpke_secret_cache_valid = 0;
   mlkem_ek_hash_cache_valid = 0;
   mlkem_ek_hash_cache_generation = 0;
 #endif
@@ -9725,6 +9783,7 @@ static void kpke_prepare_public_ghash_no_cache(
   memcpy(inbuf, in0, 32);
   memcpy(inbuf + 32, in1, 32);
   pq_sha3_512_mlkem(ghash, inbuf, 64);
+  MLKEM_WIPE(inbuf);
   sample_matrix(rho, kpke_public_cache_ahat);
 #endif
 }
@@ -9744,6 +9803,7 @@ static void kpke_keygen(const uint8_t *seed, uint8_t *ek_pke, uint8_t *dk_pke) {
   memcpy(domain_seed, seed, 32);
   domain_seed[32] = (uint8_t)K;
   pq_sha3_512_mlkem(ghash, domain_seed, sizeof(domain_seed));
+  MLKEM_WIPE(domain_seed);
   const uint8_t *rho = ghash;
   const uint8_t *sigma = ghash + 32;
 
@@ -9795,6 +9855,7 @@ static void kpke_keygen(const uint8_t *seed, uint8_t *ek_pke, uint8_t *dk_pke) {
     sample_poly_cbd(ETA1, prfout, shat[i]);
     mlkem_prf(ETA1, sigma, 32, (uint8_t)(i + K), prfout);
     sample_poly_cbd(ETA1, prfout, ehat[i]);
+    MLKEM_WIPE(prfout);
 #endif
     ntt(shat[i], shat[i]);
     byte_encode(12, shat[i], dk_pke + i * 384);
@@ -9832,6 +9893,9 @@ static void kpke_keygen(const uint8_t *seed, uint8_t *ek_pke, uint8_t *dk_pke) {
   /* ek_pke = encode(that[0..K-1], 12 bits each) + rho(32 bytes). */
   memcpy(ek_pke + K * 384, rho, 32);
 
+  MLKEM_WIPE(ghash);
+  MLKEM_WIPE(shat);
+  MLKEM_WIPE(ehat);
   kpke_public_cache_finish_generated(ek_pke, 0);
 }
 
@@ -9913,10 +9977,9 @@ static inline void mlkem_add_message_to_poly(const uint8_t msg[32],
 #undef ADDMSG64
 #else
   for (int i = 0; i < 256; i++) {
-    int bit = (msg[i >> 3] >> (i & 7)) & 1;
-    if (bit) {
-      out[i] = mod_q_add_i16(out[i], (Q + 1) / 2);
-    }
+    uint32_t bit = (msg[i >> 3] >> (i & 7)) & 1u;
+    uint32_t mask = mlkem_value_barrier(0u - bit);
+    out[i] = mod_q_add_i16(out[i], (int16_t)(mask & ((Q + 1) / 2)));
   }
 #endif
 }
@@ -10094,7 +10157,7 @@ static MLKEM_SCRATCH poly256 e1[K];
 static MLKEM_SCRATCH poly256 e2;
 static MLKEM_SCRATCH int8_t e1_i8[K][N];
 static MLKEM_SCRATCH int8_t e2_i8[N];
-static int eta2_i8_prepared;
+static MLKEM_SCRATCH int eta2_i8_prepared;
 #endif
 
 #if defined(__AVX2__) && !defined(__AVX512F__) && defined(__clang__)
@@ -10129,6 +10192,8 @@ static MLKEM_NOINLINE void kpke_encrypt_finish_avx2(
   if (mlen != 32) {
     compress_encode_poly_d4_avx2(v, p);
   }
+  MLKEM_WIPE(u);
+  MLKEM_WIPE(v);
 }
 #endif
 
@@ -10202,6 +10267,7 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
     uint8_t prfout[64 * ETA2];
     mlkem_prf(ETA2, r, rlen, 2 * K, prfout);
     sample_poly_cbd(ETA2, prfout, e2);
+    MLKEM_WIPE(prfout);
   } else
 #endif
   {
@@ -10209,16 +10275,19 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
       uint8_t prfout[64 * ETA1];
       mlkem_prf(ETA1, r, rlen, (uint8_t)i, prfout);
       sample_poly_cbd(ETA1, prfout, rhat[i]);
+      MLKEM_WIPE(prfout);
     }
     for (int i = 0; i < K; i++) {
       uint8_t prfout[64 * ETA2];
       mlkem_prf(ETA2, r, rlen, (uint8_t)(i + K), prfout);
       sample_poly_cbd(ETA2, prfout, e1[i]);
+      MLKEM_WIPE(prfout);
     }
     {
       uint8_t prfout[64 * ETA2];
       mlkem_prf(ETA2, r, rlen, (uint8_t)(2 * K), prfout);
       sample_poly_cbd(ETA2, prfout, e2);
+      MLKEM_WIPE(prfout);
     }
   }
 #if defined(__AVX2__) && !defined(__AVX512F__) && defined(__clang__)
@@ -10330,7 +10399,21 @@ kpke_encrypt_prepared_public(const uint8_t *m, size_t mlen,
     byte_encode_u16(DV, cbuf, p);
   }
 #endif
+  MLKEM_WIPE(u);
+  MLKEM_WIPE(v);
 #endif
+  MLKEM_WIPE(rhat);
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    defined(__GNUC__)
+  /* The noise representation depends only on the public call shape. */
+  if (eta2_i8_noise) {
+    MLKEM_WIPE(e1_i8);
+    MLKEM_WIPE(e2_i8);
+    return;
+  }
+#endif
+  MLKEM_WIPE(e1);
+  MLKEM_WIPE(e2);
 }
 
 #undef MLKEM_PREPARED_ENCRYPT_MINSIZE
@@ -10375,6 +10458,8 @@ static inline void kpke_encrypt_prepared_public_with_noise_avx2(
     p += (N * DU) / 8;
   }
   compress_encode_poly_d4_avx2(v, p);
+  MLKEM_WIPE(u);
+  MLKEM_WIPE(v);
 #endif
 }
 #endif
@@ -10486,6 +10571,9 @@ static void kpke_encrypt(const uint8_t *ek_pke, const uint8_t *m, size_t mlen,
   if (noise_prepared) {
     kpke_encrypt_prepared_public_with_noise_avx2(
         m, mlen, out_c, prepared_rhat, prepared_e1, prepared_e2);
+    MLKEM_WIPE(prepared_rhat);
+    MLKEM_WIPE(prepared_e1);
+    MLKEM_WIPE(prepared_e2);
     return;
   }
 #endif
@@ -10525,7 +10613,7 @@ static void mlkem_recover_message(const poly256 w, uint8_t out[32]) {
       int i = 8 * byte + bit_idx;
       /* Compress_1(x) is 1 exactly for 833 <= x <= 2496 (FIPS 203, 4.2.1). */
       int32_t x = (int32_t)w[i];
-      int bit = (x > one_lo && x < one_hi) ? 1 : 0;
+      uint32_t bit = (uint32_t)(x > one_lo) & (uint32_t)(x < one_hi);
       packed |= (uint8_t)(bit << bit_idx);
     }
     out[byte] = packed;
@@ -10564,29 +10652,21 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
     p += (N * DV) / 8;
   }
 
-  /* parse dk_pke => s-hat[K] (cached for repeated use with same key) */
-  if (!MLKEM_INTERNAL_CACHES_ENABLED || !kpke_secret_cache_valid ||
-      memcmp(kpke_secret_cache_dk, dk_pke,
-             sizeof(kpke_secret_cache_dk)) != 0) {
+  /* Decode on every call, even when the public-key cache is enabled. */
+  static MLKEM_SCRATCH poly256 shat[K];
 #if defined(__clang__) && defined(__AVX2__) && !defined(__AVX512F__)
-    byte_decode_d12_x3_avx2(dk_pke, &kpke_secret_cache_shat);
+  byte_decode_d12_x3_avx2(dk_pke, &shat);
 #else
-    for (int i = 0; i < K; i++) {
-      byte_decode(12, dk_pke + i * 384, kpke_secret_cache_shat[i]);
-    }
-#endif
-    if (MLKEM_INTERNAL_CACHES_ENABLED) {
-      memcpy(kpke_secret_cache_dk, dk_pke, sizeof(kpke_secret_cache_dk));
-      kpke_secret_cache_valid = 1;
-    }
+  for (int i = 0; i < K; i++) {
+    byte_decode(12, dk_pke + i * 384, shat[i]);
   }
+#endif
 
   /* w = v - invntt( sum_i(s-hat[i]*ntt(u[i])) ) */
   static MLKEM_SCRATCH poly256 w;
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
   ntt3_mul_acc3_fused_final_avx512(
-      kpke_secret_cache_shat[0], u[0], kpke_secret_cache_shat[1], u[1],
-      kpke_secret_cache_shat[2], u[2], w);
+      shat[0], u[0], shat[1], u[1], shat[2], u[2], w);
 #else
   for (int i = 0; i < K; i++) {
 #if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
@@ -10596,16 +10676,13 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
 #endif
   }
 #if defined(__AVX2__) && !(defined(__AVX512F__) && defined(__AVX512BW__))
-  ntt_mul_acc3_gamma_avx2(kpke_secret_cache_shat[0], u[0],
-                          kpke_secret_cache_shat[1], u[1],
-                          kpke_secret_cache_shat[2], u[2], w);
+  ntt_mul_acc3_gamma_avx2(shat[0], u[0], shat[1], u[1], shat[2], u[2], w);
 #else
-  ntt_mul_acc3(kpke_secret_cache_shat[0], u[0],
-               kpke_secret_cache_shat[1], u[1],
-               kpke_secret_cache_shat[2], u[2], w);
+  ntt_mul_acc3(shat[0], u[0], shat[1], u[1], shat[2], u[2], w);
 #endif
 #endif
 
+  MLKEM_WIPE(shat);
   /* Recover message bits by nearest value to 0 or (Q+1)/2. */
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
   ntt_inv_sub_recover_from_inplace_avx512(v, w, out_m);
@@ -10615,6 +10692,7 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
   ntt_inv_sub_from_inplace(v, w);
   mlkem_recover_message(w, out_m);
 #endif
+  MLKEM_WIPE(w);
   *out_mlen = 32;
 }
 
@@ -10662,6 +10740,7 @@ static void mlkem_keygen(const uint8_t *d_seed, const uint8_t *z_seed,
     memcpy(coins + 32, z_seed, 32);
   }
   (void)PQCLEAN_MLKEM768_AVX2_crypto_kem_keypair_derand(ek, dk, coins);
+  MLKEM_WIPE(coins);
   return;
 #elif defined(USE_KYBER_UPSTREAM_AVX2_BACKEND)
   uint8_t coins[64];
@@ -10676,6 +10755,7 @@ static void mlkem_keygen(const uint8_t *d_seed, const uint8_t *z_seed,
     memcpy(coins + 32, z_seed, 32);
   }
   (void)pqcrystals_kyber768_avx2_keypair_derand(ek, dk, coins);
+  MLKEM_WIPE(coins);
   return;
 #endif
 
@@ -10693,6 +10773,8 @@ static void mlkem_keygen(const uint8_t *d_seed, const uint8_t *z_seed,
   }
 
   mlkem_keygen_seeded(d, z, ek, dk);
+  MLKEM_WIPE(d_buf);
+  MLKEM_WIPE(z_buf);
 }
 
 static void mlkem_keygen_derand(const uint8_t coins[64],
@@ -10731,6 +10813,7 @@ static void mlkem_encaps_seeded(const uint8_t *ek, const uint8_t m[32],
   memcpy(inbuf + 32, h, 32);
   uint8_t ghash[64];
   pq_sha3_512_mlkem(ghash, inbuf, 64);
+  MLKEM_WIPE(inbuf);
   uint8_t *k_out = ghash;
   uint8_t *r_out = ghash + 32;
   memcpy(k, k_out, 32);
@@ -10741,6 +10824,7 @@ static void mlkem_encaps_seeded(const uint8_t *ek, const uint8_t m[32],
   } else {
     kpke_encrypt(ek, m, 32, r_out, 32, c, 1);
   }
+  MLKEM_WIPE(ghash);
   if (clen) {
     *clen = (size_t)(K * ((N * DU) / 8) + (N * DV) / 8);
   }
@@ -10756,6 +10840,7 @@ static void mlkem_encaps(const uint8_t *ek, const uint8_t *seed, uint8_t *k,
     coins_ptr = coins;
   }
   (void)PQCLEAN_MLKEM768_AVX2_crypto_kem_enc_derand(c, k, ek, coins_ptr);
+  MLKEM_WIPE(coins);
   *clen = (size_t)(K * ((N * DU) / 8) + (N * DV) / 8);
   return;
 #elif defined(USE_KYBER_UPSTREAM_AVX2_BACKEND)
@@ -10766,6 +10851,7 @@ static void mlkem_encaps(const uint8_t *ek, const uint8_t *seed, uint8_t *k,
     coins_ptr = coins;
   }
   (void)pqcrystals_kyber768_avx2_enc_derand(c, k, ek, coins_ptr);
+  MLKEM_WIPE(coins);
   *clen = (size_t)(K * ((N * DU) / 8) + (N * DV) / 8);
   return;
 #endif
@@ -10777,6 +10863,7 @@ static void mlkem_encaps(const uint8_t *ek, const uint8_t *seed, uint8_t *k,
     m = m_random;
   }
   mlkem_encaps_seeded(ek, m, k, c, clen);
+  MLKEM_WIPE(m_random);
 }
 
 static void mlkem_encaps_derand(const uint8_t *ek,
@@ -10831,6 +10918,7 @@ shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
   st[16] ^= 0x8000000000000000ULL;
   keccakf(st);
   memcpy(out, st, 32);
+  MLKEM_WIPE(st);
 }
 #endif
 
@@ -10850,10 +10938,16 @@ static MLKEM_CT_HELPER uint32_t mlkem_ct_diff(const uint8_t *a,
   return diff;
 }
 
+static MLKEM_ALWAYS_INLINE uint8_t mlkem_ct_mask(uint32_t diff) {
+  return (uint8_t)(0u - ((diff | (0u - diff)) >> 31));
+}
+
 static MLKEM_CT_HELPER void mlkem_ct_select(uint8_t out[32], const uint8_t k[32],
                                            const uint8_t j[32], uint8_t mask) {
+  const uint8_t keep = (uint8_t)mlkem_value_barrier((uint8_t)~mask);
+  const uint8_t reject = (uint8_t)mlkem_value_barrier(mask);
   for (size_t i = 0; i < 32; i++) {
-    out[i] = (uint8_t)((k[i] & (uint8_t)~mask) | (j[i] & mask));
+    out[i] = (uint8_t)((k[i] & keep) | (j[i] & reject));
   }
 }
 #undef MLKEM_CT_HELPER
@@ -10885,6 +10979,7 @@ static __attribute__((noinline)) void mlkem_rejection_key(const uint8_t *z,
     memcpy(tmp, z, 32);
     memcpy(tmp + 32, c, clen);
     pq_shake256(out, 32, tmp, tmp_len);
+    mlkem_cleanse(tmp, tmp_len);
     if (tmp != stack_tmp) {
       free(tmp);
     }
@@ -10976,6 +11071,7 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     memcpy(inbuf, mdash, 32);
     memcpy(inbuf + 32, h, 32);
     pq_sha3_512_mlkem(ghash, inbuf, 64);
+    MLKEM_WIPE(inbuf);
 
     const uint8_t *rho = ek_pke + K * 384;
     for (int i = 0; i < K; i++) {
@@ -11006,6 +11102,7 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
       memcpy(inbuf, mdash, 32);
       memcpy(inbuf + 32, h, 32);
       pq_sha3_512_mlkem(ghash, inbuf, 64);
+      MLKEM_WIPE(inbuf);
       for (int i = 0; i < K; i++)
         byte_decode(12, ek_pke + i * 384, kpke_public_cache_that[i]);
       sample_matrix_hash_neon(ek_pke + K * 384, c, z,
@@ -11023,6 +11120,7 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     memcpy(inbuf, mdash, 32);
     memcpy(inbuf + 32, h, 32);
     pq_sha3_512_mlkem(ghash, inbuf, 64);
+    MLKEM_WIPE(inbuf);
   }
   uint8_t *kdash = ghash;
   uint8_t *rdash = ghash + 32;
@@ -11040,6 +11138,9 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     if (noise_prepared) {
       kpke_encrypt_prepared_public_with_noise_avx2(
           mdash, 32, cdash, prepared_rhat, prepared_e1, prepared_e2);
+      MLKEM_WIPE(prepared_rhat);
+      MLKEM_WIPE(prepared_e1);
+      MLKEM_WIPE(prepared_e2);
     } else
 #endif
     {
@@ -11048,29 +11149,26 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   } else {
     kpke_encrypt(ek_pke, mdash, 32, rdash, 32, cdash, 0);
   }
-  /* FIPS 203, Algorithm 18 lines 9-11: the ciphertext check, the rejection
-     key and the selection are all constant time.  The rejection key is
-     computed whether or not the check fails, and the result is selected with a
-     mask, so neither the comparison nor the work it triggers depends on the
-     secret.  mlkem-native and the reference implementation do the same. */
+  MLKEM_WIPE(mdash);
+  /* FIPS 203, Algorithm 18. Compare the full fixed-size ciphertext,
+   * derive both candidates and keep the rejection flag internal. */
   {
     size_t cmp_len = clen < (size_t)CT_BYTES ? clen : (size_t)CT_BYTES;
     uint32_t diff = mlkem_ct_diff(c, cdash, cmp_len);
-    uint8_t fail;
-    uint8_t mask;
     if (clen != (size_t)CT_BYTES) {
       diff |= 1u;
     }
-    fail = (uint8_t)((diff | (0u - diff)) >> 31); /* 1 if the check failed */
-    mask = (uint8_t)(0u - fail);                  /* 0xff if it failed */
+    MLKEM_WIPE(cdash);
     /* Always derive kbar. The ARM path may have computed it alongside
      * the matrix, independently of the comparison and its result. */
 #if defined(MLKEM_HAVE_ARM_SHA3)
     if (!rejection_prepared)
 #endif
       mlkem_rejection_key(z, c, clen, kbar);
-    mlkem_ct_select(k_out, kdash, kbar, mask);
-    memset(kbar, 0, sizeof(kbar));
+    mlkem_ct_select(k_out, kdash, kbar, mlkem_ct_mask(diff));
+    MLKEM_WIPE(diff);
+    MLKEM_WIPE(kbar);
+    MLKEM_WIPE(ghash);
   }
 }
 
@@ -11127,6 +11225,7 @@ mlkem_keygen_keccakf4_mem_shared_avx2(__m256i st[25]) {
         st[column + 20]);
   }
   mlkem_keygen_keccakf4_mem_parity_avx2(st, parity);
+  MLKEM_WIPE(parity);
 }
 #endif
 
@@ -11188,6 +11287,8 @@ static MLKEM_NOINLINE void mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx2(
     }
 #endif
   }
+  MLKEM_WIPE(st);
+  MLKEM_WIPE(parity);
 }
 #endif
 
@@ -11231,6 +11332,7 @@ static void mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx2(
                                      e1 + 16 * lane, e2 + 16 * lane);
   }
   sample_ntt_tail_lane2_accum3_parse_avx2(st, tail);
+  MLKEM_WIPE(st);
 }
 
 static void mlkem_keygen_prf_cbd_eta2_32_sample_tail21_avx2(
@@ -11273,6 +11375,7 @@ static void mlkem_keygen_prf_cbd_eta2_32_sample_tail21_avx2(
                                      e1 + 16 * lane, e2 + 16 * lane);
   }
   sample_ntt_tail_lane2_accum3_parse_avx2(st, tail);
+  MLKEM_WIPE(st);
 }
 
 static inline void mlkem_keygen_noise2_matrix2_set_noise_avx2(
@@ -11398,6 +11501,8 @@ static MLKEM_NOINLINE void mlkem_keygen_noise2_sample_matrix2_avx2(
     }
 #endif
   }
+  MLKEM_WIPE(st);
+  MLKEM_WIPE(parity);
 }
 
 static MLKEM_NOINLINE void mlkem_sample_ntt3_row2_mem_parity_avx2(

@@ -27,15 +27,38 @@ int main(void) {
   baby_mlkem768_encaps_derand(ct, valid_ss, ek, encaps_coins);
   baby_mlkem768_decaps(decaps_ss, ct, dk);
 
-  if (memcmp(valid_ss, decaps_ss, sizeof(valid_ss)) != 0) {
+  /* First 32 bytes of SHA3-512(m || SHA3-256(ek)), computed using hashlib. */
+  static const uint8_t expected_valid[32] = {
+    0xf5, 0x8a, 0x53, 0xba, 0x61, 0x8e, 0xa4, 0x48,
+    0xb5, 0x50, 0x7a, 0xee, 0xdc, 0x35, 0xe6, 0xfe,
+    0xea, 0xa7, 0xdd, 0xc1, 0x2e, 0x60, 0x97, 0xd0,
+    0x4e, 0xca, 0x62, 0xf9, 0x36, 0x63, 0x2b, 0xcd,
+  };
+  if (memcmp(valid_ss, expected_valid, sizeof(valid_ss)) != 0 ||
+      memcmp(decaps_ss, expected_valid, sizeof(decaps_ss)) != 0) {
     fprintf(stderr, "product API roundtrip mismatch\n");
     return 1;
   }
 
   ct[17] ^= 0x80;
+  /* Independently computed with Python hashlib using the fixed coins above
+   * and the modified ciphertext. SHAKE256(z || c, 32) is FIPS 203 J. */
+  static const uint8_t expected_rejection[32] = {
+    0x5e, 0x3a, 0x1f, 0x51, 0x78, 0x97, 0x66, 0x99,
+    0xc2, 0xe4, 0x03, 0x2e, 0x4f, 0xa5, 0x95, 0x46,
+    0xf7, 0x8b, 0xb7, 0x74, 0xf2, 0x25, 0xda, 0x68,
+    0x25, 0x3b, 0x7f, 0x22, 0xaf, 0xfc, 0xea, 0x6a,
+  };
   baby_mlkem768_decaps(invalid_ss, ct, dk);
-  if (memcmp(valid_ss, invalid_ss, sizeof(valid_ss)) == 0) {
+  if (memcmp(expected_rejection, invalid_ss, sizeof(invalid_ss)) != 0) {
     fprintf(stderr, "product API implicit rejection mismatch\n");
+    return 1;
+  }
+
+  ct[17] ^= 0x80;
+  baby_mlkem768_decaps(decaps_ss, ct, dk);
+  if (memcmp(valid_ss, decaps_ss, sizeof(valid_ss)) != 0) {
+    fprintf(stderr, "product API roundtrip after rejection mismatch\n");
     return 1;
   }
 

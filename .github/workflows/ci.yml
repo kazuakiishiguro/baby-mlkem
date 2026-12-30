@@ -37,8 +37,8 @@ jobs:
             avx2)   echo "flags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f" >> "$GITHUB_OUTPUT" ;;
             scalar) echo "flags=-mno-avx -mno-avx2 -mno-avx512f -mno-avx512bw -mno-bmi2 -mno-popcnt" >> "$GITHUB_OUTPUT" ;;
           esac
-      - name: Correctness vectors
-        run: make clean && make test CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
+      - name: Correctness vectors and linked product API
+        run: make clean && make test test-product CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
       - name: NTT root tables match their generator
         run: make clean && make check-ntt-roots CC=${{ matrix.compiler }}
 

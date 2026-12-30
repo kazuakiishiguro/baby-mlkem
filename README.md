@@ -2,8 +2,12 @@
 
 An ML-KEM-768 (FIPS 203) implementation written from scratch in one C
 translation unit: `baby-mlkem.c`. No external libraries and no generated code.
-The measured x86-64 Clang builds need only `memcpy` for AVX-512 and
-`memcpy` and `memset` for AVX2 in a freestanding image.
+The current x86-64 Clang product builds require `memcpy` and `memset`
+for both AVX-512 and AVX2 in a freestanding image.
+
+**Experimental.** Read the [security checklist](SECURITY.md) before use.
+The full compiled KEM has no constant-time or physical side-channel
+guarantee. The caller supplies random coins and validated keys.
 
 Compiler flags select the implementation at build time.
 
@@ -19,6 +23,14 @@ Use `-march=armv8-a` for an AArch64 binary that must run without the SHA3
 extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ## Verified results
+
+### Security changes (2026-12-30)
+
+The [hardening check](benchmarks/2026-12-30-hardening/README.md) measured
+a 2.40% increase in median native roundtrip time and 2.09% for AVX2 on
+one Threadripper 7980X. Code plus read-only data measured 53,080 and
+42,708 bytes respectively. The earlier comparisons below predate these
+changes. Their ranking and margins apply to the recorded revisions.
 
 ### x86-64 regression check (2026-12-29)
 
@@ -91,7 +103,7 @@ When both APIs took serialized keys in a separate run, the local product
 took 3,964 ns versus 13,755 ns for OpenSSL. These results apply to this
 host and workload. They do not establish a worldwide ranking.
 
-### Primary object size
+### Primary object size before the security changes
 
 The size comparison uses code and read-only data from the normalized
 product object, excluding unwind tables. Comparator sizes come from the
@@ -113,8 +125,9 @@ were measured again on December 21. This table excludes wolfSSL.
 | libcrux | 142,302 | 137,086 |
 | Botan | 172,308 | 204,536 |
 
-The local artifact is the smallest in this table. It is 9,549 bytes smaller
-than the recorded mlkem-native AVX2 object and 43 bytes smaller for native.
+The current native object exceeds the recorded mlkem-native size by
+1,836 bytes. The current AVX2 object is 8,617 bytes smaller. A fresh
+comparison would require rebuilding the external projects.
 
 ## Build and test
 
@@ -167,8 +180,8 @@ make clean && make product ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt 
 compiler or the architecture flags.)
 
 That writes `baby_mlkem768_product.o`, a relocatable object defining the three
-functions below. The measured Apple Clang native object
-references only `memcpy`. Ordinary macOS applications get it from libSystem.
+functions below. Check the external symbols in the object for the target
+you use. Ordinary macOS applications get the memory routines from libSystem.
 
 ```c
 #include "baby_mlkem_api.h"
@@ -187,46 +200,30 @@ baby_mlkem768_encaps_derand(ct, ss_enc, ek, encaps_coins);
 baby_mlkem768_decaps(ss_dec, ct, dk);             /* ss_dec == ss_enc */
 ```
 
-All three functions return `void`. The only randomness is the caller's: 64 bytes
-for a key pair and 32 for an encapsulation, so the same coins give the same
-output — that is what the known-answer tests use. A ciphertext that does not
-re-encrypt decapsulates to the FIPS 203 implicit-rejection value rather than
-failing, so a mismatch is reported by comparing `ss_dec` with the expected
-secret, not by an error code. Zeroise `dk`, the coins and the shared secret in
-the caller when they are no longer needed.
+All three functions return `void`. Provide 64 fresh random bytes for key
+generation and 32 for each encapsulation. The caller must validate keys and
+buffer lengths. A correctly sized ciphertext that fails re-encryption yields
+the FIPS 203 implicit-rejection key. The API keeps the decision private.
+Clear caller-owned private keys, coins and shared secrets after use.
 
-Threading: the default build keeps the call scratch in plain statics and is
-single-threaded.  Build with `-DMLKEM_THREAD_SAFE` to move that scratch to
-thread-local storage; together with the internal caches that the product build
-already compiles out, the artifact is then safe to call from several threads
-(checked with ThreadSanitizer and by `scripts/verify_thread_safety.sh`).  The
-cost is a larger artifact (about 4.4 KB in the native profile) and one
-thread-local block per thread.  Freestanding builds (`__STDC_HOSTED__ == 0`)
-cannot use thread-local storage, so `MLKEM_THREAD_SAFE` has no effect there and
-the build stays single-threaded.
+The default build shares static scratch across calls and requires serialized
+use. Build with `-DMLKEM_THREAD_SAFE` on hosted targets with thread-local
+storage to allow concurrent calls. Each thread uses its own scratch block.
+`scripts/verify_thread_safety.sh` checks concurrent roundtrips. Freestanding
+builds with `__STDC_HOSTED__ == 0` keep shared static scratch.
 
-Decapsulation avoids branches on the secret.  The ciphertext check folds over
-all 1,088 bytes with no early exit and the length difference is folded in as
-well; the rejection key `J(z || c)` is computed unconditionally; and the two
-candidate secrets are combined with a mask.  What that does *not* claim: the
-compiler is free to turn the masked selection into a masked load (clang does, for
-the native profile: a fixed stack slot, masked by the comparison result), and any
-timing property beyond "no data-dependent branch and no data-dependent address"
-would need to be established on the target's microarchitecture.  As evidence at
-this level, `test_timing.c` (run by `scripts/verify_constant_time.sh`) compares
-two rejected ciphertexts that differ in the first and in the last byte, and a
-valid ciphertext against an invalid one: with 200,000 samples per class and the
-slowest 10 % dropped, Welch's t is between -0.6 and -0.8 in the native and AVX2
-profiles (five runs), i.e. no measurable difference at this sample size.  The
-unconditional rejection key costs about 1.5 µs per decapsulation on a desktop
-core (2.7 → 4.2 µs here); mlkem-native and the reference implementation pay the
-same cost, so the comparison in this repository is like-for-like.
+The public API disables internal caching. Decapsulation compares all
+1,088 ciphertext bytes, derives both candidate secrets and uses masked
+selection with compiler barriers. The implementation clears named secret
+buffers before returning. The [security checklist](SECURITY.md) maps these
+controls to the C tests, the [Lean model](benchmarks/2026-12-13-simd-proof-pilot/README.md#implicit-rejection-and-scalar-arithmetic)
+and the evidence still required for a complete timing guarantee.
 
-The implementation is one C file: copying `baby-mlkem.c`, `baby_mlkem_api.c`,
+To build from source, copy `baby-mlkem.c`, `baby_mlkem_api.c`,
 `baby_mlkem_api.h`, `keccakf1600_avx2.h`, `ntt_roots_generated.h` and the
-`*.S` files substitutes for the object. `make test-product` links the object and
-runs a roundtrip through exactly this interface; `test.c` holds the FIPS 203
-vector and cross-path tests.
+`*.S` files. `make test-product` links the object, checks exact secrets
+for valid and rejected ciphertexts and repeats the valid call after
+rejection. `test.c` holds the FIPS 203 vector and cross-path tests.
 
 ## Reproducible checks
 
@@ -345,8 +342,9 @@ products and paired Keccak. The SHAKE model checks the fixed ML-KEM-768
 suffixes, padding and extraction for the two streams. It also checks that
 each reset of the matrix lane leaves the nine-block hash independent. Run
 `./scripts/verify_simd_proofs.sh --neon-only` on AArch64 with Lean 4.37.0 and
-`CC=clang` or `CC=gcc`. It checks 34 theorems and compares compiled C with
-Lean on 49,152 NTT words and, where ARM SHA3 is available, 1,600 Keccak
+`CC=clang` or `CC=gcc`. It checks 34 NEON theorems and 11 shared decision
+and arithmetic theorems, then compares compiled C with Lean on 49,152
+NTT words and, where ARM SHA3 is available, 1,600 Keccak
 words. The proofs assume the stated instruction semantics and do not
 establish machine-code equivalence or cover the complete sampling routines.
 
@@ -395,6 +393,7 @@ include/                  vendored comparator sources (PQClean, Kyber)
 scripts/                  comparator builds, size/speed gates, statistics
 benchmarks/               dated runs: reports, raw logs, A/B records
 note.md                   engineering log (question, change, measurement, verdict)
+SECURITY.md               security checklist, evidence and outstanding guarantees
 AGENT.md                  acceptance rules
 THIRD_PARTY_NOTICES.md    provenance of vendored code
 ```

@@ -2,6 +2,10 @@
 
 #include "baby_mlkem_api.h"
 
+/* Direct builds of this translation unit use the same policy as make product. */
+#ifndef BABY_MLKEM_DISABLE_INTERNAL_CACHES
+#define BABY_MLKEM_DISABLE_INTERNAL_CACHES 1
+#endif
 #include "baby-mlkem.c"
 
 void baby_mlkem768_keypair_derand(

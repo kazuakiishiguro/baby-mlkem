@@ -1,6 +1,44 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <stddef.h>
+
+static void check_wipe(const char *name, const void *ptr, size_t len);
+#define MLKEM_AFTER_WIPE check_wipe
 #include "baby-mlkem.c"
+
+/* Test-only observer. Inspect each object while it is still in scope. */
+struct wipe_record {
+  const char *name;
+  size_t length;
+  int seen;
+};
+
+static struct wipe_record *expected_wipes;
+
+static void check_wipe(const char *name, const void *ptr, size_t len) {
+  if (!expected_wipes) return;
+  const unsigned char *bytes = ptr;
+  for (size_t i = 0; i < len; i++) {
+    if (bytes[i] != 0) {
+      fprintf(stderr, "incomplete cleanup of %s\n", name);
+      exit(1);
+    }
+  }
+  for (struct wipe_record *r = expected_wipes; r->name; r++) {
+    if (strcmp(r->name, name) == 0 && r->length == len) r->seen = 1;
+  }
+}
+
+static void require_wipes(void) {
+  for (struct wipe_record *r = expected_wipes; r->name; r++) {
+    if (!r->seen) {
+      fprintf(stderr, "missing cleanup of %s (%zu bytes)\n", r->name, r->length);
+      exit(1);
+    }
+    r->seen = 0;
+  }
+  expected_wipes = NULL;
+}
 
 void test_randombytes() {
   size_t outlen = 16;
@@ -1449,20 +1487,8 @@ void test_mlkem() {
   uint8_t k1[32], c[4096];
   size_t clen=0;
   mlkem_encaps(ek, NULL, k1, c, &clen);
-  printf("Encapsulated k1: ");
-  for(int i=0; i<32; i++){
-       printf("%02x", k1[i]);
-  }
-  printf("\n");
-
   uint8_t k2[32];
   mlkem_decaps(c, clen, dk, k2);
-  printf("Decapsulated k2: ");
-  for(int i=0; i<32; i++){
-       printf("%02x", k2[i]);
-  }
-  printf("\n");
-
   assert(memcmp(k1,k2,32)==0);
 }
 
@@ -1582,6 +1608,89 @@ static void test_recover_message_boundary(void) {
     }
   }
   printf("recover_message: all %d coefficients match Compress_1\n", Q);
+}
+
+static void test_rejection_selection(void) {
+  uint8_t a[1088] = {0}, b[1088] = {0};
+  uint8_t k[32], j[32], result[32];
+  for (size_t i = 0; i < sizeof(k); i++) {
+    k[i] = (uint8_t)(i * 7);
+    j[i] = (uint8_t)~k[i];
+  }
+  for (size_t pos = 0; pos <= sizeof(a); pos++) {
+    if (pos < sizeof(a)) b[pos] = (uint8_t)(1u << (pos % 8));
+    uint32_t diff = mlkem_ct_diff(a, b, sizeof(a));
+    mlkem_ct_select(result, k, j, mlkem_ct_mask(diff));
+    if (memcmp(result, pos == sizeof(a) ? k : j, sizeof(result))) {
+      fprintf(stderr, "implicit rejection selection mismatch at %zu\n", pos);
+      exit(1);
+    }
+    if (pos < sizeof(a)) b[pos] = 0;
+  }
+  puts("implicit rejection selection passed for equality and all 1088 positions");
+}
+
+static void test_cleanse(void) {
+  uint8_t buf[1538];
+  static const size_t lengths[] = {0, 1, 32, 33, 64, 128, 200, 512, 1088, 1536};
+  for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+    memset(buf, 0xa5, sizeof(buf));
+    mlkem_cleanse(buf + 1, lengths[i]);
+    for (size_t j = 0; j < sizeof(buf); j++) {
+      if (buf[j] != (j > 0 && j <= lengths[i] ? 0 : 0xa5)) {
+        fprintf(stderr, "cleanse mismatch for length %zu at %zu\n", lengths[i], j);
+        exit(1);
+      }
+    }
+  }
+  puts("cleanse cleared the requested ranges and preserved guard bytes");
+}
+
+static void test_kem_cleanup(void) {
+#if !defined(USE_PQCLEAN_AVX2_BACKEND) && !defined(USE_KYBER_UPSTREAM_AVX2_BACKEND)
+  uint8_t coins[64] = {1}, ek[1184], dk[2400], ct[1088], ss[32];
+  struct wipe_record keygen[] = {
+    {"domain_seed", 33, 0}, {"ghash", 64, 0}, {"shat", 1536, 0},
+    {"ehat", 1536, 0}, {0}
+  };
+  struct wipe_record encaps[] = {
+    {"ghash", 64, 0}, {"inbuf", 64, 0}, {"rhat", 1536, 0},
+#if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
+    {"e1_i8", 768, 0}, {"e2_i8", 256, 0},
+#else
+    {"e1", 1536, 0}, {"e2", 512, 0},
+#endif
+    {"u", 1536, 0}, {"v", 512, 0}, {0}
+  };
+  struct wipe_record decaps[] = {
+    {"shat", 1536, 0}, {"w", 512, 0}, {"mdash", 32, 0}, {"ghash", 64, 0},
+    {"cdash", 1088, 0}, {"diff", 4, 0}, {"kbar", 32, 0},
+#if defined(__AVX2__) && !defined(__AVX512F__)
+    {"prepared_rhat", 1536, 0}, {"prepared_e1", 1536, 0}, {"prepared_e2", 512, 0},
+#elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
+    {"rhat", 1536, 0}, {"e1_i8", 768, 0}, {"e2_i8", 256, 0},
+#else
+    {"rhat", 1536, 0}, {"e1", 1536, 0}, {"e2", 512, 0},
+#endif
+    {"u", 1536, 0}, {"v", 512, 0}, {0}
+  };
+  int cached = MLKEM_INTERNAL_CACHES_ENABLED;
+  mlkem_set_internal_caches_enabled(0);
+  expected_wipes = keygen;
+  mlkem_keygen_derand(coins, ek, dk);
+  require_wipes();
+  expected_wipes = encaps;
+  mlkem_encaps_derand(ek, coins + 32, ss, ct, NULL);
+  require_wipes();
+  for (int i = 0; i < 2; i++) {
+    expected_wipes = decaps;
+    mlkem_decaps_ct(ct, dk, ss);
+    require_wipes();
+    ct[0] ^= 1;
+  }
+  mlkem_set_internal_caches_enabled(cached);
+  puts("keygen, encapsulation and both decapsulation cases cleared scratch");
+#endif
 }
 
 static void test_mlkem_fips203_keygen(void) {
@@ -1866,6 +1975,9 @@ int main(void) {
   test_mlkem();
   test_mlkem_fips203_keygen();
   test_recover_message_boundary();
+  test_rejection_selection();
+  test_cleanse();
+  test_kem_cleanup();
   test_acvp_vectors();
   test_recover_bits_helpers();
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && \

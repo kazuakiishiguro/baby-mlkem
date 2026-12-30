@@ -29,6 +29,7 @@ cd "$work"
 check_module() {
   local module="$1" ns=AVX2BF name
   if [[ "$module" == NEON* ]]; then ns=NEON; fi
+  if [[ "$module" == ImplicitRejection ]]; then ns=Rejection; fi
   shift
   echo "Checking $module"
   lean -DwarningAsError=true -o "$module.olean" "$module.lean"
@@ -48,6 +49,9 @@ LEAN
 }
 
 lean -DwarningAsError=true -o ForwardFactors.olean ForwardFactors.lean
+check_module ImplicitRejection step_zero scan_zero mask_correct choose_correct \
+  select_correct decision_correct scan_indices select_indices \
+  add_correct sub_correct message_addend
 check_module NEONSchedule valid_sites paired_sites vector_partition same_owner final_partition
 check_module NEONNTT roots_ok product_all center_all canonical_all forward_lane \
   inverse_lane invariant forward_correct inverse_correct

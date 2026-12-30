@@ -342,13 +342,31 @@ addition and subtraction, plus 3,840 d10 bytes and 1,536 d4 bytes per
 compiler. The all-ones message reaches the 8321 upper bound. Clang also
 runs the shared d10 wrapper on four groups of three polynomials.
 
+## Implicit rejection and scalar arithmetic
+
+[`ImplicitRejection.lean`](ImplicitRejection.lean) checks 11 theorems in
+the `Rejection` namespace on both driver paths. The comparison model folds
+the OR of byte differences into a 32-bit word. Induction proves that it
+is zero exactly when all input bytes agree. Bit-vector proofs establish
+the mask and the byte selected from two candidate keys. For any lengths,
+the two loops record precisely the comparison and selection indices in
+order. ML-KEM-768 uses 1,088 and 32. Three additional scalar properties
+within these 11 cover modular addition, subtraction and the contribution
+of one message bit.
+
+The model assumes fixed operator semantics and identity barriers. The
+[security checklist](../../SECURITY.md) distinguishes this result from a
+constant-time guarantee for a compiled KEM. The C tests cover equality,
+a difference at each position, a fixed rejection key and buffer cleanup.
+
 ## Proof inventory
 
-The full driver compiles 21 proof modules and two generated factor modules
-in a clean directory. It checks 129 theorem declarations for unfinished proofs.
+The full driver compiles 22 proof modules and two generated factor modules
+in a clean directory. It checks 140 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|
+| `ImplicitRejection.lean` | Comparison, mask, key selection, fixed index sequences and scalar corrections |
 | `NEONSchedule.lean` | Vector lane order, scalar sites, coverage and in-place ownership |
 | `NEONNTT.lean` | Signed products, reduction, forward and inverse stage invariants and final results |
 | `NEONProducts.lean` | 32-bit reduction, narrowing and polynomial dot products |
