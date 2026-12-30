@@ -84,10 +84,11 @@ static MLKEM_NOINLINE void mlkem_cleanse(void *ptr, size_t len) {
 #ifndef MLKEM_AFTER_WIPE
 #define MLKEM_AFTER_WIPE(name, ptr, len) ((void)0)
 #endif
-#define MLKEM_WIPE(obj) do {                              \
-  mlkem_cleanse(&(obj), sizeof(obj));                     \
-  MLKEM_AFTER_WIPE(#obj, &(obj), sizeof(obj));            \
+#define MLKEM_WIPE_RANGE(name, ptr, len) do {             \
+  mlkem_cleanse((ptr), (len));                            \
+  MLKEM_AFTER_WIPE(name, (ptr), (len));                   \
 } while (0)
+#define MLKEM_WIPE(obj) MLKEM_WIPE_RANGE(#obj, &(obj), sizeof(obj))
 
 /* Hide the range of a mask from optimizers that recognize selects. */
 static MLKEM_ALWAYS_INLINE uint32_t mlkem_value_barrier(uint32_t x) {
@@ -10683,6 +10684,7 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
 #endif
 
   MLKEM_WIPE(shat);
+  MLKEM_WIPE(u);
   /* Recover message bits by nearest value to 0 or (Q+1)/2. */
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__)
   ntt_inv_sub_recover_from_inplace_avx512(v, w, out_m);
@@ -10692,6 +10694,7 @@ static void kpke_decrypt(const uint8_t *dk_pke, const uint8_t *c, size_t clen,
   ntt_inv_sub_from_inplace(v, w);
   mlkem_recover_message(w, out_m);
 #endif
+  MLKEM_WIPE(v);
   MLKEM_WIPE(w);
   *out_mlen = 32;
 }
@@ -10817,6 +10820,7 @@ static void mlkem_encaps_seeded(const uint8_t *ek, const uint8_t m[32],
   uint8_t *k_out = ghash;
   uint8_t *r_out = ghash + 32;
   memcpy(k, k_out, 32);
+  MLKEM_WIPE_RANGE("key_copy", k_out, 32);
 
   /* c = kpke_encrypt(ek, m, r) */
   if (public_prepared) {
@@ -10887,10 +10891,12 @@ static void mlkem_encaps_derand(const uint8_t *ek,
   mlkem_encaps_seeded(ek, coins, k, c, clen);
 }
 
+/* Absorb z and c directly on all fixed-size paths. */
 #if defined(__clang__)
-/* ML-KEM-768 implicit rejection hashes z[32] || c[1088]. Absorb the two
- * inputs directly so the fixed production API needs no concatenation buffer. */
 static MLKEM_NOINLINE __attribute__((minsize)) void
+#else
+static MLKEM_NOINLINE void
+#endif
 shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
                             uint8_t out[32]) {
   uint64_t st[25] = {0};
@@ -10904,7 +10910,9 @@ shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
 
   const uint8_t *block = c + 104;
   for (int round = 1; round < 8; round++, block += 136) {
+#if defined(__clang__)
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+#endif
     for (int lane = 0; lane < 17; lane++) {
       st[lane] ^= load64_le(block + 8 * lane);
     }
@@ -10920,7 +10928,6 @@ shake256_mlkem768_rejection(const uint8_t z[32], const uint8_t c[1088],
   memcpy(out, st, 32);
   MLKEM_WIPE(st);
 }
-#endif
 
 /* Constant-time helpers for the FIPS 203 check, kept out of line so the
    decapsulation stays small. */
@@ -10952,38 +10959,23 @@ static MLKEM_CT_HELPER void mlkem_ct_select(uint8_t out[32], const uint8_t k[32]
 }
 #undef MLKEM_CT_HELPER
 
-/* kbar = SHAKE-256(z || c), kept out of line so that the constant-time
-   decapsulation stays small. */
-static __attribute__((noinline)) void mlkem_rejection_key(const uint8_t *z,
-                                                          const uint8_t *c,
-                                                          size_t clen,
-                                                          uint8_t out[32]) {
+/* The variable-length internal API also avoids a copy of z and never
+ * allocates a concatenation buffer. The length is public. */
+static MLKEM_NOINLINE void mlkem_rejection_key(const uint8_t *z,
+                                               const uint8_t *c, size_t clen,
+                                               uint8_t out[32]) {
   enum { CT_BYTES = K * ((N * DU) / 8) + (N * DV) / 8 };
-#if defined(__clang__)
   if (clen == (size_t)CT_BYTES) {
     shake256_mlkem768_rejection(z, c, out);
     return;
   }
-#endif
-  {
-    uint8_t stack_tmp[32 + CT_BYTES];
-    size_t tmp_len = 32 + clen;
-    uint8_t *tmp = stack_tmp;
-    if (clen > (size_t)CT_BYTES) {
-      tmp = (uint8_t *)malloc(tmp_len);
-    }
-    if (!tmp) {
-      memset(out, 0, 32);
-      return;
-    }
-    memcpy(tmp, z, 32);
-    memcpy(tmp + 32, c, clen);
-    pq_shake256(out, 32, tmp, tmp_len);
-    mlkem_cleanse(tmp, tmp_len);
-    if (tmp != stack_tmp) {
-      free(tmp);
-    }
-  }
+  keccak_ctx ctx;
+  keccak_init(&ctx, 136);
+  keccak_absorb(&ctx, z, 32);
+  keccak_absorb(&ctx, c, clen);
+  keccak_finalize(&ctx, 0x1f);
+  keccak_squeeze(&ctx, out, 32);
+  MLKEM_WIPE(ctx);
 }
 
 static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
@@ -11150,6 +11142,7 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
     kpke_encrypt(ek_pke, mdash, 32, rdash, 32, cdash, 0);
   }
   MLKEM_WIPE(mdash);
+  MLKEM_WIPE_RANGE("reencryption_coins", ghash + 32, 32);
   /* FIPS 203, Algorithm 18. Compare the full fixed-size ciphertext,
    * derive both candidates and keep the rejection flag internal. */
   {

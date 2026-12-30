@@ -10,7 +10,7 @@ static void check_wipe(const char *name, const void *ptr, size_t len);
 struct wipe_record {
   const char *name;
   size_t length;
-  int seen;
+  int remaining;
 };
 
 static struct wipe_record *expected_wipes;
@@ -25,17 +25,21 @@ static void check_wipe(const char *name, const void *ptr, size_t len) {
     }
   }
   for (struct wipe_record *r = expected_wipes; r->name; r++) {
-    if (strcmp(r->name, name) == 0 && r->length == len) r->seen = 1;
+    if (strcmp(r->name, name) == 0 && r->length == len) {
+      if (--r->remaining < 0) {
+        fprintf(stderr, "unexpected extra cleanup of %s\n", name);
+        exit(1);
+      }
+    }
   }
 }
 
 static void require_wipes(void) {
   for (struct wipe_record *r = expected_wipes; r->name; r++) {
-    if (!r->seen) {
+    if (r->remaining != 0) {
       fprintf(stderr, "missing cleanup of %s (%zu bytes)\n", r->name, r->length);
       exit(1);
     }
-    r->seen = 0;
   }
   expected_wipes = NULL;
 }
@@ -1646,33 +1650,40 @@ static void test_cleanse(void) {
   puts("cleanse cleared the requested ranges and preserved guard bytes");
 }
 
+static void test_rejection_cleanup(void) {
+  static const size_t lengths[] = {0, 103, 104, 105, 1087, 1088, 1089};
+  uint8_t input[32 + 1089], got[32], want[32];
+  for (size_t i = 0; i < sizeof(input); i++) input[i] = (uint8_t)(i * 13 + 7);
+  for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+    size_t len = lengths[i];
+    struct wipe_record fixed[] = {{"st", 25 * sizeof(uint64_t), 1}, {0}};
+    struct wipe_record variable[] = {{"ctx", sizeof(keccak_ctx), 1}, {0}};
+    shake256(input, 32 + len, want, sizeof(want));
+    expected_wipes = len == 1088 ? fixed : variable;
+    mlkem_rejection_key(input, input + 32, len, got);
+    require_wipes();
+    if (memcmp(got, want, sizeof(got)) != 0) {
+      fprintf(stderr, "rejection derivation mismatch at length %zu\n", len);
+      exit(1);
+    }
+  }
+}
+
 static void test_kem_cleanup(void) {
 #if !defined(USE_PQCLEAN_AVX2_BACKEND) && !defined(USE_KYBER_UPSTREAM_AVX2_BACKEND)
   uint8_t coins[64] = {1}, ek[1184], dk[2400], ct[1088], ss[32];
   struct wipe_record keygen[] = {
-    {"domain_seed", 33, 0}, {"ghash", 64, 0}, {"shat", 1536, 0},
-    {"ehat", 1536, 0}, {0}
+    {"domain_seed", 33, 1}, {"ghash", 64, 1}, {"shat", 1536, 1},
+    {"ehat", 1536, 1}, {0}
   };
   struct wipe_record encaps[] = {
-    {"ghash", 64, 0}, {"inbuf", 64, 0}, {"rhat", 1536, 0},
+    {"key_copy", 32, 1}, {"ghash", 64, 1}, {"inbuf", 64, 1}, {"rhat", 1536, 1},
 #if defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
-    {"e1_i8", 768, 0}, {"e2_i8", 256, 0},
+    {"e1_i8", 768, 1}, {"e2_i8", 256, 1},
 #else
-    {"e1", 1536, 0}, {"e2", 512, 0},
+    {"e1", 1536, 1}, {"e2", 512, 1},
 #endif
-    {"u", 1536, 0}, {"v", 512, 0}, {0}
-  };
-  struct wipe_record decaps[] = {
-    {"shat", 1536, 0}, {"w", 512, 0}, {"mdash", 32, 0}, {"ghash", 64, 0},
-    {"cdash", 1088, 0}, {"diff", 4, 0}, {"kbar", 32, 0},
-#if defined(__AVX2__) && !defined(__AVX512F__)
-    {"prepared_rhat", 1536, 0}, {"prepared_e1", 1536, 0}, {"prepared_e2", 512, 0},
-#elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
-    {"rhat", 1536, 0}, {"e1_i8", 768, 0}, {"e2_i8", 256, 0},
-#else
-    {"rhat", 1536, 0}, {"e1", 1536, 0}, {"e2", 512, 0},
-#endif
-    {"u", 1536, 0}, {"v", 512, 0}, {0}
+    {"u", 1536, 1}, {"v", 512, 1}, {0}
   };
   int cached = MLKEM_INTERNAL_CACHES_ENABLED;
   mlkem_set_internal_caches_enabled(0);
@@ -1683,6 +1694,18 @@ static void test_kem_cleanup(void) {
   mlkem_encaps_derand(ek, coins + 32, ss, ct, NULL);
   require_wipes();
   for (int i = 0; i < 2; i++) {
+    struct wipe_record decaps[] = {
+      {"shat", 1536, 1}, {"w", 512, 1}, {"mdash", 32, 1}, {"ghash", 64, 1},
+      {"cdash", 1088, 1}, {"diff", 4, 1}, {"kbar", 32, 1},
+#if defined(__AVX2__) && !defined(__AVX512F__)
+      {"prepared_rhat", 1536, 1}, {"prepared_e1", 1536, 1}, {"prepared_e2", 512, 1},
+#elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
+      {"rhat", 1536, 1}, {"e1_i8", 768, 1}, {"e2_i8", 256, 1},
+#else
+      {"rhat", 1536, 1}, {"e1", 1536, 1}, {"e2", 512, 1},
+#endif
+      {"reencryption_coins", 32, 1}, {"u", 1536, 2}, {"v", 512, 2}, {0}
+    };
     expected_wipes = decaps;
     mlkem_decaps_ct(ct, dk, ss);
     require_wipes();
@@ -1977,6 +2000,7 @@ int main(void) {
   test_recover_message_boundary();
   test_rejection_selection();
   test_cleanse();
+  test_rejection_cleanup();
   test_kem_cleanup();
   test_acvp_vectors();
   test_recover_bits_helpers();
