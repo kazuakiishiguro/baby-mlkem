@@ -132,6 +132,13 @@ BENCH_KECCAK_ITERS ?= 200000
 BENCH_STAGES_ITERS ?= 20000
 CORE_ASM_SRCS =
 CORE_ASM_DEF =
+X86_DECISION_PROFILE := $(shell $(CC) $(CFLAGS) $(ARCH_CFLAGS) -dM -E -x c /dev/null 2>/dev/null | \
+	awk '/__x86_64__/ { x=1 } /__ELF__/ { e=1 } /__LP64__/ { l=1 } /__AVX2__/ { a=1 } \
+	     /__AVX512F__/ { f=1 } END { if (x && e && l && a) print (f ? "avx512" : "avx2") }')
+ifneq ($(X86_DECISION_PROFILE),)
+CORE_ASM_SRCS += mlkem_decide_x86.S
+CORE_ASM_DEF += -DMLKEM_ENABLE_X86_DECISION_ASM
+endif
 CORE_AVX2_INV_MONT_ASM_ENABLED := $(shell $(CC) $(CFLAGS) $(ARCH_CFLAGS) -dM -E -x c /dev/null 2>/dev/null | awk '/__x86_64__/ { x = 1 } /__ELF__/ { e = 1 } /__clang__/ { c = 1 } /__AVX2__/ { a = 1 } /__AVX512F__/ { f = 1 } END { if (x && e && c && a && !f) print "yes" }')
 ifeq ($(CORE_AVX2_INV_MONT_ASM_ENABLED),yes)
 CORE_ASM_SRCS += $(NTT_ROOTS_AVX2_ASM) $(AVX2_SHARED_CONSTANTS_ASM)
@@ -160,7 +167,8 @@ CORE_ASM_OBJS := $(CORE_ASM_SRCS:.S=.o)
 PRODUCT_API_OBJ = baby_mlkem_api.product.o
 PRODUCT_ASM_OBJS := $(patsubst %.S,%.product.o,$(CORE_ASM_SRCS))
 PRODUCT_OBJS := $(PRODUCT_API_OBJ) $(PRODUCT_ASM_OBJS)
-CORE_ASM_CLEAN_OBJS = sha3_256_1184_avx512vl.o keccakf8_matrix_avx512.o \
+CORE_ASM_CLEAN_OBJS = mlkem_decide_x86.o mlkem_decide_x86.product.o \
+	sha3_256_1184_avx512vl.o keccakf8_matrix_avx512.o \
 	ntt_roots_avx2_constants.o ntt_roots_avx2_constants.product.o \
 	avx2_shared_constants.o avx2_shared_constants.product.o
 ifeq ($(origin KYBER_FIPS202_CFLAGS), undefined)
@@ -367,12 +375,24 @@ check-ntt-roots:
 	fi
 
 clean:
-	rm -f $(OBJS) $(CORE_ASM_CLEAN_OBJS) $(TARGETS) $(NORMALIZED_TARGET) $(NORMALIZED_API_OBJ)
+	rm -f $(OBJS) $(CORE_ASM_CLEAN_OBJS) $(TARGETS) $(NORMALIZED_TARGET) $(NORMALIZED_API_OBJ) baby_mlkem768_aarch64_checked.o
 
 test: $(TARGET)
 	./$(TARGET)
 
 product: $(PRODUCT_TARGET)
+
+.PHONY: verify-x86-decision
+verify-x86-decision: $(PRODUCT_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) $(NORMALIZED_TARGET)
+	python3 -B proof/x86/check.py "$(X86_DECISION_PROFILE)" $^
+
+# Recheck the exact machine code on every build of this separate ELF profile.
+.PHONY: product-aarch64-checked test-aarch64-checked
+product-aarch64-checked:
+	python3 -B proof/aarch64/build.py
+
+test-aarch64-checked:
+	python3 -B proof/aarch64/build.py --test
 
 product-size: $(PRODUCT_TARGET)
 	@printf "compiler=%s\n" "$(CC)"

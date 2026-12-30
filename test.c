@@ -1634,6 +1634,31 @@ static void test_rejection_selection(void) {
   puts("implicit rejection selection passed for equality and all 1088 positions");
 }
 
+#if defined(MLKEM_ENABLE_X86_DECISION_ASM)
+/* Cover every ciphertext bit with nonzero, unaligned byte strings. */
+static void test_x86_decision(void) {
+  _Alignas(64) uint8_t a[1089], b[1091], k[33], j[35], out[34];
+  for (size_t i = 0; i < 1088; i++) a[i + 1] = b[i + 3] = (uint8_t)(37 * i + 5);
+  for (size_t i = 0; i < 32; i++) {
+    k[i + 1] = (uint8_t)(13 * i + 7);
+    j[i + 3] = (uint8_t)(19 * i + 3);
+  }
+  for (size_t bit = 0; bit <= 1088 * 8; bit++) {
+    int mismatch = bit < 1088 * 8;
+    if (mismatch) b[3 + bit / 8] ^= (uint8_t)(1u << (bit % 8));
+    memset(out, 0xa5, sizeof(out));
+    mlkem_decide_x86(a + 1, b + 3, k + 1, j + 3, out + 1);
+    if (out[0] != 0xa5 || out[33] != 0xa5 ||
+        memcmp(out + 1, mismatch ? j + 3 : k + 1, 32)) {
+      fprintf(stderr, "x86 decision or output boundary mismatch at bit %zu\n", bit);
+      exit(1);
+    }
+    if (mismatch) b[3 + bit / 8] = a[1 + bit / 8];
+  }
+  puts("x86 decision passed for equality and all 8704 bit positions");
+}
+#endif
+
 static void test_cleanse(void) {
   uint8_t buf[1538];
   static const size_t lengths[] = {0, 1, 32, 33, 64, 128, 200, 512, 1088, 1536};
@@ -1696,7 +1721,10 @@ static void test_kem_cleanup(void) {
   for (int i = 0; i < 2; i++) {
     struct wipe_record decaps[] = {
       {"shat", 1536, 1}, {"w", 512, 1}, {"mdash", 32, 1}, {"ghash", 64, 1},
-      {"cdash", 1088, 1}, {"diff", 4, 1}, {"kbar", 32, 1},
+      {"cdash", 1088, 1}, {"kbar", 32, 1},
+#if !defined(MLKEM_ENABLE_X86_DECISION_ASM)
+      {"diff", 4, 1},
+#endif
 #if defined(__AVX2__) && !defined(__AVX512F__)
       {"prepared_rhat", 1536, 1}, {"prepared_e1", 1536, 1}, {"prepared_e2", 512, 1},
 #elif defined(__AVX2__) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__GNUC__)
@@ -1999,6 +2027,9 @@ int main(void) {
   test_mlkem_fips203_keygen();
   test_recover_message_boundary();
   test_rejection_selection();
+#if defined(MLKEM_ENABLE_X86_DECISION_ASM)
+  test_x86_decision();
+#endif
   test_cleanse();
   test_rejection_cleanup();
   test_kem_cleanup();

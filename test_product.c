@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Include both KEM vectors and the independent key-validation vectors. */
+#include "acvp_mlkem768_vectors.h"
 #define BABY_MLKEM_ACVP_KEY_CHECKS
 #include "acvp_mlkem768_vectors.h"
 
@@ -21,17 +23,48 @@ static int all_zero(const uint8_t *p, size_t len) {
   return 1;
 }
 
+static int read_hex(uint8_t *out, size_t bytes, const char *hex) {
+  if (strlen(hex) != 2 * bytes) return 0;
+  for (size_t j = 0; j < bytes; j++) {
+    unsigned value;
+    if (sscanf(hex + 2 * j, "%2x", &value) != 1) return 0;
+    out[j] = (uint8_t)value;
+  }
+  return 1;
+}
+
+/* Exercise the linked implementation even when the C core is absent. */
+static int check_acvp_kem(void) {
+  uint8_t ek[1184], dk[2400], coins[64], ct[1088], ss[32], expected[2400];
+  for (size_t i = 0; i < sizeof(acvp_keygen_cases) / sizeof(*acvp_keygen_cases); i++) {
+    const char *const *v = acvp_keygen_cases[i];
+    CHECK(read_hex(coins, 32, v[0]) && read_hex(coins + 32, 32, v[1]));
+    baby_mlkem768_keypair_derand(ek, dk, coins);
+    CHECK(read_hex(expected, sizeof(ek), v[2]) && !memcmp(ek, expected, sizeof(ek)));
+    CHECK(read_hex(expected, sizeof(dk), v[3]) && !memcmp(dk, expected, sizeof(dk)));
+  }
+  for (size_t i = 0; i < sizeof(acvp_encaps_cases) / sizeof(*acvp_encaps_cases); i++) {
+    const char *const *v = acvp_encaps_cases[i];
+    CHECK(read_hex(ek, sizeof(ek), v[0]) && read_hex(coins, 32, v[1]));
+    CHECK(baby_mlkem768_encaps_derand_checked(ct, ss, ek, sizeof(ek), coins, 32));
+    CHECK(read_hex(expected, sizeof(ct), v[2]) && !memcmp(ct, expected, sizeof(ct)));
+    CHECK(read_hex(expected, sizeof(ss), v[3]) && !memcmp(ss, expected, sizeof(ss)));
+  }
+  for (size_t i = 0; i < sizeof(acvp_decaps_cases) / sizeof(*acvp_decaps_cases); i++) {
+    const char *const *v = acvp_decaps_cases[i];
+    CHECK(read_hex(dk, sizeof(dk), v[0]) && read_hex(ct, sizeof(ct), v[1]));
+    CHECK(baby_mlkem768_decaps_checked(ss, ct, sizeof(ct), dk, sizeof(dk)));
+    CHECK(read_hex(expected, sizeof(ss), v[2]) && !memcmp(ss, expected, sizeof(ss)));
+  }
+  return 0;
+}
+
 static int check_acvp_keys(const struct acvp_key_check *cases, size_t count,
                            size_t bytes, int (*validate)(const uint8_t *, size_t)) {
   uint8_t key[BABY_MLKEM768_SECRET_KEY_BYTES];
   CHECK(count == 10 && bytes <= sizeof(key));
   for (size_t i = 0; i < count; i++) {
-    CHECK(strlen(cases[i].hex) == 2 * bytes);
-    for (size_t j = 0; j < bytes; j++) {
-      unsigned value;
-      CHECK(sscanf(cases[i].hex + 2 * j, "%2x", &value) == 1);
-      key[j] = (uint8_t)value;
-    }
+    CHECK(read_hex(key, bytes, cases[i].hex));
     int valid = validate(key, bytes);
     baby_mlkem768_clear(key, bytes);
     CHECK(all_zero(key, bytes));
@@ -75,6 +108,7 @@ static int test_validation(void) {
 
 int main(void) {
   CHECK(test_validation() == 0);
+  CHECK(check_acvp_kem() == 0);
   uint8_t keypair_coins[BABY_MLKEM768_KEYPAIR_COINS_BYTES];
   uint8_t encaps_coins[BABY_MLKEM768_ENCAPS_COINS_BYTES];
   uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES];
@@ -173,6 +207,6 @@ int main(void) {
   baby_mlkem768_clear(encaps_coins, sizeof(encaps_coins));
   baby_mlkem768_clear(dk, sizeof(dk));
   baby_mlkem768_clear(invalid_ss, sizeof(invalid_ss));
-  puts("product API: 20 ACVP key checks, 768 coefficient positions and checked KEM passed");
+  puts("product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed");
   return 0;
 }

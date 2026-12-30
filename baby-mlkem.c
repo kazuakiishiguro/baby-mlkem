@@ -10959,6 +10959,15 @@ static MLKEM_CT_HELPER void mlkem_ct_select(uint8_t out[32], const uint8_t k[32]
 }
 #undef MLKEM_CT_HELPER
 
+#if defined(MLKEM_ENABLE_X86_DECISION_ASM)
+/* The fixed-size SIMD product uses a single leaf so that the comparison
+ * result never crosses a function boundary. See proof/x86/Decision.lean. */
+__attribute__((visibility("hidden")))
+void mlkem_decide_x86(const uint8_t c[1088], const uint8_t cdash[1088],
+                      const uint8_t keep[32], const uint8_t reject[32],
+                      uint8_t out[32]);
+#endif
+
 /* The variable-length internal API also avoids a copy of z and never
  * allocates a concatenation buffer. The length is public. */
 static MLKEM_NOINLINE void mlkem_rejection_key(const uint8_t *z,
@@ -11145,6 +11154,14 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
   MLKEM_WIPE_RANGE("reencryption_coins", ghash + 32, 32);
   /* FIPS 203, Algorithm 18. Compare the full fixed-size ciphertext,
    * derive both candidates and keep the rejection flag internal. */
+#if defined(MLKEM_ENABLE_X86_DECISION_ASM)
+  _Static_assert(CT_BYTES == 1088, "x86 decision requires ML-KEM-768");
+  if (clen == (size_t)CT_BYTES) {
+    mlkem_rejection_key(z, c, clen, kbar);
+    mlkem_decide_x86(c, cdash, kdash, kbar, k_out);
+    MLKEM_WIPE(cdash);
+  } else
+#endif
   {
     size_t cmp_len = clen < (size_t)CT_BYTES ? clen : (size_t)CT_BYTES;
     uint32_t diff = mlkem_ct_diff(c, cdash, cmp_len);
@@ -11160,9 +11177,9 @@ static void mlkem_decaps(const uint8_t *c, size_t clen, const uint8_t *dk,
       mlkem_rejection_key(z, c, clen, kbar);
     mlkem_ct_select(k_out, kdash, kbar, mlkem_ct_mask(diff));
     MLKEM_WIPE(diff);
-    MLKEM_WIPE(kbar);
-    MLKEM_WIPE(ghash);
   }
+  MLKEM_WIPE(kbar);
+  MLKEM_WIPE(ghash);
 }
 
 static void mlkem_decaps_ct(const uint8_t *c,

@@ -1,13 +1,15 @@
 # baby-mlkem
 
-An ML-KEM-768 (FIPS 203) implementation written from scratch in one C
-translation unit: `baby-mlkem.c`. No external libraries and no generated code.
+An ML-KEM-768 (FIPS 203) implementation written from scratch. The default
+core in `baby-mlkem.c` needs no external cryptographic library.
 The current x86-64 Clang product builds require `memcpy` and `memset`
 for both AVX-512 and AVX2 in a freestanding image.
 
 **Experimental.** Read the [security checklist](SECURITY.md) before use.
-The full compiled KEM has no constant-time or physical side-channel
-guarantee. Use the [checked API](#using-it) for externally supplied keys.
+Use the [checked API](#using-it) for externally supplied keys. The
+default builds have no whole-binary constant-time guarantee. A separate
+[AArch64 profile](proof/aarch64/README.md) checks instruction and address
+traces under explicit assumptions. Physical side channels remain out of scope.
 
 Compiler flags select the implementation at build time.
 
@@ -25,6 +27,17 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 ## Verified results
 
 ### Security changes (2026-12-30)
+
+The Linux x86-64 AVX2 and AVX-512 products now use a
+[SIMD comparison and key selection function](proof/x86/README.md).
+`make verify-x86-decision` checks its machine code against Lean in the
+product and benchmarks. See the [paired speed and size results](benchmarks/2026-12-30-hardening/README.md#x86-simd-decision).
+
+The regular x86 and AArch64 builds add speculation barriers at selected
+API boundaries. See the [additional Clang hardening flags](SECURITY.md#speculation-barriers-and-machine-code)
+for Linux x86-64-v3. The optional Linux AArch64 object uses the same eight
+functions with a separate assembler implementation and a Lean trace check.
+The external rankings below predate these changes.
 
 The current build adds checked encapsulation and decapsulation, key
 validation and caller-controlled buffer clearing. The new [Lean model](benchmarks/2026-12-13-simd-proof-pilot/README.md#implicit-rejection-and-scalar-arithmetic)
@@ -147,6 +160,11 @@ make check-ntt-roots             # NTT root tables match their generator
 `make product` builds the eight-entry-point artifact (`baby_mlkem768_product.o`)
 and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
 `make bench-keccak` and `make bench-stages` build the cycle benchmarks.
+
+On Linux, `make test-aarch64-checked` builds and tests the optional
+`baby_mlkem768_aarch64_checked.o` with Lean 4.37.0. It uses a native
+AArch64 compiler or a cross toolchain and QEMU. Link exactly one product
+object. See the [build requirements and proof scope](proof/aarch64/README.md).
 
 On Apple Silicon, run the following from the repository root. The optional
 OpenSSL test uses an installed static library with ML-KEM support.

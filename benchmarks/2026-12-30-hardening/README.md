@@ -85,3 +85,56 @@ three AArch64 profiles with GCC under QEMU. Both local sanitizer suites
 passed. The Lean driver checked 150 theorem declarations in 23 modules
 and matched the new decision fixtures with both C compilers. See the
 [security checklist](../../SECURITY.md) for the proof assumptions.
+
+## x86 SIMD decision
+
+The [decision leaf](../../proof/x86/README.md) is part of the ordinary
+eight-function product. Both builds below include the checked API and
+the same API boundary fences. The baseline uses the C comparison and
+selection helpers. The change combines the fixed-size comparison and
+selection in a single SIMD function and derives the rejection key before
+the comparison.
+
+On the Threadripper 7980X with Ubuntu Clang 18.1.3, the median times
+were as follows. Times are nanoseconds per operation, rounded to the
+nearest nanosecond. Changes use the unrounded medians. Size is code plus
+read-only data in the eight-function object.
+
+| Profile | Pairs | Decapsulation before → after | Change | Roundtrip before → after | Change | Bytes before → after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AVX2 comparison flags | 20 | 6,395 → 5,775 | −9.70% | 16,421 → 15,783 | −3.89% | 43,612 → 44,276 |
+| Native AVX-512 | 20 | 4,392 → 4,336 | −1.27% | 12,111 → 12,081 | −0.25% | 54,229 → 54,350 |
+| x86-64-v3 | 40 | 6,377 → 5,746 | −9.90% | 16,356 → 15,742 | −3.75% | 44,164 → 44,828 |
+| x86-64-v4 | 40 | 4,506 → 4,408 | −2.17% | 12,415 → 12,321 | −0.76% | 51,756 → 51,872 |
+
+The [raw pairs](decision.csv) and [executable digests](decision.sha256)
+cover every measured pair. Each session starts with four discarded
+warmup pairs, then alternates baseline first and changed build first
+for 20 pairs. The v3 and v4 rows pool two sessions each. CPU 0 ran
+3,000 iterations per invocation. The columns use the core decapsulation
+and roundtrip metrics. Native roundtrips improved in 13 of 20 pairs.
+Treat small changes as inconclusive. These throughput results on one
+host establish neither timing independence nor a new external ranking.
+
+To reproduce the binaries from the current tree, use the commands below
+with each of the four flag sets. The empty Make variable disables only
+the new decision leaf. The rebuilt baseline matched the original
+pre-change executable digest for v3, v4 and native.
+
+```sh
+flags="-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f"
+# Other profiles use -march=native, -march=x86-64-v3 or -march=x86-64-v4.
+make clean
+make bench-product product-size CC=clang ARCH_CFLAGS="$flags" X86_DECISION_PROFILE=
+cp bench_productc before
+make clean
+make bench-product product-size verify-x86-decision CC=clang ARCH_CFLAGS="$flags"
+cp bench_productc after
+taskset -c 0 ./before 3000
+taskset -c 0 ./after 3000
+```
+
+Both compilers (Clang 18.1.3 and GCC 13.3.0) passed the v3 and v4
+machine-code checks, all 8,704 single-bit input changes and equality,
+the linked product tests and 64 OpenSSL interoperability cases per
+build. The cross-path corpus still matched in all 16 configurations.

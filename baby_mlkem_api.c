@@ -8,11 +8,31 @@
 #endif
 #include "baby-mlkem.c"
 
+/* Stop speculative use of a pointer before the API checks have resolved.
+ * The memory clobber also orders the compiler's accesses. See SECURITY.md
+ * for the CPU requirements and the limits of these boundary barriers. */
+static MLKEM_ALWAYS_INLINE void mlkem_api_barrier(void) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__FILC__)
+#if defined(__x86_64__) || (defined(__i386__) && defined(__SSE2__))
+  __asm__ __volatile__("lfence" ::: "memory");
+#elif defined(__aarch64__)
+#if defined(__ARM_FEATURE_SB)
+  __asm__ __volatile__("sb" ::: "memory");
+#else
+  __asm__ __volatile__("dsb sy\n\tisb" ::: "memory");
+#endif
+#endif
+#endif
+}
+
 /* The size comparison links only the three operations common to all
  * comparators. Normal product builds always include the checked API. */
 #ifndef BABY_MLKEM_BENCHMARK_CORE_ONLY
 void baby_mlkem768_clear(void *buf, size_t len) {
-  if (buf && len) mlkem_cleanse(buf, len);
+  if (buf && len) {
+    mlkem_api_barrier();
+    mlkem_cleanse(buf, len);
+  }
 }
 
 /* Share the modulus check with the checked entry point. */
@@ -21,6 +41,7 @@ __attribute__((minsize))
 #endif
 MLKEM_NOINLINE int baby_mlkem768_validate_ek(const uint8_t *ek, size_t ek_len) {
   if (!ek || ek_len != BABY_MLKEM768_PUBLIC_KEY_BYTES) return 0;
+  mlkem_api_barrier();
 
   /* ByteDecode_12 followed by ByteEncode_12 preserves the input exactly
    * when both unreduced 12-bit fields are below Q. Exclude rho. */
@@ -35,6 +56,7 @@ MLKEM_NOINLINE int baby_mlkem768_validate_ek(const uint8_t *ek, size_t ek_len) {
 
 int baby_mlkem768_validate_dk(const uint8_t *dk, size_t dk_len) {
   if (!dk || dk_len != BABY_MLKEM768_SECRET_KEY_BYTES) return 0;
+  mlkem_api_barrier();
 
   /* dk = dk_PKE || ek || H(ek) || z. Only the embedded ek is hashed. */
   const uint8_t *ek = dk + K * 384;
@@ -77,6 +99,7 @@ void baby_mlkem768_keypair_derand(
     uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES],
     uint8_t dk[BABY_MLKEM768_SECRET_KEY_BYTES],
     const uint8_t coins[BABY_MLKEM768_KEYPAIR_COINS_BYTES]) {
+  mlkem_api_barrier();
   mlkem_keygen_derand(coins, ek, dk);
 }
 
@@ -85,6 +108,7 @@ void baby_mlkem768_encaps_derand(
     uint8_t ss[BABY_MLKEM768_SHARED_SECRET_BYTES],
     const uint8_t ek[BABY_MLKEM768_PUBLIC_KEY_BYTES],
     const uint8_t coins[BABY_MLKEM768_ENCAPS_COINS_BYTES]) {
+  mlkem_api_barrier();
   mlkem_encaps_derand(ek, coins, ss, ct, NULL);
 }
 
@@ -92,5 +116,6 @@ void baby_mlkem768_decaps(
     uint8_t ss[BABY_MLKEM768_SHARED_SECRET_BYTES],
     const uint8_t ct[BABY_MLKEM768_CIPHERTEXT_BYTES],
     const uint8_t dk[BABY_MLKEM768_SECRET_KEY_BYTES]) {
+  mlkem_api_barrier();
   mlkem_decaps_ct(ct, dk, ss);
 }

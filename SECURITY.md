@@ -1,10 +1,12 @@
 # ML-KEM-768 security checklist
 
-**Status 2026-12-30. Experimental.** The native C implementation has targeted
-timing countermeasures and explicit buffer cleanup. The evidence does not
-establish constant-time execution of a complete binary, equivalence to every
-comparator, or FIPS validation. Use a reviewed implementation with evidence
-for your target for production keys.
+**Status 2026-12-30. Experimental.** The regular C builds have targeted
+timing countermeasures and explicit buffer cleanup. The optional
+[AArch64 ELF build](proof/aarch64/README.md) checks the code of all eight
+functions against a restricted trace model. Neither profile establishes
+hardware timing independence, equivalence to every comparator or FIPS
+validation. Use a reviewed implementation with evidence for your target
+for production keys.
 
 ## Scope and assumptions
 
@@ -21,6 +23,68 @@ message, candidate secrets, recomputed ciphertext and rejection flag as
 secret. Matrix sampling may depend on the public matrix seed. A
 [compiler memory barrier](https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html)
 constrains optimization. It provides no processor speculation fence.
+
+## SIMD decision in the regular x86-64 product
+
+On LP64 x86-64 ELF targets with AVX2, the Makefile links
+[`mlkem_decide_x86`](mlkem_decide_x86.S) into the product, benchmark and
+core tests. This fixed-size function compares all 1,088 ciphertext bytes
+and selects the 32-byte result. Both candidate keys have already been
+derived. The comparison flag stays inside the function. It clears the
+data registers it used before returning. Direct C-only builds, variable
+lengths and other architectures retain the C implementation.
+
+`make verify-x86-decision` checks the exact function bytes in the regular
+product, the size comparison object and both linked executables. The
+[Lean proof](proof/x86/README.md) covers the output, the instruction and
+address sequence, access bounds and final register values in a restricted
+machine model. The trusted encoding and instruction semantics, caller,
+candidate derivation, instruction latency and speculation remain separate
+obligations. The proof covers this function within the fast path.
+
+## Speculation barriers and machine code
+
+In regular GCC and Clang builds, the [public API](baby_mlkem_api.c) fences
+the first key read after pointer and length checks, the start of the three
+fixed-size operations and the caller-buffer clear after its guards. Checked
+wrappers use these functions on their success and error paths.
+
+- x86-64 and SSE2-enabled i386 use `LFENCE` with a compiler memory clobber.
+  This requires [serializing LFENCE behavior](https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/technical-documentation/analyzing-bounds-check-bypass-vulnerabilities.html).
+  Check the processor and OS configuration against the
+  [AMD guidance](https://www.amd.com/content/dam/amd/en/documents/resources/software-techniques-for-managing-speculation.pdf)
+  on dispatch serialization.
+- AArch64 uses `SB` when the compiler defines `__ARM_FEATURE_SB` and
+  otherwise `DSB SY` followed by `ISB`. See
+  [Arm's guidance on speculation barriers](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Security%20Update%2008%20June%202020/Straight-line_Speculation-v1.0.pdf).
+- The helper is empty on other architectures, on Fil-C and on unsupported
+  compilers. The [Linux CI check](scripts/check_api_barriers.py) checks for
+  emitted barriers in the six underlying functions. It establishes neither
+  dominance over all accesses nor coverage of internal branches.
+
+For additional compiler hardening on Linux x86-64-v3, CI also exercises
+[LLVM speculative load hardening](https://llvm.org/docs/SpeculativeLoadHardening.html)
+and the [Clang straight-line speculation option](https://clang.llvm.org/docs/ClangCommandLineReference.html#cmdoption-clang-mharden-sls).
+The flags apply to compiler-generated code. Inline assembly, external
+functions such as `memcpy` and the caller need their own review. The
+linked tests check functional compatibility. They provide no speculative
+constant-time proof. This configuration can have a performance cost.
+
+```sh
+make clean
+make test-product CC=clang \
+  ARCH_CFLAGS="-march=x86-64-v3 -mspeculative-load-hardening -mharden-sls=all"
+python3 -B scripts/check_api_barriers.py
+```
+
+The separate `make test-aarch64-checked` target checks a pinned 302,820-byte
+instruction stream. Lean proves equality of PC and address traces for
+arbitrary hidden data given equal public registers and equal releases at
+two kinds of comparison sites. It also verifies barrier placement on direct
+branch successors and straight-line continuations. The release policy,
+decoder, hardware assumptions and exact artifact are described in the
+[profile notes](proof/aarch64/README.md). The following C controls and
+SIMD proof results refer to the regular implementation.
 
 ## Input validation
 
@@ -46,8 +110,8 @@ storage remain caller obligations.
 
 | Control | Implementation | Evidence and limits |
 | --- | --- | --- |
-| Full ciphertext comparison | `mlkem_ct_diff` accumulates XOR differences across all 1,088 bytes. | The C test covers equality and a mismatch at every position. Lean proves the zero condition and the index sequence for arbitrary lengths. |
-| Implicit rejection | Always derive both candidates, including SHAKE256 of `z || c`. Select 32 bytes with separate compiler barriers on the two masks. Return no validity flag. | [FIPS 203 §6.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf). The linked API tests use independently calculated SHA3 and SHAKE values for both outcomes and repeat the valid call after rejection. |
+| Full ciphertext comparison | The x86 SIMD function accumulates 34 or 17 vector differences. The C fallback uses `mlkem_ct_diff`. | The tests cover every byte in C and every bit in the SIMD function. Lean proves the zero condition and the index sequences. |
+| Implicit rejection | Always derive both candidates, including SHAKE256 of `z || c`. Select 32 bytes using vector masks on x86 or two compiler barriers in C. Return no validity flag. | [FIPS 203 §6.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf). The linked API tests use independently calculated SHA3 and SHAKE values for both outcomes and repeat the valid call after rejection. |
 | Scalar arithmetic | Mask the message addend, use unsigned correction for modular addition and subtraction, and combine both recovery comparisons with bitwise AND. | Lean checks the corrections for canonical coefficients and the bit mask for both bit values. C tests check recovery for all 3,329 canonical inputs. |
 | Key retention | Always decode the private polynomial vector and clear it after use. The public API disables internal caches even when compiled directly. | The internal test harness can still cache public data. The default scratch space is shared between calls. |
 | Intermediate data | `mlkem_cleanse` uses zero stores with a compiler barrier on supported GCC and Clang builds and volatile byte stores on the fallback path. | [FIPS 203 §3.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf) calls for destruction as soon as data is no longer needed. The implementation targets named buffers. Complete removal of every copy remains unverified. |
@@ -96,11 +160,17 @@ identify the speed comparison. Its results provide no security rating.
 | [OpenSSL](https://github.com/openssl/openssl/blob/9f08dad1be856454f2f0efa69ea1defeea26d00f/crypto/ml_kem/ml_kem.c) and [wolfSSL](https://www.wolfssl.com/documentation/manuals/wolfssl/group__ML__KEM.html) | OpenSSL clears intermediate buffers. wolfSSL exposes key destruction for its key objects. | Named intermediate buffers are cleared. The caller can clear serialized keys with `baby_mlkem768_clear`. |
 | [libcrux 0.0.13](https://docs.rs/crate/libcrux-ml-kem/0.0.13/source/README.md) | Intermediate and key cleanup, optional compile-time secret-independence checks for portable ring operations | Partial cleanup coverage. No corresponding type-system check. |
 | [liboqs](https://openquantumsafe.org/liboqs/algorithms/kem/ml-kem.html), [Botan](https://botan.randombit.net/handbook/side_channels.html) and [BoringSSL](https://boringssl.googlesource.com/boringssl/+/HEAD/crypto/fipsmodule/mlkem/mlkem.cc.inc) | Backend-specific test reporting, runtime secret-data checks or annotations | No equivalent evidence across the local product builds. |
-| [mlkem-native](https://github.com/pq-code-package/mlkem-native#security) | HOL Light object-code proofs for AArch64 and x86-64 assembly, including control flow, addresses and variable-latency instructions | Open. The local proofs cover selected models. |
-| [libjade](https://github.com/formosa-crypto/formosa-libjade/blob/main/docs/assurance.md#ct-and-sct) | Jasmin checks for constant time and speculative constant time on the covered entry points | Open. The local model excludes speculation. |
+| [mlkem-native](https://github.com/pq-code-package/mlkem-native#security) | HOL Light object-code proofs for AArch64 and x86-64 assembly, including control flow, addresses and variable-latency instructions | A restricted PC and address proof covers the separate AArch64 artifact. Instruction latency and ISA correspondence remain assumptions. |
+| [libjade](https://github.com/formosa-crypto/formosa-libjade/blob/main/docs/assurance.md#ct-and-sct) | Jasmin checks for constant time and speculative constant time on the covered entry points | Regular API barriers and a direct-edge barrier proof for the separate AArch64 artifact. Full speculative constant time remains open. |
 
-## Outstanding assurance requirements
+## Assurance checklist
 
+- [x] Bind the fixed-size AVX2 and AVX-512 comparison and key selection
+  proof to machine code in the regular x86-64 product and benchmarks.
+- [x] Check the restricted trace policy and direct-edge barriers for all
+  eight functions of a pinned, independently linkable Linux AArch64 object.
+- [x] Compare those bytes with the linked API, thread and corpus executables
+  and run the linked KEM and validation vectors.
 - [ ] Establish secret-independent branches, addresses and instruction latency
   for the entire shipped path on each supported target and compiler profile,
   including linked code and assembly. Record the artifact and assumptions.

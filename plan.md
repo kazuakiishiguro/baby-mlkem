@@ -10,8 +10,14 @@ practice.
 
 Track the [implemented controls and open requirements](SECURITY.md) for the
 public API. The [December 30 results](benchmarks/2026-12-30-hardening/README.md)
-cover functional behavior and local costs. Full target-level timing assurance
-and speculative execution remain open. Refresh the external performance
+cover functional behavior and local costs. The [x86-64 decision proof](proof/x86/README.md)
+covers the comparison and key selection in the actual AVX2 and AVX-512
+products. Candidate derivation and the surrounding caller remain open.
+The separate [Linux AArch64
+profile](proof/aarch64/README.md) checks all eight functions against a
+restricted trace model and verifies barrier placement on direct edges.
+Full target-level timing assurance and broader speculation guarantees
+remain open. Refresh the external performance
 and size comparisons for the hardened artifact before claiming a ranking.
 
 ## Results and open work for v1.0.9

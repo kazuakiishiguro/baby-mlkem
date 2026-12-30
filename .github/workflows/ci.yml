@@ -41,6 +41,7 @@ jobs:
         run: make clean && make test test-product CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
       - name: Check the full API and the three-operation size comparison
         run: |
+          python3 -B scripts/check_api_barriers.py
           make baby_mlkem768_benchmark.o CC=${{ matrix.compiler }} ARCH_CFLAGS="${{ steps.arch.outputs.flags }}"
           count_api() {
             nm -g --defined-only "$1" | awk '$3 ~ /^baby_mlkem768_/ { n++ } END { print n + 0 }'
@@ -79,6 +80,8 @@ jobs:
           fi
       - name: Check vectors, product, backend and corpus
         run: ./scripts/verify_arm64.sh "${{ matrix.profile }}"
+      - name: Check product API boundary barriers
+        run: python3 -B scripts/check_api_barriers.py
       - name: Check ARM64 Lean proofs and native C traces
         if: matrix.profile == 'native'
         run: |
@@ -94,6 +97,7 @@ jobs:
           # Lean also ships a clang binary. Keep the compiler used for the product.
           host_cc=$(command -v "$CC")
           CC="$host_cc" PATH="$RUNNER_TEMP/lean/bin:$PATH" ./scripts/verify_simd_proofs.sh --neon-only
+          AARCH64_CC="$host_cc" PATH="$RUNNER_TEMP/lean/bin:$PATH" make test-aarch64-checked
 
   product:
     name: product artifact
@@ -119,6 +123,14 @@ jobs:
         run: make clean && make product CC=clang && ./scripts/measure_product_size.sh
       - name: Concurrent calls
         run: make clean && ./scripts/verify_thread_safety.sh
+      - name: Test Clang speculative load hardening on x86-64-v3
+        run: |
+          make clean
+          make test-product bench-product CC=clang \
+            ARCH_CFLAGS="-march=x86-64-v3 -mspeculative-load-hardening -mharden-sls=all"
+          python3 -B scripts/check_api_barriers.py
+          ./bench_productc --emit-corpus > "$RUNNER_TEMP/slh.bin"
+          echo "e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  $RUNNER_TEMP/slh.bin" | sha256sum -c -
 
   sanitizers:
     name: sanitizers and fuzzing
@@ -146,6 +158,14 @@ jobs:
           elan toolchain install "$(cat benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain)"
       - name: Check generated factors, Lean theorems and C traces
         run: ./scripts/verify_simd_proofs.sh
+      - name: Check the product and benchmark decision code against Lean
+        run: |
+          for cc in clang gcc; do
+            for arch in x86-64-v3 x86-64-v4; do
+              make -s clean
+              make -s -j3 verify-x86-decision CC="$cc" ARCH_CFLAGS="-march=$arch"
+            done
+          done
 
   asm-patterns:
     name: butterfly instruction patterns
