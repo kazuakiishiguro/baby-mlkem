@@ -4132,3 +4132,12 @@
 - Cost: decaps 4,151 -> 4,217 ns and roundtrip 11,807 -> 11,863 ns (+0.5 %) on
   the desktop core; `test_timing.c` still reports t = -0.58 and -0.76, and the
   correctness vectors pass in all three profiles.
+
+## 2026-12-29 x86-64 regression check after the ARM64 changes
+
+- Compared `d9e9cd5` with v1.0.9 on a Threadripper 7980X. Across 40
+  alternating pairs per profile, both roundtrip speedup intervals included
+  1. Primary product sizes stayed at 51,201 bytes for native and 41,776
+  for AVX2. See the [measurements and gate logs](benchmarks/2026-12-29-x86-regression/README.md).
+- Both native strict stages and all 44 AVX2 operation checks passed.
+  The product code is unchanged by the new Lean proofs and trace checks.

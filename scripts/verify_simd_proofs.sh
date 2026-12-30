@@ -86,6 +86,11 @@ check_module InverseLanes inverse_fused_wiring inverse_fused_correct \
 check_module InverseNTT inverse_factors_ok inverse_sites inverse_barrett inverse_bounds \
   inverse_no_wrap inverse_lane inverse_invariant inverse_scale inverse_final_lane \
   inverse_before_final_eq inverse_final_sites inverse_correct
+check_module InverseFinish finish_reductions finish_add inverse_add_correct \
+  inverse_add2_correct inverse_sub_correct message_mask_ok message_sites \
+  message_lane_ok inverse_message_correct
+check_module CiphertextEncoding compress_lanes pack4_ok d4_sites encode4_correct \
+  pack10_ok d10_sites encode10_correct inverse_encode10_correct inverse_encode4_correct
 check_module InPlace vector_partition same_owner block_invariant in_place_layer \
   in_place_stages finish_prefix in_place_correct
 check_module BufferSpans head_byte_spans tail_byte_spans final_byte_spans \
@@ -112,6 +117,6 @@ for cc in clang gcc; do
            "$root/ntt_roots_avx2_constants.S" "$root/avx2_shared_constants.S")
   fi
   "$cc" "${flags[@]}" "$root/scripts/check_inverse_ntt.c" "${extra[@]}" -o inverse
-  awk -v cc="$cc" '$1 == cc {print $2,$3,$4,$5,$6}' inverse.txt | ./inverse
+  awk -v cc="$cc" '$1 == cc {$1 = ""; print}' inverse.txt | ./inverse
 done
 echo 'simd_proofs_verified=1'

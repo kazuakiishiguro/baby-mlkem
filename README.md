@@ -20,6 +20,14 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ## Verified results
 
+### x86-64 regression check (2026-12-29)
+
+In a [direct comparison with v1.0.9](benchmarks/2026-12-29-x86-regression/README.md),
+the roundtrip speedup intervals included 1 for both native and AVX2 on
+the Threadripper 7980X. Code plus read-only data stayed at 51,201 and
+41,776 bytes respectively. Both stages of the native strict check passed.
+The AVX2 run passed all 44 operation checks against the pinned sources.
+
 ### Apple Silicon (2026-12-25)
 
 On one arm64 Mac, the native product reduced median roundtrip time from
@@ -356,7 +364,10 @@ covers the fused lane permutations, both reduction schedules and final
 scaling. For canonical inputs the AVX2 inverse model produces the same
 canonical coefficients as the scalar reference. CI compares the signed
 sixth-stage and canonical seventh-stage results with GCC and Clang on
-twelve fixtures. Full binary equivalence remains outside the proof. Run
+twelve fixtures. The [fused addition and encoding proofs](benchmarks/2026-12-13-simd-proof-pilot/README.md#fused-additions-and-ciphertext-encoding)
+extend the result through canonical noise addition, message addition and
+every d10 and d4 output byte. CI compares the compiled routines with Lean
+on the same fixtures. Full binary equivalence remains outside the proof. Run
 `./scripts/verify_simd_proofs.sh` on an AVX2 host
 with the pinned Lean toolchain. A separate disassembly check records
 instruction subsequences in the AVX2 product and the 32-bit benchmark.

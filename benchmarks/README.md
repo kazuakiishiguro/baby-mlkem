@@ -8,6 +8,7 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
+| [`2026-12-29-x86-regression/`](2026-12-29-x86-regression/README.md) | Direct comparison with v1.0.9, native gates, AVX2 timings and extended inverse proofs |
 | [`2026-12-25-arm-tuning/`](2026-12-25-arm-tuning/README.md) | ARM64 tuning, direct comparison with 0fcb340 and two runs against three native libraries |
 | [`2026-12-25-arm-comparison/`](2026-12-25-arm-comparison/README.md) | Apple Silicon comparisons and interoperability with mlkem-native, liboqs and PQClean |
 | [`2026-12-25-apple-arm64/`](2026-12-25-apple-arm64/README.md) | Apple Silicon scalar, NEON and SHA3 profiles, OpenSSL interoperability and timings |

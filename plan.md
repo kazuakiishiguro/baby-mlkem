@@ -17,10 +17,13 @@ passed all 44 checks. In five longer comparisons with a loaded OpenSSL
 key, every confidence interval for encapsulation included 1. Keep the
 two key policies separate and repeat the measurements on other CPUs.
 
-The [inverse NTT proof](benchmarks/2026-12-13-simd-proof-pilot/README.md#seven-stage-inverse-transform)
-covers both AVX2 compiler schedules for canonical inputs. The next steps
-are to extend the inverse model to the fused additions and encoders and
-to verify the packed polynomial products used by encapsulation.
+The [December 29 regression check](benchmarks/2026-12-29-x86-regression/README.md)
+found no measurable roundtrip slowdown against v1.0.9 on the same host.
+The [inverse NTT proof](benchmarks/2026-12-13-simd-proof-pilot/README.md#fused-additions-and-ciphertext-encoding)
+now covers both AVX2 compiler schedules through the fused additions and
+d10 and d4 ciphertext encoding for canonical inputs. The next proof task
+is to verify the packed polynomial products used by encapsulation and
+connect their output bounds to the inverse model.
 
 ## AVX2 forward NTT verification after v1.0.7
 

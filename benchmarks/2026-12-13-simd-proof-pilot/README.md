@@ -286,6 +286,40 @@ and 128 with roots 127 down to 1. Each pair produces `a + b` and
   produce the canonical scalar result at every position for every
   256-coefficient input in [0, 3328].
 
+### Fused additions and ciphertext encoding
+
+[`InverseFinish.lean`](InverseFinish.lean) starts with the output of
+`inverse_correct`. For canonical addends, the single-add path reaches
+at most 6656 and needs one masked subtraction. The two-add path reaches
+9984 and uses signed Barrett reduction, as does subtraction from a
+canonical minuend. The model checks both sign corrections on all 65,536
+words and proves that the additions and subtraction do not wrap.
+
+For a 32-byte message, GCC adds the message contribution to the noise
+first. Clang combines the scaled coefficient, noise and message before
+two masked subtractions. The largest sum is 3328 + 3328 + 1665 = 8321.
+The proofs check the GCC source bit indices and the Clang little-endian
+word offsets and masks, including the sign bit. Both paths yield the same
+scalar sum modulo 3329 at every coefficient.
+
+[`CiphertextEncoding.lean`](CiphertextEncoding.lean) checks the vector
+compression formulas against `floor((2^d x + 1664) / 3329) mod 2^d` for
+every canonical coefficient. The byte models trace stores back through
+the register permutations to their source coefficients.
+
+- `inverse_encode10_correct` covers all 320 bytes of each u polynomial.
+  Four 10-bit inputs form a 40-bit field. The shuffle and blend must
+  select the right five bytes, including the final four-byte store in
+  each 20-byte block.
+- `inverse_encode4_correct` covers all 128 bytes of v. It checks the
+  fused 32-word and separate 64-word layouts. The even coefficient
+  supplies the low nibble of each byte.
+
+Both theorems quantify over arbitrary canonical inverse inputs and noise
+polynomials. The reference uses the scalar inverse, integer addition and
+rounding, then concatenates the compressed values least significant bits
+first. The origin of the input polynomials is outside these theorems.
+
 ### Connecting the inverse model to C
 
 `scripts/verify_inverse_factors.py` instruments a temporary source copy
@@ -303,11 +337,15 @@ outputs after level seven. `scripts/check_inverse_ntt.c` runs the original
 C functions on these inputs and checks all 6,144 values per compiler.
 The inputs cover zero, 3328, alternating extremes, a ramp, two endpoint
 impulses and six polynomials with varying coefficients.
+The same fixtures check another 9,216 words from single addition, double
+addition and subtraction, plus 3,840 d10 bytes and 1,536 d4 bytes per
+compiler. The all-ones message reaches the 8321 upper bound. Clang also
+runs the shared d10 wrapper on four groups of three polynomials.
 
 ## Proof inventory
 
-The full driver compiles nineteen proof modules and two generated factor modules
-in a clean directory. It checks 111 theorem declarations for unfinished proofs.
+The full driver compiles 21 proof modules and two generated factor modules
+in a clean directory. It checks 129 theorem declarations for unfinished proofs.
 
 | File | Main checks |
 |---|---|
@@ -327,17 +365,19 @@ in a clean directory. It checks 111 theorem declarations for unfinished proofs.
 | `ForwardNTT.lean` | Seven-stage bounds, exact sums and differences, schedule checks and final equality with the scalar model |
 | `InverseLanes.lean` | Fused 32-word wiring and compiler-specific schedules through level six |
 | `InverseNTT.lean` | Both reduction schedules, signed bounds, final scaled products and equality with the scalar inverse model |
+| `InverseFinish.lean` | Single and double addition, subtraction, message indices and both message addition schedules |
+| `CiphertextEncoding.lean` | d4 and d10 compression, packing and byte equality after the inverse transform |
 | `InPlace.lean` | In-place vector updates and final normalization agree with the scalar model in both product layouts |
 | `BufferSpans.lean` | Byte coverage, contiguous access widths, disjointness and 64-bit address bounds |
 | `AsmShape.lean` | M4b. Subsequence specification, prefix theorem, interleaving, symbol separation and shift examples |
 
 ## Verification boundary
 
-The AVX2 seven-stage theorems concern the forward and standalone inverse
-models on canonical inputs. The in-place buffer proof applies to the forward
-transform. The inverse proof assumes valid buffers and the modeled intrinsic
-semantics. The specialized fused add, subtract and encoding routines and the
-AVX-512 paths are outside these theorems. The exhaustive
+The AVX2 seven-stage theorems assume canonical inputs. The in-place buffer
+proof applies to the forward transform. The inverse and encoding models
+assume valid buffers and the stated intrinsic semantics. Packed polynomial
+products, message recovery, C pointer aliasing and AVX-512 are outside
+the inverse and encoding proofs. The exhaustive
 `native_decide` results trust Lean's native evaluation machinery. The table
 parser, syntax tree checker, LLVM IR interpreter, C instrumentation,
 compilers and disassembler are outside the Lean proofs. The byte model
