@@ -1,0 +1,55 @@
+[strict-1/2] verify against current comparator checkouts
+benchmark_reports=<temporary directory>
+running verification suite... (attempt 1/2)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=1 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.345350x    1.000x       pass
+kyber_upstream_avx2_fair     1.336158x    1.000x       pass
+mlkem_native                 1.308943x    1.000x       pass
+pqclean_avx2                 1.834602x    1.000x       pass
+liboqs                       1.703111x    1.000x       pass
+boringssl                    2.409576x    1.000x       pass
+libcrux_rust                 1.846962x    1.000x       pass
+libjade_mlkem768_avx2        1.571683x    1.000x       pass
+botan_mlkem                  3.964780x    1.000x       pass
+openssl_mlkem                2.190783x    1.000x       pass
+wolfssl_mlkem                1.905932x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=12278.26
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+[strict-2/2] verify against latest comparator updates
+benchmark_reports=<temporary directory>
+running verification suite... (attempt 1/3)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=2 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.412181x    1.000x       pass
+kyber_upstream_avx2_fair     1.373284x    1.000x       pass
+mlkem_native                 1.349129x    1.000x       pass
+pqclean_avx2                 1.745025x    1.000x       pass
+liboqs                       1.593777x    1.000x       pass
+boringssl                    2.446187x    1.000x       pass
+libcrux_rust                 1.835239x    1.000x       pass
+libjade_mlkem768_avx2        1.565891x    1.000x       pass
+botan_mlkem                  3.940286x    1.000x       pass
+openssl_mlkem                2.127229x    1.000x       pass
+wolfssl_mlkem                1.836635x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=11964.32
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)
+
+verify_world_fastest_strict=PASS

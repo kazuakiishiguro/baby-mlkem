@@ -85,9 +85,10 @@ build_core_profile() {
 
   clean_all
   "$MAKE_BIN" -s -j"$JOBS" CC="$compiler" AVX2_BACKEND=core \
-    ARCH_CFLAGS="$flags" bench bench-product
+    ARCH_CFLAGS="$flags" bench bench-product bench-checked
   emit_and_compare "core-$compiler-$profile" ./benchc
   emit_and_compare "product-$compiler-$profile" ./bench_productc
+  emit_and_compare "checked-$compiler-$profile" ./bench_checkedc
 }
 
 build_vendor_backend() {
@@ -111,8 +112,8 @@ for compiler in clang gcc; do
   build_vendor_backend "$compiler" pqclean
 done
 
-[[ "$verified" -eq 16 ]] || {
-  echo "verified $verified corpus files, expected 16" >&2
+[[ "$verified" -eq 22 ]] || {
+  echo "verified $verified corpus files, expected 22" >&2
   exit 1
 }
 

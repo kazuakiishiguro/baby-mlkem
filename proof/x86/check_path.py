@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Check both final links. Optionally publish a separately fenced SIMD object."""
+"""Check the API test and both benchmarks. Optionally publish a fenced SIMD object."""
 import hashlib
 import os
 from pathlib import Path
@@ -13,6 +13,11 @@ from check import HERE, PILOT, output, require
 from path_model import certificate, regions
 
 CORPUS = "e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67"
+LINKS = {
+    "product_testc": "test_product.o",
+    "bench_productc": "bench_product.o",
+    "bench_checkedc": "bench_checked.o",
+}
 
 
 def verify(profile, work, obj, compiler, inputs, name):
@@ -50,19 +55,20 @@ def main():
             subprocess.run(["make", "-s", "-f", HERE/"fenced.mk", "assemble-fenced",
                             "work=" + tmp, "CC=" + compiler[0]], check=True, env=env)
             obj = work/"fenced.o"
-        for inputs, name in (("test_product.o", "product_testc"), ("bench_product.o", "bench_productc")):
+        for name, inputs in LINKS.items():
             verify(profile, work, obj, compiler, inputs, name)
         if mode == "test":
             subprocess.run([work/"product_testc"], check=True)
-            corpus = subprocess.check_output([work/"bench_productc", "--emit-corpus"])
-            require(len(corpus) == 381228 and hashlib.sha256(corpus).hexdigest() == CORPUS,
-                    "unexpected fenced corpus")
-            print(f"fenced_corpus=PASS bytes={len(corpus)}")
+            for name in ("bench_productc", "bench_checkedc"):
+                corpus = subprocess.check_output([work/name, "--emit-corpus"])
+                require(len(corpus) == 381228 and hashlib.sha256(corpus).hexdigest() == CORPUS,
+                        f"unexpected fenced corpus for {name}")
+                print(f"fenced_corpus=PASS bytes={len(corpus)} file={name}")
         digest = hashlib.sha256(obj.read_bytes()).hexdigest()
         dest = Path(".verify-work/x86")/profile/digest
         dest.mkdir(parents=True, exist_ok=True)
         for file in work.iterdir():
-            if file.suffix in (".cert", ".policy") or file.name in ("bench_productc", "product_testc"):
+            if file.suffix in (".cert", ".policy") or file.name in LINKS:
                 shutil.copy2(file, dest/file.name)
         if profile == "fenced":
             shutil.copy2(obj, "baby_mlkem768_x86_fenced.o")

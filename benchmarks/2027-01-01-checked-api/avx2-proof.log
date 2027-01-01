@@ -1,0 +1,86 @@
+Original:  This is a demonstration message.
+Decrypted: This is a demonstration message.
+recover_message: all 3329 coefficients match Compress_1
+implicit rejection selection passed for equality and all 1088 positions
+x86 decision passed for equality and all 8704 bit positions
+cleanse cleared the requested ranges and preserved guard bytes
+keygen, encapsulation and both decapsulation cases cleared scratch
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+OK
+compiler=clang
+arch_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+artifact=./baby_mlkem768_product.o
+artifact_sha256=b3f50e9a2c77d571012fe4a0e22a67902189e48abe122434ab0c0804312347b2
+artifact_file_bytes=73112
+required_symbols=baby_mlkem768_keypair_derand baby_mlkem768_encaps_derand baby_mlkem768_decaps
+undefined_symbol_count=2
+code_bytes=38768
+readonly_data_bytes=5508
+unwind_bytes=0
+exception_table_bytes=0
+primary_bytes=44276
+initialized_writable_bytes=0
+zero_fill_bytes=26596
+writable_bytes=26596
+max_stack_bytes=unmeasured
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+product_testc sha256=28f9cc3f670a8c0dd1fa3e0a0f914dd25d0574d4c3e2c1c93085b8fe07815fb6
+baby_mlkem768_product.o decision_sha256=6ab61794415077bb4200d5c9efd945a4bc38e5d9c53e120beb262f1c0d4bbf9b
+product_testc decision_sha256=6ab61794415077bb4200d5c9efd945a4bc38e5d9c53e120beb262f1c0d4bbf9b
+bench_productc decision_sha256=6ab61794415077bb4200d5c9efd945a4bc38e5d9c53e120beb262f1c0d4bbf9b
+bench_checkedc decision_sha256=6ab61794415077bb4200d5c9efd945a4bc38e5d9c53e120beb262f1c0d4bbf9b
+baby_mlkem768_benchmark.o decision_sha256=6ab61794415077bb4200d5c9efd945a4bc38e5d9c53e120beb262f1c0d4bbf9b
+baby_mlkem768_product.o hash_certificate_sha256=32eb45ae50d6783116fa04050adac5f55cd43f800831546491490345a5bb49f0
+functions=8 instructions=6891 public_postconditions=29 constant_loads=8 matrix_sources=0 matrix_inputs=0 leaf_calls=9 derived_stack_words=3 transfers=297 fences=11 prefix_sites=128
+product_testc hash_certificate_sha256=32eb45ae50d6783116fa04050adac5f55cd43f800831546491490345a5bb49f0
+bench_productc hash_certificate_sha256=32eb45ae50d6783116fa04050adac5f55cd43f800831546491490345a5bb49f0
+bench_checkedc hash_certificate_sha256=32eb45ae50d6783116fa04050adac5f55cd43f800831546491490345a5bb49f0
+product_testc sha256=4111fd8eca95c9a8cdb75465c19c1f7fa38d3d8d1b59b8386f0743bfc8d6973c
+baby_mlkem768_benchmark.o hash_certificate_sha256=32eb45ae50d6783116fa04050adac5f55cd43f800831546491490345a5bb49f0
+functions=8 instructions=7346 public_postconditions=29 constant_loads=8 matrix_sources=0 matrix_inputs=0 leaf_calls=9 derived_stack_words=3 transfers=297 fences=455 prefix_sites=8
+trace_certificate=PASS profile=regular instructions=6891
+bench_productc sha256=60a89b0aae093e9fab96130334046b89ac33c551b762237eac96d3256e0dd66b
+functions=8 instructions=6891 public_postconditions=29 constant_loads=8 matrix_sources=0 matrix_inputs=0 leaf_calls=9 derived_stack_words=3 transfers=297 fences=11 prefix_sites=128
+'X86Decision.accepted_leaf' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Decision.scrubbed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Decision.accesses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Decision.block_partition' depends on axioms: [propext]
+decision_text=avx2 bytes=719 file=baby_mlkem768_product.o
+decision_text=avx2 bytes=719 file=product_testc
+decision_text=avx2 bytes=719 file=bench_productc
+decision_text=avx2 bytes=719 file=bench_checkedc
+decision_text=avx2 bytes=719 file=baby_mlkem768_benchmark.o
+trace_certificate=PASS profile=fenced instructions=7346
+bench_productc sha256=5168a025d46c7218e7414bcc72e95eab93779e2df4fc4d3f7b5586c24d720a30
+functions=8 instructions=7346 public_postconditions=29 constant_loads=8 matrix_sources=0 matrix_inputs=0 leaf_calls=9 derived_stack_words=3 transfers=297 fences=455 prefix_sites=8
+trace_certificate=PASS profile=regular instructions=6891
+bench_checkedc sha256=601e6648dffdc1ac66ef9a18aac1d1dea8db512f75c4eeab6df7c87ade971054
+functions=8 instructions=6891 public_postconditions=29 constant_loads=8 matrix_sources=0 matrix_inputs=0 leaf_calls=9 derived_stack_words=3 transfers=297 fences=11 prefix_sites=128
+trace_certificate=PASS profile=fenced instructions=7346
+bench_checkedc sha256=c868f71999f1719400852597cf391917dc1a328b91e0fc315c749b9c4ca37207
+functions=8 instructions=7346 public_postconditions=29 constant_loads=8 matrix_sources=0 matrix_inputs=0 leaf_calls=9 derived_stack_words=3 transfers=297 fences=455 prefix_sites=8
+'X86Keccak.checked_permutation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.checked_reads' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.checked_rejection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.checked_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.packed_caller' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.compact_caller' depends on axioms: [propext, Classical.choice, Quot.sound]
+keccak_round=PASS profile=avx2 rounds=24 rejection_blocks=9 file=baby_mlkem768_product.o
+keccak_round=PASS profile=avx2 rounds=24 rejection_blocks=9 file=product_testc
+keccak_round=PASS profile=avx2 rounds=24 rejection_blocks=9 file=bench_productc
+keccak_round=PASS profile=avx2 rounds=24 rejection_blocks=9 file=bench_checkedc
+keccak_round=PASS profile=avx2 rounds=24 rejection_blocks=9 file=baby_mlkem768_benchmark.o
+trace_certificate=PASS profile=regular instructions=6891
+trace_evidence=.verify-work/x86/regular/b3f50e9a2c77d571012fe4a0e22a67902189e48abe122434ab0c0804312347b2
+trace_certificate=PASS profile=fenced instructions=7346
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+fenced_corpus=PASS bytes=381228 file=bench_productc
+fenced_corpus=PASS bytes=381228 file=bench_checkedc
+trace_evidence=.verify-work/x86/fenced/9895b16c52b890da9e8b0171046bc9882683c6cfd01e7864c17a8633c2de413e
+api_boundary_barriers=PASS
+60a89b0aae093e9fab96130334046b89ac33c551b762237eac96d3256e0dd66b  bench_productc
+601e6648dffdc1ac66ef9a18aac1d1dea8db512f75c4eeab6df7c87ade971054  bench_checkedc
+28f9cc3f670a8c0dd1fa3e0a0f914dd25d0574d4c3e2c1c93085b8fe07815fb6  product_testc
+b3f50e9a2c77d571012fe4a0e22a67902189e48abe122434ab0c0804312347b2  baby_mlkem768_product.o
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  -
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  -

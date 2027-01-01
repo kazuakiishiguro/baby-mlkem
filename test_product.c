@@ -102,11 +102,69 @@ static int test_validation(void) {
   CHECK(!baby_mlkem768_validate_ek(ek, sizeof(ek) + 1));
   CHECK(!baby_mlkem768_validate_dk(ek, BABY_MLKEM768_SECRET_KEY_BYTES - 1));
   CHECK(!baby_mlkem768_validate_dk(ek, BABY_MLKEM768_SECRET_KEY_BYTES + 1));
+  return 0;
+}
+
+static int test_clear(void) {
+  uint8_t buf[35];
+  memset(buf, 0xa5, sizeof(buf));
   baby_mlkem768_clear(NULL, 0);
+  baby_mlkem768_clear(NULL, sizeof(buf));
+  baby_mlkem768_clear(buf, 0);
+  for (size_t i = 0; i < sizeof(buf); i++) CHECK(buf[i] == 0xa5);
+  baby_mlkem768_clear(buf + 1, sizeof(buf) - 2);
+  CHECK(buf[0] == 0xa5 && buf[sizeof(buf) - 1] == 0xa5);
+  CHECK(all_zero(buf + 1, sizeof(buf) - 2));
+  return 0;
+}
+
+/* Hold all other inputs valid and refill every output before each call. */
+static int test_input_errors(const uint8_t *ek, const uint8_t *coins,
+                             const uint8_t *ct, const uint8_t *dk) {
+  const size_t ek_len = BABY_MLKEM768_PUBLIC_KEY_BYTES;
+  const size_t coins_len = BABY_MLKEM768_ENCAPS_COINS_BYTES;
+  const size_t ct_len = BABY_MLKEM768_CIPHERTEXT_BYTES;
+  const size_t dk_len = BABY_MLKEM768_SECRET_KEY_BYTES;
+  uint8_t out[BABY_MLKEM768_CIPHERTEXT_BYTES], ss[BABY_MLKEM768_SHARED_SECRET_BYTES];
+  const struct {
+    const uint8_t *key;
+    size_t key_len;
+    const uint8_t *input;
+    size_t input_len;
+  } enc_errors[] = {
+    {NULL, ek_len, coins, coins_len}, {ek, ek_len, NULL, coins_len},
+    {ek, ek_len - 1, coins, coins_len}, {ek, ek_len + 1, coins, coins_len},
+    {ek, ek_len, coins, coins_len - 1}, {ek, ek_len, coins, coins_len + 1},
+  }, dec_errors[] = {
+    {NULL, dk_len, ct, ct_len}, {dk, dk_len, NULL, ct_len},
+    {dk, dk_len - 1, ct, ct_len}, {dk, dk_len + 1, ct, ct_len},
+    {dk, dk_len, ct, ct_len - 1}, {dk, dk_len, ct, ct_len + 1},
+  };
+  for (size_t i = 0; i < sizeof(enc_errors) / sizeof(*enc_errors); i++) {
+    memset(out, 0xa5, sizeof(out));
+    memset(ss, 0xa5, sizeof(ss));
+    CHECK(!baby_mlkem768_encaps_derand_checked(out, ss, enc_errors[i].key,
+          enc_errors[i].key_len, enc_errors[i].input, enc_errors[i].input_len));
+    CHECK(all_zero(out, sizeof(out)) && all_zero(ss, sizeof(ss)));
+  }
+  for (size_t i = 0; i < sizeof(dec_errors) / sizeof(*dec_errors); i++) {
+    memset(ss, 0xa5, sizeof(ss));
+    CHECK(!baby_mlkem768_decaps_checked(ss, dec_errors[i].input,
+          dec_errors[i].input_len, dec_errors[i].key, dec_errors[i].key_len));
+    CHECK(all_zero(ss, sizeof(ss)));
+  }
+  memset(ss, 0xa5, sizeof(ss));
+  CHECK(!baby_mlkem768_encaps_derand_checked(NULL, ss, ek, ek_len, coins, coins_len));
+  CHECK(all_zero(ss, sizeof(ss)));
+  memset(out, 0xa5, sizeof(out));
+  CHECK(!baby_mlkem768_encaps_derand_checked(out, NULL, ek, ek_len, coins, coins_len));
+  CHECK(all_zero(out, sizeof(out)));
+  CHECK(!baby_mlkem768_decaps_checked(NULL, ct, ct_len, dk, dk_len));
   return 0;
 }
 
 int main(void) {
+  CHECK(test_clear() == 0);
   CHECK(test_validation() == 0);
   CHECK(check_acvp_kem() == 0);
   uint8_t keypair_coins[BABY_MLKEM768_KEYPAIR_COINS_BYTES];
@@ -190,13 +248,7 @@ int main(void) {
   dk[sizeof(dk) - 65] ^= 1;
   CHECK(!baby_mlkem768_validate_dk(dk, sizeof(dk)));
   dk[sizeof(dk) - 65] ^= 1;
-  CHECK(!baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct) - 1, dk, sizeof(dk)));
-  CHECK(!baby_mlkem768_decaps_checked(decaps_ss, ct, sizeof(ct) + 1, dk, sizeof(dk)));
-  CHECK(!baby_mlkem768_decaps_checked(decaps_ss, NULL, sizeof(ct), dk, sizeof(dk)));
-  CHECK(!baby_mlkem768_decaps_checked(NULL, ct, sizeof(ct), dk, sizeof(dk)));
-  CHECK(!baby_mlkem768_encaps_derand_checked(ct, valid_ss, ek, sizeof(ek),
-                                            encaps_coins, sizeof(encaps_coins) - 1));
-  CHECK(all_zero(ct, sizeof(ct)) && all_zero(valid_ss, sizeof(valid_ss)));
+  CHECK(test_input_errors(ek, encaps_coins, ct, dk) == 0);
   memset(ct, 0xa5, sizeof(ct));
   memset(valid_ss, 0xa5, sizeof(valid_ss));
   ek[0] = ek[1] = 0xff;

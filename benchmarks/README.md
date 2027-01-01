@@ -8,6 +8,7 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
+| [`2027-01-01-checked-api/`](2027-01-01-checked-api/README.md) | Fixed-size and checked API comparisons against ten projects, linked verification and interoperability |
 | [`2026-12-30-hardening/`](2026-12-30-hardening/README.md) | Cost of security changes, product sizes and verification scope |
 | [`2026-12-29-x86-regression/`](2026-12-29-x86-regression/README.md) | Direct comparison with v1.0.9, native gates, AVX2 timings and extended inverse proofs |
 | [`2026-12-25-arm-tuning/`](2026-12-25-arm-tuning/README.md) | ARM64 tuning, direct comparison with 0fcb340 and two runs against three native libraries |
@@ -15,7 +16,7 @@ subject.
 | [`2026-12-25-apple-arm64/`](2026-12-25-apple-arm64/README.md) | Apple Silicon scalar, NEON and SHA3 profiles, OpenSSL interoperability and timings |
 | [`2026-12-24-release/`](2026-12-24-release/README.md) | v1.0.9 AVX2 report, five OpenSSL repeats and release checks |
 | [`2026-12-21-encapsulation/`](2026-12-21-encapsulation/README.md) | initial AVX2 optimization results, direct comparison with v1.0.8, loaded and serialized key timings, local object sizes |
-| [`2026-12-21-speed/`](2026-12-21-speed/README.md) | current native results and v1.0.8 AVX2 baseline, strict gate results, raw pairs and source pins for 11 configurations |
+| [`2026-12-21-speed/`](2026-12-21-speed/README.md) | December native results and v1.0.8 AVX2 baseline, strict gate results, raw pairs and source pins for 11 configurations |
 | `2026-11-18-current-comparator-refresh/` | primary-object size and per-operation cycles for every comparator (the size table in `README.md`), with the paired-run logs the numbers came from |
 | `2026-12-04-full-gate/` | previous speed table, two-order medians and exclusions |
 | `2026-12-03-world-fastest-verification/` | the earlier speed run, before the constant-time change: one log per comparator, plus the summary |

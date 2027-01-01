@@ -9,6 +9,7 @@ import re
 import statistics
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 
 def parse_args() -> argparse.Namespace:
@@ -59,6 +60,46 @@ def bootstrap_interval(
     return estimates[low_index], estimates[high_index]
 
 
+class PairedStatistics(NamedTuple):
+    fields: dict[str, str]
+    median_ratio: float
+    ci_low: float
+
+
+def paired_statistics(
+    metric: str, local: list[float], competitor: list[float], samples: int
+) -> PairedStatistics:
+    """Compute the report fields from the original, ordered pairs."""
+    if not local or len(local) != len(competitor):
+        raise ValueError(f"{metric}: missing or unpaired samples")
+    if any(not math.isfinite(v) or v <= 0.0 for v in local + competitor):
+        raise ValueError(f"{metric}: expected a positive finite value")
+    ratios = [other / own for own, other in zip(local, competitor)]
+    seed = 0x4D4C4B454D + sum(metric.encode("ascii"))
+    ci_low, ci_high = bootstrap_interval(ratios, samples, seed)
+    median_ratio = statistics.median(competitor) / statistics.median(local)
+    fields = {
+        "runs": str(len(ratios)),
+        "local_mean_ns": f"{statistics.fmean(local):.2f}",
+        "local_median_ns": f"{statistics.median(local):.2f}",
+        "competitor_mean_ns": f"{statistics.fmean(competitor):.2f}",
+        "competitor_median_ns": f"{statistics.median(competitor):.2f}",
+        "speedup_ratio_of_medians": f"{median_ratio:.4f}x",
+        "speedup_gmean": f"{geometric_mean(ratios):.4f}x",
+        "speedup_ci95_low": f"{ci_low:.4f}x",
+        "speedup_ci95_high": f"{ci_high:.4f}x",
+        "speedup_median": f"{statistics.median(ratios):.4f}x",
+        "wins": f"{sum(ratio > 1.0 for ratio in ratios)}/{len(ratios)}",
+        "local_first_median": f"{statistics.median(ratios[0::2]):.4f}x",
+        "competitor_first_median": (
+            f"{statistics.median(ratios[1::2]):.4f}x" if len(ratios) > 1 else "n/a"
+        ),
+    }
+    return PairedStatistics(
+        {f"{metric}_{key}": value for key, value in fields.items()}, median_ratio, ci_low
+    )
+
+
 def main() -> int:
     args = parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9_]*", args.metric):
@@ -76,35 +117,9 @@ def main() -> int:
             f"competitor={len(competitor)}"
         )
 
-    ratios = [
-        competitor_time / local_time
-        for local_time, competitor_time in zip(local, competitor)
-    ]
-    seed = 0x4D4C4B454D + sum(args.metric.encode("ascii"))
-    ci_low, ci_high = bootstrap_interval(ratios, args.bootstrap_samples, seed)
-    prefix = args.metric
-
-    print(f"{prefix}_runs={len(ratios)}")
-    print(f"{prefix}_local_mean_ns={statistics.fmean(local):.2f}")
-    print(f"{prefix}_local_median_ns={statistics.median(local):.2f}")
-    print(f"{prefix}_competitor_mean_ns={statistics.fmean(competitor):.2f}")
-    print(f"{prefix}_competitor_median_ns={statistics.median(competitor):.2f}")
-    print(
-        f"{prefix}_speedup_ratio_of_medians="
-        f"{statistics.median(competitor) / statistics.median(local):.4f}x"
-    )
-    print(f"{prefix}_speedup_gmean={geometric_mean(ratios):.4f}x")
-    print(f"{prefix}_speedup_ci95_low={ci_low:.4f}x")
-    print(f"{prefix}_speedup_ci95_high={ci_high:.4f}x")
-    print(f"{prefix}_speedup_median={statistics.median(ratios):.4f}x")
-    print(f"{prefix}_wins={sum(ratio > 1.0 for ratio in ratios)}/{len(ratios)}")
-    local_first_median = statistics.median(ratios[0::2])
-    print(f"{prefix}_local_first_median={local_first_median:.4f}x")
-    if len(ratios) > 1:
-        competitor_first_median = statistics.median(ratios[1::2])
-        print(f"{prefix}_competitor_first_median={competitor_first_median:.4f}x")
-    else:
-        print(f"{prefix}_competitor_first_median=n/a")
+    stats = paired_statistics(args.metric, local, competitor, args.bootstrap_samples)
+    for key, value in stats.fields.items():
+        print(f"{key}={value}")
     return 0
 
 

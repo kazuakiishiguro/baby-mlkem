@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the production speed driver with fixed numbers and local Git repos."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -19,6 +20,7 @@ class BenchmarkDriverTests(unittest.TestCase):
         self.root = Path(tmp.name)
         scripts = self.root / "scripts"
         scripts.mkdir()
+        shutil.copy(SCRIPTS.parent / "Makefile", self.root)
         for name in ("bench_compare_all_stats.sh", "bench_pair_order.sh",
                      "paired_benchmark_stats.py", "verify_world_fastest.sh"):
             shutil.copy(SCRIPTS / name, scripts)
@@ -90,6 +92,48 @@ done
                                      FAIL_SIDE=side)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("local_speedup_unrounded=", result.stdout)
+
+    def test_report_verifies_api_pairs_and_executable(self):
+        for checked in (False, True):
+            with self.subTest(checked=checked):
+                api = "checked" if checked else "core"
+                name = "bench_checkedc" if checked else "bench_productc"
+                binary = self.root / name
+                binary.write_text((self.root / "local").read_text().replace("_core_", f"_{api}_"))
+                binary.chmod(0o755)
+                digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+                result = self.invoke(
+                    "scripts/bench_compare_all_stats.sh", "1", "2", WARMUP_RUNS="1",
+                    LOCAL_BENCH_BIN=f"./{name}", STATS_MODE="median", OTHER_NS="12000",
+                    LOCAL_ROUNDTRIP_METRIC=f"mlkem_roundtrip_{api}_ns_per_op",
+                    ARCH_CFLAGS="-march=x86-64-v3 -mavx2 -mno-avx512f", C_COMPILER="clang")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                fair = next(line for line in result.stdout.splitlines()
+                            if line.startswith("fair_upstream_cflags="))
+                self.assertIn("-falign-loops=32", fair)
+                self.assertIn("-mno-avx512f", fair)
+                self.assertNotIn("-march=native", fair)
+                report = self.root / "report"
+                report.write_text(result.stdout)
+                verify = ["python3", "-B", SCRIPTS / "verify_goal_speed_report.py", report,
+                          "--expected-suites", KYBER, "--min-runs", "2", "--min-warmups", "1",
+                          "--min-bootstrap-samples", "8", "--expected-local-sha256", digest]
+                options = ["--checked"] if checked else []
+                valid = self.invoke(*verify, *options)
+                self.assertEqual(valid.returncode, 0, valid.stderr + valid.stdout)
+                wrong_api = self.invoke(*verify, *([] if checked else ["--checked"]))
+                self.assertEqual(wrong_api.returncode, 1)
+                for original, change in (
+                    (digest, "a" * 64),
+                    ("keygen=10000/12000", "keygen=10000/9900"),
+                    ("roundtrip_wins=2/2", "roundtrip_wins=1/2"),
+                    ("decaps_speedup_ci95_low=1.2000x", "decaps_speedup_ci95_low=1.6000x"),
+                    ("run=2 keygen=", "run=1 keygen="),
+                    ("run=2/2 order=", "run=1/2 order="),
+                ):
+                    self.assertIn(original, result.stdout)
+                    report.write_text(result.stdout.replace(original, change, 1))
+                    self.assertEqual(self.invoke(*verify, *options).returncode, 2, original)
 
     def test_rejects_invalid_samples(self):
         for value in ("nan", "0"):

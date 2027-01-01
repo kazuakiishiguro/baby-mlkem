@@ -116,7 +116,7 @@ def run_check(inputs, extract_image, label, dependency, model, marker, *args, mo
 
 
 def main():
-    require(len(sys.argv) == 6 and sys.argv[1] in ("avx2", "avx512"),
+    require(len(sys.argv) == 7 and sys.argv[1] in ("avx2", "avx512"),
             "use make verify-x86-decision with an x86-64 ELF AVX2 or AVX-512 profile")
     lines = run_check(sys.argv[2:], extract, "decision", "ImplicitRejection",
                       "Decision", "decision_text=", sys.argv[1])
