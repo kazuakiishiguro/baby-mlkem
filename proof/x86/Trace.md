@@ -12,7 +12,7 @@ time or resistance to arbitrary speculation.
 Use the [pinned Lean toolchain](../../benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain),
 Python 3.9+, GNU binutils and Clang or GCC. Start with a clean build when
 changing compiler or flags. CI tests x86-64-v3, x86-64-v4 and the
-eight-lane input paths in the Clang znver4 schedule.
+eight-lane input paths in the Clang v4 and znver4 schedules.
 
 ```sh
 make clean
@@ -21,7 +21,7 @@ make verify-x86-fenced CC=clang ARCH_CFLAGS=-march=x86-64-v4
 # Run only on a host supporting the requested extensions.
 make test-x86-fenced CC=clang ARCH_CFLAGS=-march=x86-64-v4
 
-# Verify the producer, both seed sources and all eight initial consumers.
+# Verify both seed sources, all eight initial consumers and refills.
 make clean
 REQUIRE_X86_MATRIX_INPUTS=1 make verify-x86-path verify-x86-fenced \
     CC=clang ARCH_CFLAGS=-march=znver4
@@ -85,7 +85,7 @@ same 4 KiB pages and no declared text relocations. The entire operand
 must fit. The `constant` records give its linked address and bytes.
 The translator retains other inputs of each instruction and checks that
 only these loads disappear from the public result list. Mutable
-initialization flags and writable lookup tables retain their obligations.
+initialization flags retain their obligations.
 This uses the same executable in both runs and assumes the loader and
 process preserve the checked mappings.
 
@@ -113,12 +113,57 @@ linked code. Its evidence is specific to each call site.
   also serves other callers. Its shared loads retain explicit public
   result assumptions in the trace certificate.
 
-The Python translator performs these checks. Lean checks propagation of
-the resulting dependencies. Review the records for the final link.
-With `REQUIRE_X86_MATRIX_INPUTS=1`, missing either seed source or any
-initial lane fails verification. The default reports the paths it can
-establish on each compiler schedule. The [build results](../../benchmarks/2026-12-30-hardening/README.md#linked-constants-and-matrix-inputs)
-give the observed coverage.
+[windows.py](windows.py) verifies both 168-byte and 504-byte read
+windows in the linked parser. It checks the length at each direct call
+and explores the reachable instructions with lane-relative pointers.
+Only exact integer comparisons prune paths. In particular, the GCC
+scalar tail uses the high half of a multiplication to select its initial
+triplet. The model keeps vector load widths, including the extra eight
+bytes read by the second AVX2 load, and bounds masked loads by the
+highest active byte. The report has the following records.
+
+- `parser-window` lists the read PCs and caller PCs for each length.
+  These bounds assume a valid input buffer of that length. They cover
+  the input reads independently of the caller's initial cursor.
+- `lookup` identifies each indexed selection load. The checker
+  reconstructs all 256 rows, validates the 2,048 linked bytes against
+  the read-only mapping and follows the RIP-relative table base. A
+  byte index scaled by eight or an offset masked by `0x7f8` selects
+  exactly one aligned row. Four wide loads and one narrow load must use
+  the same table. The VBMI2 schedule uses `vpcompressw` instead.
+  Index registers remain observable in both the regular and fenced
+  checks. Table immutability alone says nothing about index secrecy.
+- `parser-rate` names a 168-byte call that reads the same address
+  passed to the preceding single-state Keccak permutation. The check
+  requires a preserved pointer and no intervening stores. It does not
+  assume that every 168-byte call follows such a permutation.
+
+[refill.py](refill.py) tracks the eight-lane continuation by byte
+position. Each `matrix-refill` record identifies a lane, permutation
+and parser. The 200-byte Keccak state starts with bytes 336 through
+503 of that lane and ends with the matching 64-bit lane of each of
+capacity vectors 21 through 24. The checker accounts for overlapping
+copies, vector insertions and stack spills. It follows both outcomes
+of acceptance tests and tracks all 200 positions across repeated
+permutations. The parser must receive the same state address with
+length 168 and the matching output and cursor. The analysis assumes
+the helper interfaces, valid disjoint buffers, the System V register
+convention and the separate permutation and parser contracts.
+
+A numeric `producer` in a refill record also binds the stream and
+capacity buffers to the producer across intervening calls. With
+`producer=argument` the evidence starts at the dispatcher arguments.
+GCC v4 uses this latter form. Its initial output loop and the
+four-lane AVX2 stream producers remain outside the origin check.
+
+The Python translator performs the range and origin checks. Lean
+checks dependency propagation under the remaining assumptions. Shared
+parser loads keep their public-result obligations. The verifier
+requires both window lengths and at least one single-state handoff.
+With `REQUIRE_X86_MATRIX_INPUTS=1`, missing either seed source, any
+initial lane or the producer-backed continuation also fails the build.
+See the [linked results](../../benchmarks/2027-01-01-matrix/README.md)
+for coverage and the remaining assumptions by profile.
 
 ### Matrix parser results
 
@@ -174,11 +219,14 @@ following [output ranges](../../baby-mlkem.c) at each `bounded-call`.
   the 168-byte increments of RDX to the loop limit and checks that each
   stream store fits within its 504-byte lane.
 - For `sample_ntt_parse_stream_avx2_ready`, every reaching definition
-  of the saved RDX pointer must address a full 512-byte output within
-  the linked `.bss` section. The caller clears ECX before the call. The
+  of the RDX pointer must address a full 512-byte output within the
+  linked `.bss` section. The address may be saved on the stack or
+  retained in a preserved register. The caller clears ECX before the call. The
   checker tracks an upper bound on the coefficient count, including the
   32- and 8-bit population counts, the conversion to even byte offsets
-  and the two scalar stores. Each store must fit within 512 bytes.
+  and the two scalar stores. For the Clang v4 shuffle, bounds on
+  the partial population counts also cover four overlapping stores
+  of eight coefficients each. Every store must fit within 512 bytes.
 
 These output checks apply only to the sites marked in the policy.
 They assume valid buffers, non-wrapping addresses, private callee stack

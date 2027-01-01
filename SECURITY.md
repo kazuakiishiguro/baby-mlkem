@@ -65,9 +65,12 @@ tracking crosses either matrix helper. Private stack space and valid
 buffers remain assumptions. The trace theorem covers PCs, modeled
 address operands and selected timing inputs including division operands.
 The [matrix input checks](proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
-bind read-only loads to the executable and track the AVX-512 producer
-from its public seed. In the Clang znver4 schedule, they also cover all
-eight initial parser calls. Other callers still require review.
+bind the read-only AVX2 table to the executable and check the input
+windows at all direct parser calls. The Clang v4 and znver4 checks
+connect the AVX-512 producer to all eight initial lanes and their
+refills. GCC v4 refill checks start at the dispatcher arguments.
+[Coverage by build](benchmarks/2027-01-01-matrix/README.md) lists
+the remaining caller and public-memory assumptions.
 The entry check covers the path to the first API fence. The optional
 `make test-x86-fenced` profile adds and verifies barriers on direct edges
 and linear continuations. Its [cost](benchmarks/2026-12-30-hardening/README.md#x86-product-trace-and-fence-cost)
@@ -215,6 +218,8 @@ benchmark build. See the [December source revisions](benchmarks/2026-12-21-speed
   output bounds at the matrix calls used to preserve stack words.
 - [x] Bind selected RIP-relative constants and check both seed addresses,
   the eight-lane AVX-512 producer and its initial Clang znver4 consumers.
+- [x] Verify the AVX2 shuffle table, both parser read windows and
+  the eight-lane refill state in the supported linked schedules.
 - [ ] Prove the listed public memory and call results from the API
   contract and validate the full instruction timing assumptions per CPU.
 - [x] Check the restricted trace policy and direct-edge barriers for all

@@ -116,9 +116,8 @@ keys. The results describe these specific workloads and library revisions.
 ## Defensive implementation review
 
 Three parallel reviews covered the API contract, proof and CI coverage,
-and benchmark comparability. The following changes address gaps in
-verification. The cryptographic operations in the measured product are
-unchanged.
+and benchmark comparability. For each profile, both drivers linked the
+same product object built from `fe34a62`.
 
 - [Product tests](../../test_product.c) start every error case with
   nonzero output bytes. They check null pointers, short and long inputs,
@@ -143,8 +142,8 @@ unchanged.
   benchmarks. The API test and both timed links passed the regular trace
   checks. Both separately fenced benchmarks also reproduced the corpus.
   The timed products are the regular builds. The [trace proof](../../proof/x86/Trace.md)
-  still assumes 42 public results for native and 29 for the AVX2 comparison
-  flags per regular link. The decision and rejection hash checks have
+  assumed 42 public results for native and 29 for the AVX2 comparison
+  flags per regular link at `fe34a62`. The decision and rejection hash checks have
   narrower scopes. See [SECURITY.md](../../SECURITY.md) for the limits on
   timing, speculative execution, memory clearing and end-to-end correctness.
 - The [report checker](../../scripts/verify_goal_speed_report.py) recomputes
@@ -176,16 +175,17 @@ Temporary paths in the strict and proof logs are abbreviated.
 
 ## Separate workspace check
 
-The working copy changed during measurement. A [short native run](workspace-standard.log)
+The [matrix sampling changes](../2027-01-01-matrix/README.md) in `a6955b5`
+changed the product during measurement. A [short native run](workspace-standard.log)
 with the updated `baby-mlkem.c` (SHA-256
 `68538aec0fe2656e5488de06ef82b1b13a66c50acee160b25b4d8712b98cf7ab`)
 passed all eleven fixed-size roundtrip comparisons using the same native
 comparator binaries. This run used two pairs of 600 iterations and one
 warmup. The [native](workspace-native.log) and [AVX2](workspace-avx2.log)
 checks include the product tests, OpenSSL interoperability and x86 checks.
-The 22 builds reproduced the same [corpus](corpus.log). The workspace
-executable differs from the one built from `fe34a62`. All tables above
-exclude this short run.
+The updated regular links have 33 public result assumptions for native and
+26 for AVX2. The 22 builds reproduced the same [corpus](corpus.log).
+The tables above use the earlier product at `fe34a62` throughout.
 
 ## Repeat the measurements
 

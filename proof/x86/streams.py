@@ -144,91 +144,6 @@ class Producer:
         raise SystemExit("matrix producer did not reach return within instruction bound")
 
 
-def parser_reads(code, entry, regs, flags, rodata, length):
-    """Check the input window of the native parser with a fixed byte length.
-
-    RDI is relative to the lane base. Track exact public indices and the
-    byte mask. Data-dependent acceptance tests take both possible arms.
-    A register with no known value cannot bound an address or a branch.
-    """
-    mask = (1 << 64) - 1
-    tracked = ("rdi", "rsi", "rax", "r8", "k1")
-    start = (0, length, None, None, None)
-    todo, seen, reads = [(entry, start, None)], set(), set()
-    while todo:
-        pc, state, cmp = todo.pop()
-        if (pc, state, cmp) in seen:
-            continue
-        seen.add((pc, state, cmp))
-        require(len(seen) <= 50000, "unsupported matrix parser schedule")
-        r = code[pc]
-        op, args = r.op, r.args
-        require(not r.summary and op not in ("rep", "push", "pop", "leave") and
-                r.owner == code[entry].owner and (r.edges or op == "ret"), "unsupported parser path")
-        values = dict(zip(tracked, state))
-
-        # RDI is a relative address, never an integer offset or a length.
-        def integer(arg):
-            if arg.startswith("0x"):
-                return int(arg, 0)
-            return values.get(arg) if arg != "rdi" else None
-
-        if "[" in r.text and op not in ("nop", "lea") and not store(r):
-            if "[rip" in r.text:
-                require(rodata.constant(r), "mutable matrix parser constant")
-            else:
-                m = re.fullmatch(r"(\w+) PTR \[rdi(?:\+(?:(rax|r8)\*1|(0x[0-9a-f]+)))?\]", args[-1])
-                require(m and m[1] in WIDTHS and op in ("vmovdqu8", "vmovdqu", "movzx"),
-                        f"unknown parser read at {pc:x}")
-                size = WIDTHS[m[1]]
-                if "{" in r.text:
-                    k = values["k1"]
-                    require(op == "vmovdqu8" and args[0].endswith("{k1}{z}") and k is not None,
-                            "unknown parser byte mask")
-                    size = min(size, k.bit_length())
-                offset = values[m[2]] if m[2] else int(m[3] or "0", 0)
-                require(offset is not None and values["rdi"] is not None and
-                        values["rdi"] + offset + size <= length, f"parser read outside lane at {pc:x}")
-                reads.add(pc)
-
-        if cmp is not None and op in ("ja", "jb", "jbe"):
-            a, b = cmp
-            taken = {"ja": a > b, "jb": a < b, "jbe": a <= b}[op]
-            todo.append((r.target if taken else r.end, state, None))
-            continue
-        if r.writes & flags:
-            cmp = None
-            if op == "cmp":
-                a, b = integer(args[0]), integer(args[1])
-                if a is not None and b is not None:
-                    cmp = a, b
-
-        updated = values.copy()
-        for reg in tracked:
-            if not r.writes & regs[reg]:
-                continue
-            value = None
-            if op == "xor" and args[0] == args[1] and args[0] in ("eax", "r8d"):
-                value = 0
-            elif args[0] == reg and op in ("mov", "movabs", "kmovq"):
-                value = integer(args[1])
-            elif args[0] == reg and op == "lea":
-                m = re.fullmatch(r"\[(rax|r8)\+(0x[0-9a-f]+)\]", args[1])
-                if m and values[m[1]] is not None:
-                    value = values[m[1]] + int(m[2], 0)
-            elif args[0] == reg and op in ("add", "sub"):
-                a = values[reg]
-                b = integer(args[1])
-                if a is not None and b is not None:
-                    value = a + (b if op == "add" else -b)
-            if reg == "rdi":
-                require(op == "add" and value is not None and value <= length, "invalid lane base")
-            updated[reg] = None if value is None else value & mask
-        todo.extend((t, tuple(updated.values()), cmp) for t in r.edges)
-    require(reads, "missing matrix input reads")
-    return reads
-
-
 def digest_origin(frames, call, ptr):
     """Match the first half of the 64-byte keygen digest across cleanup."""
     if ptr is None or ptr[1] != "rsp":
@@ -277,10 +192,10 @@ def seed_origins(frames, producer):
             yield pc, "ek=1152..1183"
 
 
-def matrix_sources(frames, flags, rodata):
+def matrix_sources(frames, windows, rodata):
     """Check each direct producer, then bind supported consumers by call site."""
     code = frames.code
-    sources, inputs, parsers = {}, {}, {}
+    sources, inputs = {}, {}
     for pc in sorted(frames.reachable):
         r = code[pc]
         if not r.summary or not r.target or code[r.target].owner != PRODUCER:
@@ -294,7 +209,5 @@ def matrix_sources(frames, flags, rodata):
             if lane is None:
                 continue
             entry = code[call].target
-            if entry not in parsers:
-                parsers[entry] = parser_reads(code, entry, frames.registers, flags, rodata, 504)
-            inputs[call] = (pc, lane, parsers[entry])
+            inputs[call] = (pc, lane, windows[entry, 504])
     return sources, inputs

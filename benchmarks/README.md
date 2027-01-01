@@ -8,6 +8,7 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
+| [`2027-01-01-matrix/`](2027-01-01-matrix/README.md) | Linked matrix input and refill checks, immutable AVX2 selection table and native roundtrip gates |
 | [`2027-01-01-checked-api/`](2027-01-01-checked-api/README.md) | Fixed-size and checked API comparisons against ten projects, linked verification and interoperability |
 | [`2026-12-30-hardening/`](2026-12-30-hardening/README.md) | Cost of security changes, product sizes and verification scope |
 | [`2026-12-29-x86-regression/`](2026-12-29-x86-regression/README.md) | Direct comparison with v1.0.9, native gates, AVX2 timings and extended inverse proofs |

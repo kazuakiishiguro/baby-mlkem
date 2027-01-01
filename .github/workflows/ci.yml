@@ -168,7 +168,11 @@ jobs:
               if /lib64/ld-linux-x86-64.so.2 --help | grep -Fq "$arch (supported, searched)"; then
                 fenced=test-x86-fenced
               fi
-              make -s -j3 verify-x86-decision verify-x86-keccak verify-x86-path "$fenced" \
+              # Clang v4 uses AVX2 shuffles in the eight-lane sampler.
+              matrix_inputs=0
+              if [ "$cc/$arch" = clang/x86-64-v4 ]; then matrix_inputs=1; fi
+              REQUIRE_X86_MATRIX_INPUTS="$matrix_inputs" make -s -j3 \
+                verify-x86-decision verify-x86-keccak verify-x86-path "$fenced" \
                 CC="$cc" ARCH_CFLAGS="-march=$arch"
             done
           done

@@ -6,7 +6,9 @@ import re
 from check import output, require
 from frame import Frames
 from readonly import ReadOnly
+from refill import rate_origin, refill_inputs
 from streams import matrix_sources, seed_origins
+from windows import PARSER, parser_windows
 
 API = {"baby_mlkem768_" + s for s in (
     "validate_ek", "validate_dk", "keypair_derand", "encaps_derand", "decaps",
@@ -483,12 +485,26 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
     frames = Frames(code, entries, REGS, tuple(bss_ranges(path)))
     releases, derived = derive_frames(frames)
     rodata = ReadOnly.linked(path)
-    sources, inputs = matrix_sources(frames, FLAGS, rodata)
+    windows, tables, sites = parser_windows(frames, FLAGS, rodata)
+    if tables:
+        require(len(tables) == 5 and len(set(tables.values())) == 1,
+                "expected four wide and one narrow lookup into one table")
+    else:
+        require(any(code[pc].op == "vpcompressw" and code[pc].owner == PARSER
+                    for pc in frames.reachable), "missing matrix selection path")
+    sources, inputs = matrix_sources(frames, windows, rodata)
+    refills = refill_inputs(frames, sources, windows)
+    require(not sources or refills, "no refill dispatcher for the eight-lane producer")
+    rates = {pc: src for pc, (_, length) in sites.items() if length == 168
+             and (src := rate_origin(frames, pc)) is not None}
+    require(rates, "no single-state refill path")
     origins = {pc: list(seed_origins(frames, pc)) for pc in sources}
     if require_matrix:
         require(len(sources) == 1 and len(inputs) == 8 and
                 {lane for _, lane, _ in inputs.values()} == set(range(8)),
                 "expected all eight matrix input lanes")
+        require(len(refills) == 1 and next(iter(refills.values()))[0] in sources,
+                "expected producer-backed refill lanes")
         paths = next(iter(origins.values()))
         require(any(origin.startswith("digest=") for _, origin in paths) and
                 any(origin.startswith("ek=") for _, origin in paths), "missing matrix seed origin")
@@ -519,13 +535,26 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
         lines.append(f"{pc:x} {r.owner} {names(mask)} [{desc}] {r.text}")
     for pc, (addr, data) in constants.items():
         lines.append(f"constant {pc:x} {code[pc].owner} address={addr:x} bytes={data.hex()} {code[pc].text}")
+    for (entry, length), reads in windows.items():
+        loads = ",".join(f"{s:x}" for s in sorted(reads))
+        calls = ",".join(f"{s:x}" for s, key in sites.items() if key == (entry, length))
+        lines.append(f"parser-window {entry:x} length={length} reads={loads} calls={calls}")
+    for pc, addr in sorted(tables.items()):
+        lines.append(f"lookup {pc:x} address={addr:x} rows=256 width=8 {code[pc].text}")
     for pc, (suffix, table) in sources.items():
         lines.append(f"matrix-source {pc:x} seed=rdi+0..31 suffix={suffix:x} rounds={table:x} {code[pc].text}")
         for site, origin in origins[pc]:
             lines.append(f"seed-origin {site:x} producer={pc:x} {origin} {code[site].owner}")
+    for pc, perm in rates.items():
+        lines.append(f"parser-rate {pc:x} permutation={perm:x} length=168 {code[pc].owner}")
+    for pc, (origin, pairs) in refills.items():
+        producer = f"{origin:x}" if origin is not None else "argument"
+        for lane, perm, call in pairs:
+            lines.append(f"matrix-refill {pc:x} producer={producer} lane={lane} "
+                         f"permutation={perm:x} parser={call:x} length=168")
     for pc, (src, lane, reads) in inputs.items():
-        sites = ",".join(f"{s:x}" for s in sorted(reads))
-        lines.append(f"matrix-input {pc:x} producer={src:x} lane={lane} length=504 reads={sites}")
+        loads = ",".join(f"{s:x}" for s in sorted(reads))
+        lines.append(f"matrix-input {pc:x} producer={src:x} lane={lane} length=504 reads={loads}")
     for pc in sorted(code):
         r = code[pc]
         if r.returns and not r.edges:
@@ -556,6 +585,8 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
     report.write_text("\n".join(lines) + "\n")
     print(f"functions=8 instructions={len(rows)} public_postconditions={len(releases)} "
           f"constant_loads={len(constants)} matrix_sources={len(sources)} matrix_inputs={len(inputs)} "
+          f"parser_rates={len(rates)} refill_lanes={sum(len(pairs) for _, pairs in refills.values())} "
+          f"parser_windows={len(windows)} lookup_loads={len(tables)} "
           f"leaf_calls={sum(bool(r.result) for r in code.values())} "
           f"derived_stack_words={len(derived)} transfers={sum(r.transfer for r in code.values())} "
           f"fences={sum(r.op == 'lfence' for r in code.values())} prefix_sites={len(prefix)}", flush=True)

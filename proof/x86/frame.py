@@ -37,6 +37,7 @@ class Frames:
         self.preds = defaultdict(set)
         self.call_limits = {}
         self.stream_bases = {}
+        self.state_bases = {}
         # Padding after an unconditional jump can fall through to a join
         # without having an incoming edge of its own. Start only at actual
         # API entries, and include both arms, all calls and continuations.
@@ -178,18 +179,34 @@ class Frames:
         return (stores, calls) if stores else None
 
     def bss_pointer(self, pc, reg, size):
-        if reg not in self.registers:
-            return False
-        at = self.definition(pc, reg)
-        if at is None:
-            return False
-        r = self.code[at]
-        if r.op == "lea":
+        # Clang can keep the first few destinations in callee-saved
+        # registers across the producer and preceding parser calls.
+        seen = set()
+        while pc not in seen and pc not in self.roots and len(self.preds[pc]) == 1:
+            if not re.fullmatch(r"r(?:[abcd]x|si|di|bp|[89]|1[0-5])", reg):
+                return False
+            seen.add(pc)
+            pc, = self.preds[pc]
+            r = self.code[pc]
+            if not r.writes & self.registers[reg]:
+                continue
+            if r.args[0] != reg or r.op not in ("lea", "mov"):
+                return False
+            if r.op == "mov":
+                reg = r.args[1]
+                continue
             addr = re.fullmatch(r"\[rip([+-]0x[0-9a-f]+)\]", r.args[1])
-            if addr:
-                p = r.end + int(addr[1], 0)
-                return any(start <= p and p + size <= end for start, end in self.bss)
+            if not addr:
+                return False
+            p = r.end + int(addr[1], 0)
+            return any(start <= p and p + size <= end for start, end in self.bss)
         return False
+
+    def stack_offset(self, pc, reg):
+        base, ptr = self.pointer(pc, "rsp"), self.pointer(pc, reg)
+        if base and ptr and base[1:] == ("rsp", 0) and base[:2] == ptr[:2]:
+            return ptr[2]
+        return None
 
     def matrix_calls(self):
         """Check write arguments of two existing, register-only matrix calls.
@@ -213,24 +230,22 @@ class Frames:
                 continue
             if not parser:
                 # Both output arrays start at or above this limit.
-                offsets = []
-                for reg in ("rsi", "rdx"):
-                    at = self.definition(pc, reg)
-                    if at is not None and self.code[at].op == "lea":
-                        match = re.fullmatch(r"\[rsp\+(0x[0-9a-f]+)\]", self.code[at].args[1])
-                        if match:
-                            offsets.append(int(match[1], 0))
-                if len(offsets) == 2:
+                offsets = [self.stack_offset(pc, reg) for reg in ("rsi", "rdx")]
+                if None not in offsets:
                     self.call_limits[pc] = min(offsets)
                     state, stream = offsets
                     if stream + 8 * 504 <= state or state + 25 * 64 <= stream:
                         self.stream_bases[pc] = stream
+                        self.state_bases[pc] = state
             else:
                 # RDX points at a 256-coefficient output. Verify that all
                 # reaching definitions materialize a full array in .bss.
                 zero = self.definition(pc, "ecx")
                 if (zero is None or self.code[zero].op != "xor" or
                         self.code[zero].args != ["ecx", "ecx"]):
+                    continue
+                if self.bss_pointer(pc, "rdx", 512):
+                    self.call_limits[pc] = float("inf")
                     continue
                 at = self.definition(pc, "rdx")
                 if at is None or self.code[at].op != "mov":
@@ -246,15 +261,11 @@ class Frames:
         """Find a whole 504-byte lane preserved up to a bounded parser call."""
         if producer not in self.stream_bases or self.call_limits.get(call) != float("inf"):
             return None
-        buf = self.definition(call, "rdi")
+        start = self.stack_offset(call, "rdi")
         length = self.definition(call, "esi")
-        if (buf is None or self.code[buf].op != "lea" or length is None or
+        if (start is None or length is None or
                 self.code[length].op != "mov" or self.code[length].args != ["esi", "0x1f8"]):
             return None
-        match = re.fullmatch(r"\[rsp\+(0x[0-9a-f]+)\]", self.code[buf].args[1])
-        if not match:
-            return None
-        start = int(match[1], 0)
         lane, rem = divmod(start - self.stream_bases[producer], 504)
         if rem or not 0 <= lane < 8 or not self.lifetime(call, Word(start, 504), producer):
             return None
