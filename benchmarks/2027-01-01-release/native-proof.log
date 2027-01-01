@@ -1,0 +1,89 @@
+Original:  This is a demonstration message.
+Decrypted: This is a demonstration message.
+recover_message: all 3329 coefficients match Compress_1
+implicit rejection selection passed for equality and all 1088 positions
+x86 decision passed for equality and all 8704 bit positions
+cleanse cleared the requested ranges and preserved guard bytes
+keygen, encapsulation and both decapsulation cases cleared scratch
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+OK
+compiler=clang
+arch_cflags=-march=native
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact=baby_mlkem768_product.o
+artifact_sha256=e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+artifact_file_bytes=82648
+required_symbols=baby_mlkem768_keypair_derand baby_mlkem768_encaps_derand baby_mlkem768_decaps
+undefined_symbol_count=2
+code_bytes=44288
+readonly_data_bytes=9398
+unwind_bytes=0
+exception_table_bytes=0
+primary_bytes=53686
+initialized_writable_bytes=0
+zero_fill_bytes=18000
+writable_bytes=18000
+max_stack_bytes=unmeasured
+product_testc sha256=058137254d6b528a5c88254ccfe250f924681e4f05f407a635f37f86010d7338
+functions=8 instructions=7310 public_postconditions=8 borrowed_loads=23 constant_loads=13 matrix_sources=1 matrix_inputs=8 parser_rates=3 refill_lanes=8 parser_windows=2 lookup_loads=0 leaf_calls=13 derived_stack_words=6 transfers=280 fences=12 prefix_sites=125
+baby_mlkem768_product.o decision_sha256=18bb083e0689bda5a4c26bdcd88b4bda3ba51b39d65b7d87c87f7875137cfac6
+product_testc decision_sha256=18bb083e0689bda5a4c26bdcd88b4bda3ba51b39d65b7d87c87f7875137cfac6
+bench_productc decision_sha256=18bb083e0689bda5a4c26bdcd88b4bda3ba51b39d65b7d87c87f7875137cfac6
+bench_checkedc decision_sha256=18bb083e0689bda5a4c26bdcd88b4bda3ba51b39d65b7d87c87f7875137cfac6
+baby_mlkem768_benchmark.o decision_sha256=18bb083e0689bda5a4c26bdcd88b4bda3ba51b39d65b7d87c87f7875137cfac6
+trace_certificate=PASS profile=regular instructions=7310
+bench_productc sha256=bead34eb38e0cda04563257f866157848f6dd32c01e9a05b289b106408f0cb10
+product_testc sha256=fc476796f31619f5a3120808c76bf2aa6f37f0d85c3b442caf04abf971e6508b
+functions=8 instructions=7310 public_postconditions=8 borrowed_loads=23 constant_loads=13 matrix_sources=1 matrix_inputs=8 parser_rates=3 refill_lanes=8 parser_windows=2 lookup_loads=0 leaf_calls=13 derived_stack_words=6 transfers=280 fences=12 prefix_sites=125
+functions=8 instructions=7725 public_postconditions=8 borrowed_loads=23 constant_loads=13 matrix_sources=1 matrix_inputs=8 parser_rates=3 refill_lanes=8 parser_windows=2 lookup_loads=0 leaf_calls=13 derived_stack_words=6 transfers=280 fences=427 prefix_sites=8
+'X86Decision.accepted_leaf' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Decision.scrubbed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Decision.accesses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Decision.block_partition' depends on axioms: [propext]
+decision_text=avx512 bytes=414 file=baby_mlkem768_product.o
+decision_text=avx512 bytes=414 file=product_testc
+decision_text=avx512 bytes=414 file=bench_productc
+decision_text=avx512 bytes=414 file=bench_checkedc
+decision_text=avx512 bytes=414 file=baby_mlkem768_benchmark.o
+baby_mlkem768_product.o normalized_keccak_sha256=d3de95394750cf31803b2a358b2ee8f492fe9e01b5a7b815b8b2404de2997b11
+baby_mlkem768_product.o hash_certificate_sha256=8b7f34be3d4d5e2976ae8eb2ed3c808969e4196a2252d0a5133c895c25493420
+trace_certificate=PASS profile=regular instructions=7310
+bench_checkedc sha256=1310e7da2860e2e9a4a4af3c7de552d5d41d2d858557253d1782203355aa4863
+product_testc normalized_keccak_sha256=d3de95394750cf31803b2a358b2ee8f492fe9e01b5a7b815b8b2404de2997b11
+product_testc hash_certificate_sha256=8b7f34be3d4d5e2976ae8eb2ed3c808969e4196a2252d0a5133c895c25493420
+trace_certificate=PASS profile=fenced instructions=7725
+bench_productc normalized_keccak_sha256=d3de95394750cf31803b2a358b2ee8f492fe9e01b5a7b815b8b2404de2997b11
+bench_productc hash_certificate_sha256=8b7f34be3d4d5e2976ae8eb2ed3c808969e4196a2252d0a5133c895c25493420
+bench_productc sha256=b62bf4a3336b9772d5212a44aeeef1268df8e82467b29621abefc26390f0f395
+bench_checkedc normalized_keccak_sha256=d3de95394750cf31803b2a358b2ee8f492fe9e01b5a7b815b8b2404de2997b11
+bench_checkedc hash_certificate_sha256=8b7f34be3d4d5e2976ae8eb2ed3c808969e4196a2252d0a5133c895c25493420
+baby_mlkem768_benchmark.o normalized_keccak_sha256=d3de95394750cf31803b2a358b2ee8f492fe9e01b5a7b815b8b2404de2997b11
+baby_mlkem768_benchmark.o hash_certificate_sha256=8b7f34be3d4d5e2976ae8eb2ed3c808969e4196a2252d0a5133c895c25493420
+functions=8 instructions=7310 public_postconditions=8 borrowed_loads=23 constant_loads=13 matrix_sources=1 matrix_inputs=8 parser_rates=3 refill_lanes=8 parser_windows=2 lookup_loads=0 leaf_calls=13 derived_stack_words=6 transfers=280 fences=12 prefix_sites=125
+functions=8 instructions=7725 public_postconditions=8 borrowed_loads=23 constant_loads=13 matrix_sources=1 matrix_inputs=8 parser_rates=3 refill_lanes=8 parser_windows=2 lookup_loads=0 leaf_calls=13 derived_stack_words=6 transfers=280 fences=427 prefix_sites=8
+trace_certificate=PASS profile=regular instructions=7310
+trace_evidence=.verify-work/x86/regular/e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+trace_certificate=PASS profile=fenced instructions=7725
+bench_checkedc sha256=1956be62d13d9b1c2c9ece0a3374d44d1aa1b0edfe01b5a3da9fa3be968a15a3
+functions=8 instructions=7725 public_postconditions=8 borrowed_loads=23 constant_loads=13 matrix_sources=1 matrix_inputs=8 parser_rates=3 refill_lanes=8 parser_windows=2 lookup_loads=0 leaf_calls=13 derived_stack_words=6 transfers=280 fences=427 prefix_sites=8
+trace_certificate=PASS profile=fenced instructions=7725
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=108 object_sha256=e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+fenced cleanup=PASS operations=9 events=108 object_sha256=48f7f8414365fde3a60b2dbfc36b0a172dc365355934fc15c0263f84a79b4ebe
+fenced_corpus=PASS bytes=381228 file=bench_productc
+fenced_corpus=PASS bytes=381228 file=bench_checkedc
+trace_evidence=.verify-work/x86/fenced/48f7f8414365fde3a60b2dbfc36b0a172dc365355934fc15c0263f84a79b4ebe
+'X86Keccak.checked_permutation' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.checked_reads' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.checked_rejection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.checked_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.packed_caller' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X86Keccak.compact_caller' depends on axioms: [propext, Classical.choice, Quot.sound]
+keccak_round=PASS profile=avx512 rounds=24 rejection_blocks=9 file=baby_mlkem768_product.o
+keccak_round=PASS profile=avx512 rounds=24 rejection_blocks=9 file=product_testc
+keccak_round=PASS profile=avx512 rounds=24 rejection_blocks=9 file=bench_productc
+keccak_round=PASS profile=avx512 rounds=24 rejection_blocks=9 file=bench_checkedc
+keccak_round=PASS profile=avx512 rounds=24 rejection_blocks=9 file=baby_mlkem768_benchmark.o
+bead34eb38e0cda04563257f866157848f6dd32c01e9a05b289b106408f0cb10  bench_productc
+1310e7da2860e2e9a4a4af3c7de552d5d41d2d858557253d1782203355aa4863  bench_checkedc
+e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959  baby_mlkem768_product.o

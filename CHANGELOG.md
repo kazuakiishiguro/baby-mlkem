@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.0 — 2027-01-01
+
+- Kept the three fixed-size ML-KEM-768 entry points and added five
+  functions to the [C API](baby_mlkem_api.h). Callers can validate
+  encapsulation and decapsulation keys, use checked encapsulation and
+  decapsulation, and clear their own buffers. Checked decapsulation
+  preserves implicit rejection for correctly sized ciphertexts.
+- Added Linux and macOS AArch64 support with NEON arithmetic, paired
+  Keccak on SHA3-capable CPUs, interoperability checks and CI.
+- Shortened the lifetime of secret intermediates, added barriers at
+  selected API boundaries and expanded the [x86 checks](proof/x86/README.md)
+  for implicit rejection, hashing, matrix sampling and cleanup. An optional
+  [AArch64 build](proof/aarch64/README.md) verifies instruction and address
+  traces under explicit assumptions. The implementation remains
+  [experimental](SECURITY.md).
+- Fused [forward NTT stages](benchmarks/2027-01-01-forward-ntt/README.md)
+  on x86, sped up 12-bit encoding and reused the AVX2 workspace for
+  public matrix sampling and hashing. Recorded [release measurements](benchmarks/2027-01-01-release/README.md)
+  against v1.0.9 and eleven configurations from ten projects. Fixed-size
+  AVX2 encapsulation still took 1.2–1.8% longer than in v1.0.9 on the
+  measured host.
+- The Clang x86-64 native product now requires `memset` alongside
+  `memcpy` in freestanding builds. The AVX2 product already required both.
+
 ## 1.0.9 — 2026-12-24
 
 - Added wolfSSL 5.9.6 to the speed comparisons, with source digest,

@@ -1,0 +1,35 @@
+running verification suite... (attempt 1/2)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=1 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+[kyber_upstream_avx2] building and running pairs
+[kyber_upstream_avx2_fair] building and running pairs
+[mlkem_native] building and running pairs
+[pqclean_avx2] building and running pairs
+[liboqs] building and running pairs
+[boringssl] building and running pairs
+[libcrux_rust] building and running pairs
+[libjade_mlkem768_avx2] building and running pairs
+[botan_mlkem] building and running pairs
+[openssl_mlkem] building and running pairs
+[wolfssl_mlkem] building and running pairs
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.381641x    1.000x       pass
+kyber_upstream_avx2_fair     1.360898x    1.000x       pass
+mlkem_native                 1.399576x    1.000x       pass
+pqclean_avx2                 1.826439x    1.000x       pass
+liboqs                       1.703777x    1.000x       pass
+boringssl                    2.484127x    1.000x       pass
+libcrux_rust                 1.886755x    1.000x       pass
+libjade_mlkem768_avx2        1.671814x    1.000x       pass
+botan_mlkem                  4.051342x    1.000x       pass
+openssl_mlkem                2.256193x    1.000x       pass
+wolfssl_mlkem                1.961904x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=11677.59
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)

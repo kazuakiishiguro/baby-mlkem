@@ -1,0 +1,127 @@
+Ubuntu clang version 18.1.3 (1ubuntu1)
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+
+x86_64=clang-avx2
+arch_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=cc62123f389a62bdacc5878b2a5d54092744673d0545db2478870d0ba990058d
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=166 object_sha256=cc62123f389a62bdacc5878b2a5d54092744673d0545db2478870d0ba990058d
+fenced cleanup=PASS operations=9 events=166 object_sha256=028079e0b13356b999b7bb34d7bf9981cf15c6dd6468526fa9f6b334089cd19a
+pass=clang-avx2
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=clang-native
+arch_cflags=-march=native
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=108 object_sha256=e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+fenced cleanup=PASS operations=9 events=108 object_sha256=48f7f8414365fde3a60b2dbfc36b0a172dc365355934fc15c0263f84a79b4ebe
+pass=clang-native
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=clang-v3
+arch_cflags=-march=x86-64-v3
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=ea856b63cdea2479b630e844c9c44fd8b9906590db84dab6265b036b1b207ed3
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=166 object_sha256=ea856b63cdea2479b630e844c9c44fd8b9906590db84dab6265b036b1b207ed3
+fenced cleanup=PASS operations=9 events=166 object_sha256=5206cdcd1da7acbf20bd9164216712e2f37702d50acfa58448674283cb8249c0
+pass=clang-v3
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=gcc-v3
+arch_cflags=-march=x86-64-v3
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=9d64fa262d53069a0ca4abdb523609b896492897ee9354a723b867689e2c0825
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=166 object_sha256=9d64fa262d53069a0ca4abdb523609b896492897ee9354a723b867689e2c0825
+fenced cleanup=PASS operations=9 events=166 object_sha256=e1bfaaa2a9a8847efc9c1578544250332d2860f14bbe589e04858fe9a94e1b39
+pass=gcc-v3
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=clang-v4
+arch_cflags=-march=x86-64-v4
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=79367e3ecd599b0ad682f6d99ef5067435ef1c15f6151d280e8459c3dcf0567f
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=108 object_sha256=79367e3ecd599b0ad682f6d99ef5067435ef1c15f6151d280e8459c3dcf0567f
+fenced cleanup=PASS operations=9 events=108 object_sha256=f08883fc38efb5a1392fb87f9e5c5b8dec628e4a60e46d61d5c1c412ba5e3ce1
+pass=clang-v4
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=gcc-v4
+arch_cflags=-march=x86-64-v4
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=95ae11636e335981d4fe8a88603267300507a9878ab4355c5ff518253485c1b1
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=100 object_sha256=95ae11636e335981d4fe8a88603267300507a9878ab4355c5ff518253485c1b1
+fenced cleanup=PASS operations=9 events=100 object_sha256=0badeda73d237c4823b80bb159e2683b290f6912b6a39fe5fbf754bcf728e26a
+pass=gcc-v4
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=clang-znver4
+arch_cflags=-march=znver4
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+regular cleanup=PASS operations=9 events=108 object_sha256=e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959
+fenced cleanup=PASS operations=9 events=108 object_sha256=48f7f8414365fde3a60b2dbfc36b0a172dc365355934fc15c0263f84a79b4ebe
+pass=clang-znver4
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=clang-scalar
+arch_cflags=-mno-avx -mno-avx2 -mno-avx512f -mno-avx512bw -mno-bmi2 -mno-popcnt
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=6083e41f101336cbb5b4ab2abfe13baf23d5588d0d0c89c4f25d8039aea80f74
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+pass=clang-scalar
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+x86_64=gcc-scalar
+arch_cflags=-mno-avx -mno-avx2 -mno-avx512f -mno-avx512bw -mno-bmi2 -mno-popcnt
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+artifact_sha256=06232db7ff1e512c834631912d2a29cb237eeb3ab1286a638d0a7c2abe4864db
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+pass=gcc-scalar
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+
+qemu-aarch64 version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+aarch64_qemu=scalar
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+pass=scalar
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+aarch64_qemu=neon
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+pass=neon
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+aarch64_qemu=sha3
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+pass=sha3
+e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67  corpus
+
+Lean (version 4.37.0, x86_64-unknown-linux-gnu, commit 8ace68f13a4e75a6379035dc8cb6366221ca8c1d, Release)
+neon_proofs_verified=1
+simd_proofs_verified=1
+OK: 4 threads x 100 roundtrips
+ntt_butterfly_asm_verified=1
+api_boundary_barriers=PASS
+interop: this implementation -> PQClean decapsulation OK
+interop: PQClean encapsulation -> this implementation OK
+interop: this implementation -> PQClean decapsulation OK
+interop: PQClean encapsulation -> this implementation OK
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+OK
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+OK
+Done 19614006 runs in 61 second(s)
+stat::number_of_executed_units: 19614006
+stat::average_exec_per_sec:     321541
+stat::new_units_added:          129
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              721

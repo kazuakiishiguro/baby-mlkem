@@ -1,0 +1,38 @@
+running verification suite... (attempt 1/3)
+  iters=600 runs=2 stats_mode=median trim_count=1
+  pin_cpu=0 warmup_runs=1
+  local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+  min_speedup_default=1.000 max_retries=2 retry_labels=kyber_upstream_avx2,kyber_upstream_avx2_fair
+  c_compiler=clang
+[kyber_upstream_avx2] building and running pairs
+[kyber_upstream_avx2_fair] building and running pairs
+[mlkem_native] building and running pairs
+[pqclean_avx2] building and running pairs
+[liboqs] building and running pairs
+[boringssl] building and running pairs
+[libcrux_rust] building and running pairs
+note: to learn more about a package, run `cargo info <name>`
+    Updating crates.io index
+     Locking 0 packages to latest compatible versions
+[libjade_mlkem768_avx2] building and running pairs
+[botan_mlkem] building and running pairs
+[openssl_mlkem] building and running pairs
+[wolfssl_mlkem] building and running pairs
+
+label                        speedup      min          status
+---------------------------- ------------ ------------ --------
+kyber_upstream_avx2          1.393202x    1.000x       pass
+kyber_upstream_avx2_fair     1.337207x    1.000x       pass
+mlkem_native                 1.360175x    1.000x       pass
+pqclean_avx2                 1.891853x    1.000x       pass
+liboqs                       1.697817x    1.000x       pass
+boringssl                    2.454501x    1.000x       pass
+libcrux_rust                 1.900662x    1.000x       pass
+libjade_mlkem768_avx2        1.702834x    1.000x       pass
+botan_mlkem                  4.104373x    1.000x       pass
+openssl_mlkem                2.254061x    1.000x       pass
+wolfssl_mlkem                1.954588x    1.000x       pass
+
+local_mean_ns(reference kyber_upstream_avx2)=11658.65
+
+verify_world_fastest=PASS (all labels met configured minimum speedup)

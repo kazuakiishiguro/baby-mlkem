@@ -8,6 +8,9 @@ subject.
 
 | Directory | What it evidences |
 |---|---|
+| [`2027-01-01-release/`](2027-01-01-release/README.md) | v1.1.0 comparisons with v1.0.9, AVX2 workspace reuse and both APIs against ten projects |
+| [`2027-01-01-forward-ntt/`](2027-01-01-forward-ntt/README.md) | x86 forward NTT and encoding measurements, Lean checks and complete KEM timings |
+| [`2027-01-01-product-assurance/`](2027-01-01-product-assurance/README.md) | Linked product checks and the 176 comparisons at `dbf597d` |
 | [`2027-01-01-matrix/`](2027-01-01-matrix/README.md) | Linked matrix input and refill checks, immutable AVX2 selection table and native roundtrip gates |
 | [`2027-01-01-checked-api/`](2027-01-01-checked-api/README.md) | Fixed-size and checked API comparisons against ten projects, linked verification and interoperability |
 | [`2026-12-30-hardening/`](2026-12-30-hardening/README.md) | Cost of security changes, product sizes and verification scope |

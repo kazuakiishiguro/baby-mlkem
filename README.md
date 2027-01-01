@@ -26,7 +26,27 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ## Verified results
 
-### Checked and fixed-size APIs on x86-64 (2027-01-01)
+### v1.1.0 on x86-64 (2027-01-01)
+
+On one AMD Ryzen Threadripper 7980X, all 44 roundtrip comparisons
+passed across eleven configurations from ten projects. Each comparison
+used 20 alternating pairs of 1,200 iterations. The table gives the
+range of paired geometric mean speedups and counts individual pairs won.
+
+| Input policy | Native (AVX-512) | AVX2 | Roundtrip pairs won |
+| --- | ---: | ---: | ---: |
+| Prevalidated keys | 1.37–4.05× | 1.28–2.88× | 438/440 |
+| Checked on every call | 1.23–3.54× | 1.10–2.60× | 436/440 |
+
+In total, **168 of 176 checks passed**. The eight misses were in
+encapsulation or decapsulation. Against v1.0.9, fixed-size encapsulation
+took 1.2–1.8% longer on AVX2 and 1.1–1.4% longer on native. Roundtrip
+times were within 0.8% on both logical CPUs tested. The [release report](benchmarks/2027-01-01-release/README.md)
+lists each miss and includes the raw measurements.
+The [forward NTT study](benchmarks/2027-01-01-forward-ntt/README.md)
+measures the transform and 12-bit encoding separately.
+
+### Earlier checked and fixed-size API results at `dbf597d` (2027-01-01)
 
 On one AMD Ryzen Threadripper 7980X, the product at `dbf597d` completed
 ML-KEM-768 roundtrips faster than all eleven configurations from ten
@@ -492,7 +512,7 @@ self-contained:
    CBD sampling and the matrix, compression and byte encodings, K-PKE, then
    ML-KEM-768 itself.
 2. **Tests and API** — the FIPS 203 vectors and cross-path checks, then the
-   three-function product API and its test.
+   original three-function product API and its test.
 3. **Benchmarks and gates** — the cycle benchmarks, the vendored comparators, the
    comparison harness with its size and speed gates, and the recorded evidence.
 4. **Verification studies** — the NoCompiler assessment and its retry, the
@@ -500,6 +520,8 @@ self-contained:
    `benchmarks/README.md` says which claim each directory supports.
 5. **Hardening for release** — constant-time decapsulation, the `Compress_1`
    boundary fix, reentrancy, licence inventory, CI, and the final gate record.
+6. **Checked API and ARM64** — key validation, checked calls, explicit
+   cleanup, AArch64 support and linked checks for selected implementations.
 
 Two tags mark older states: `benchmarks-full` is the tree before the benchmark
 directories were trimmed, and `pre-history-cleanup` is the tip before the
