@@ -8,6 +8,8 @@ import re
 import sys
 from pathlib import Path
 
+from paired_benchmark_stats import paired_statistics
+
 OPERATIONS = ("keygen", "encaps", "decaps", "roundtrip")
 BLOCK_PATTERN = re.compile(r"^\[([a-z0-9_]+)\]$")
 RUN_PATTERN = re.compile(
@@ -19,7 +21,13 @@ WARMUP_PATTERN = re.compile(
     r"order=(local-first|competitor-first)$"
 )
 HEADER_PATTERN = re.compile(r"^iters=(\d+) runs=(\d+)$")
-RATIO_PATTERN = re.compile(r"^([0-9]+(?:\.[0-9]+)?)x$")
+PAIR_PATTERN = re.compile(
+    r"\[([a-z0-9_]+)\] run=(\d+)"
+    + "".join(rf" {op}=([0-9.]+)/([0-9.]+)" for op in OPERATIONS)
+)
+BINARY_PATTERN = re.compile(
+    r"\[([a-z0-9_]+)\] (local|competitor)_binary_sha256=([0-9a-f]{64})"
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -29,6 +37,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("report", type=Path)
     parser.add_argument("--expected-suites", required=True)
     parser.add_argument("--expected-profile")
+    parser.add_argument("--expected-local-sha256", help="SHA-256 of the verified benchmark")
+    parser.add_argument("--checked", action="store_true", help="require the checked API harness")
     parser.add_argument("--min-runs", type=int, default=15)
     parser.add_argument("--min-warmups", type=int, default=3)
     parser.add_argument("--min-bootstrap-samples", type=int, default=20000)
@@ -40,16 +50,6 @@ def parse_args() -> argparse.Namespace:
 
 def expected_order(index: int) -> str:
     return "local-first" if index % 2 == 1 else "competitor-first"
-
-
-def parse_ratio(value: str, context: str) -> float:
-    match = RATIO_PATTERN.fullmatch(value)
-    if not match:
-        raise ValueError(f"{context}: invalid ratio: {value}")
-    number = float(match.group(1))
-    if not math.isfinite(number) or number <= 0.0:
-        raise ValueError(f"{context}: ratio must be positive and finite")
-    return number
 
 
 def parse_positive_int(value: str, context: str) -> int:
@@ -66,6 +66,8 @@ def parse_report(path: Path):
     blocks = {}
     measured_orders = {}
     warmup_orders = {}
+    pairs = {}
+    binaries = {}
     current_block = None
     header_runs = None
 
@@ -78,25 +80,40 @@ def parse_report(path: Path):
 
         match = HEADER_PATTERN.fullmatch(line)
         if match:
+            if header_runs is not None:
+                raise ValueError(f"{path}:{line_number}: duplicate iters/runs header")
+            parse_positive_int(match.group(1), "iters")
             metadata["iters"] = match.group(1)
             header_runs = int(match.group(2))
             metadata["runs"] = match.group(2)
             continue
 
-        match = RUN_PATTERN.fullmatch(line)
+        match = RUN_PATTERN.fullmatch(line) or WARMUP_PATTERN.fullmatch(line)
         if match:
             label, index_text, total_text, order = match.groups()
             index = int(index_text)
-            total = int(total_text)
-            measured_orders.setdefault(label, {})[index] = (total, order)
+            orders = measured_orders if match.re is RUN_PATTERN else warmup_orders
+            entries = orders.setdefault(label, {})
+            if index != len(entries) + 1:
+                raise ValueError(f"{path}:{line_number}: unexpected order index for {label}")
+            entries[index] = (int(total_text), order)
             continue
 
-        match = WARMUP_PATTERN.fullmatch(line)
+        match = PAIR_PATTERN.fullmatch(line)
         if match:
-            label, index_text, total_text, order = match.groups()
-            index = int(index_text)
-            total = int(total_text)
-            warmup_orders.setdefault(label, {})[index] = (total, order)
+            label, index, *times = match.groups()
+            samples = pairs.setdefault(label, [])
+            if int(index) != len(samples) + 1:
+                raise ValueError(f"{path}:{line_number}: unexpected pair index for {label}")
+            samples.append(tuple(map(float, times)))
+            continue
+
+        match = BINARY_PATTERN.fullmatch(line)
+        if match:
+            label, side, digest = match.groups()
+            if (label, side) in binaries:
+                raise ValueError(f"{path}:{line_number}: duplicate {side} digest for {label}")
+            binaries[label, side] = digest
             continue
 
         match = BLOCK_PATTERN.fullmatch(line)
@@ -108,6 +125,8 @@ def parse_report(path: Path):
             continue
 
         if line.startswith("["):
+            if re.match(r"^\[.*?\] (run=|warmup=|(?:local|competitor)_binary_sha256=)", line):
+                raise ValueError(f"{path}:{line_number}: malformed measurement record")
             continue
 
         if "=" not in line:
@@ -120,7 +139,7 @@ def parse_report(path: Path):
 
     if header_runs is None:
         raise ValueError(f"{path}: missing iters/runs header")
-    return metadata, blocks, measured_orders, warmup_orders
+    return metadata, blocks, measured_orders, warmup_orders, pairs, binaries
 
 
 def require_metadata(metadata, key: str) -> str:
@@ -266,7 +285,8 @@ def main() -> int:
         raise ValueError("minimum run and warmup counts must be positive")
     if args.min_bootstrap_samples <= 0:
         raise ValueError("minimum bootstrap sample count must be positive")
-    if args.min_aggregate_speedup <= 0.0 or args.min_operation_speedup <= 0.0:
+    if any(not math.isfinite(x) or x <= 0
+           for x in (args.min_aggregate_speedup, args.min_operation_speedup)):
         raise ValueError("speedup thresholds must be positive")
 
     expected_suites = args.expected_suites.split(",")
@@ -275,7 +295,7 @@ def main() -> int:
     if len(set(expected_suites)) != len(expected_suites):
         raise ValueError("expected-suites contains duplicates")
 
-    metadata, blocks, measured_orders, warmup_orders = parse_report(args.report)
+    metadata, blocks, measured_orders, warmup_orders, pairs, binaries = parse_report(args.report)
     failures = []
 
     runs = parse_positive_int(require_metadata(metadata, "runs"), "runs")
@@ -297,12 +317,23 @@ def main() -> int:
 
     if require_metadata(metadata, "bench_suites") != args.expected_suites:
         failures.append("bench_suites does not exactly match the required comparator set")
-    if require_metadata(metadata, "local_roundtrip_metric") != (
-        "mlkem_roundtrip_core_ns_per_op"
-    ):
-        failures.append("local_roundtrip_metric is not the no-cache core metric")
-    if not require_metadata(metadata, "local_bench_bin").endswith("/bench_productc"):
-        failures.append("local_bench_bin is not the production-artifact harness")
+    api = "checked" if args.checked else "core"
+    harness = "bench_checkedc" if args.checked else "bench_productc"
+    if require_metadata(metadata, "local_roundtrip_metric") != f"mlkem_roundtrip_{api}_ns_per_op":
+        failures.append(f"expected the {api} roundtrip metric")
+    if Path(require_metadata(metadata, "local_bench_bin")).name != harness:
+        failures.append(f"expected the {harness} harness")
+    for records in (pairs, measured_orders, warmup_orders):
+        if set(records) != set(expected_suites):
+            raise ValueError("measurement labels differ from expected suites")
+    if set(binaries) != {(s, side) for s in expected_suites for side in ("local", "competitor")}:
+        raise ValueError("missing or unexpected binary digests")
+    digest = args.expected_local_sha256
+    if digest is None:
+        digest = binaries[expected_suites[0], "local"]
+    for label in expected_suites:
+        if binaries[label, "local"] != digest:
+            raise ValueError(f"{label}: local executable SHA-256 mismatch")
     if require_metadata(metadata, "stats_mode") != "median":
         failures.append("stats_mode is not median")
     if args.expected_profile is not None:
@@ -343,25 +374,23 @@ def main() -> int:
         except KeyError:
             failures.append(f"{label}: missing statistic paired_bootstrap_samples")
 
-        for operation in OPERATIONS:
-            run_key = f"{operation}_runs"
-            ratio_key = f"{operation}_speedup_ratio_of_medians"
-            ci_key = f"{operation}_speedup_ci95_low"
-            try:
-                operation_runs = parse_positive_int(values[run_key], f"{label}.{run_key}")
-                ratio = parse_ratio(values[ratio_key], f"{label}.{ratio_key}")
-                ci_low = parse_ratio(values[ci_key], f"{label}.{ci_key}")
-            except KeyError as error:
-                failures.append(f"{label}: missing statistic {error.args[0]}")
-                print(f"{label} {operation} missing missing FAIL")
-                continue
+        if len(pairs[label]) != runs:
+            raise ValueError(f"{label}: expected {runs} raw pairs, got {len(pairs[label])}")
+        for offset, operation in enumerate(OPERATIONS):
+            local = [row[2 * offset] for row in pairs[label]]
+            other = [row[2 * offset + 1] for row in pairs[label]]
+            stats = paired_statistics(operation, local, other, bootstrap_samples)
+            for key, value in stats.fields.items():
+                if values.get(key) != value:
+                    raise ValueError(f"{label}.{key}: recorded statistic differs from raw pairs")
 
+            # Gate on the original numbers, even when the printed ratio rounds to 1.
+            ratio, ci_low = stats.median_ratio, stats.ci_low
             operation_failures = []
-            if operation_runs != runs:
-                operation_failures.append(
-                    f"runs={operation_runs}, expected report runs={runs}"
-                )
             if operation == "roundtrip":
+                reported = float(require_metadata(values, "local_speedup_unrounded"))
+                if not math.isclose(reported, ratio, rel_tol=1e-13):
+                    raise ValueError(f"{label}: roundtrip median ratio differs from raw pairs")
                 if ratio < args.min_aggregate_speedup:
                     operation_failures.append(
                         f"ratio={ratio:.4f} < {args.min_aggregate_speedup:.4f}"

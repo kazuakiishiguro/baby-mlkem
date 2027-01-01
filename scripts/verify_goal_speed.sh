@@ -128,6 +128,7 @@ trap 'rm -rf "$work_dir"' EXIT
 
 make -C "$ROOT_DIR" clean CC="$C_COMPILER" >/dev/null
 make -C "$ROOT_DIR" bench-product CC="$C_COMPILER" >/dev/null
+local_sha256="$(sha256sum "$ROOT_DIR/bench_productc" | cut -d' ' -f1)"
 if [ "$PROFILE" = "avx2" ]; then
   if objdump -d "$ROOT_DIR/baby_mlkem768_product.o" | rg -n '%zmm|%k[0-7]'; then
     echo "AVX512 register use detected in AVX2-only production artifact" >&2
@@ -266,6 +267,7 @@ cxx_compiler_version="$("$CXX_COMPILER" --version | sed -n '1p')"
 cat "$REPORT_FILE"
 "$ROOT_DIR/scripts/verify_goal_speed_report.py" "$REPORT_FILE" \
   --expected-suites "$EXPECTED_SUITES" \
+  --expected-local-sha256 "$local_sha256" \
   --expected-profile "$PROFILE" \
   --min-runs 15 \
   --min-warmups 3 \

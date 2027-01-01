@@ -36,7 +36,7 @@ data registers it used before returning. Direct C-only builds, variable
 lengths and other architectures retain the C implementation.
 
 `make verify-x86-decision` checks the exact function bytes in the regular
-product, the size comparison object and both linked executables. The
+product, the size comparison object and all three linked executables. The
 [Lean proof](proof/x86/README.md) covers the output, the instruction and
 address sequence, access bounds and final register values in a restricted
 machine model. The trusted encoding and instruction semantics, caller,
@@ -149,7 +149,7 @@ storage remain caller obligations.
 | Scalar arithmetic | Mask the message addend, use unsigned correction for modular addition and subtraction, and combine both recovery comparisons with bitwise AND. | Lean checks the corrections for canonical coefficients and the bit mask for both bit values. C tests check recovery for all 3,329 canonical inputs. |
 | Key retention | Always decode the private polynomial vector and clear it after use. The public API disables internal caches even when compiled directly. | The internal test harness can still cache public data. The default scratch space is shared between calls. |
 | Intermediate data | `mlkem_cleanse` uses zero stores with a compiler barrier on supported GCC and Clang builds and volatile byte stores on the fallback path. | [FIPS 203 §3.3](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf) calls for destruction as soon as data is no longer needed. The implementation targets named buffers. Complete removal of every copy remains unverified. |
-| Regression coverage | The CI matrix exercises the core and the linked product with Clang and GCC. The proof job checks for missing or unfinished theorems. | The corpus checks byte equality across 16 builds. ACVP samples, sanitizers and concurrent roundtrips check functional and memory properties. They cannot establish timing independence. |
+| Regression coverage | The CI matrix exercises the core and the linked product with Clang and GCC. The proof job checks for missing or unfinished theorems. | The corpus checks byte equality across 22 builds including the checked API. ACVP samples, sanitizers and concurrent roundtrips check functional and memory properties. They cannot establish timing independence. |
 
 The cleanup covers key-generation seed and hash buffers, secret and error
 polynomials, encryption noise, intermediate products, decoded secret
@@ -183,10 +183,14 @@ physical timing remain outside the proof.
 
 ## What the comparison establishes
 
-These are documented controls of the ten [benchmark projects](README.md#x86-64-ml-kem-768-roundtrip-speed-2026-12-24).
+The [January 1 review](benchmarks/2027-01-01-checked-api/README.md#defensive-implementation-review)
+records the local API tests and the exact benchmark links checked by Lean.
+Its [speed comparisons](benchmarks/2027-01-01-checked-api/README.md#roundtrip-speedups)
+cover two input policies and provide no security rating.
+
+The following table summarizes documented controls of the ten [December benchmark projects](README.md#x86-64-ml-kem-768-roundtrip-speed-2026-12-24).
 A feature of one backend or an optional check need not apply to a particular
-benchmark build. The [pinned revisions](benchmarks/2026-12-21-speed/revisions.txt)
-identify the speed comparison. Its results provide no security rating.
+benchmark build. See the [December source revisions](benchmarks/2026-12-21-speed/revisions.txt).
 
 | Reference | Relevant control | Status here |
 | --- | --- | --- |
@@ -206,7 +210,7 @@ identify the speed comparison. Its results provide no security rating.
   of the fixed-size rejection hash.
 - [x] Verify the compiled rejection hash caller against the nine-block
   model and cover the AVX2 permutation.
-- [x] Check conditional register traces and pre-fence API paths in both
+- [x] Check conditional register traces and pre-fence API paths in all three
   x86 links, with direct-edge barrier placement in the fenced build.
 - [x] Track selected x86 stack words across branches and bounded matrix
   calls and distinguish the two results of `leave` in the trace policy.

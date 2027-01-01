@@ -49,10 +49,23 @@ static const char *check_case(size_t n) {
   if (memcmp(ct, peer_ct, sizeof(ct)) || memcmp(ss, peer_ss, sizeof(ss))) {
     return "deterministic encapsulation mismatch";
   }
+  memset(ct, 0, sizeof(ct));
+  memset(ss, 0, sizeof(ss));
+  if (baby_mlkem768_encaps_derand_checked(ct, ss, peer_ek, sizeof(peer_ek),
+                                         msg, sizeof(msg)) != 1 ||
+      memcmp(ct, peer_ct, sizeof(ct)) || memcmp(ss, peer_ss, sizeof(ss))) {
+    return "checked encapsulation mismatch";
+  }
 
   baby_mlkem768_decaps(recovered, peer_ct, dk);
   if (memcmp(recovered, peer_ss, sizeof(ss)) != 0) {
     return "baby-mlkem could not decapsulate the " INTEROP_NAME " ciphertext";
+  }
+  memset(recovered, 0, sizeof(recovered));
+  if (baby_mlkem768_decaps_checked(recovered, peer_ct, sizeof(peer_ct),
+                                 peer_dk, sizeof(peer_dk)) != 1 ||
+      memcmp(recovered, peer_ss, sizeof(ss))) {
+    return "checked decapsulation mismatch";
   }
   if (goal_mlkem768_decaps(recovered, ct, peer_dk) != 0 ||
       memcmp(recovered, ss, sizeof(ss)) != 0) {
@@ -66,6 +79,12 @@ static const char *check_case(size_t n) {
       memcmp(recovered, peer_ss, sizeof(ss)) != 0 ||
       memcmp(recovered, ss, sizeof(ss)) == 0) {
     return "implicit rejection mismatch";
+  }
+  memset(recovered, 0, sizeof(recovered));
+  if (baby_mlkem768_decaps_checked(recovered, ct, sizeof(ct),
+                                 peer_dk, sizeof(peer_dk)) != 1 ||
+      memcmp(recovered, peer_ss, sizeof(ss))) {
+    return "checked implicit rejection mismatch";
   }
   return NULL;
 }

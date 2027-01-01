@@ -26,6 +26,27 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ## Verified results
 
+### Checked and fixed-size APIs on x86-64 (2027-01-01)
+
+On one AMD Ryzen Threadripper 7980X, the product at `fe34a62` completed
+ML-KEM-768 roundtrips faster than all eleven configurations from ten
+projects, including when validating keys on each call. Each comparison
+uses 20 alternating pairs of 1,200 iterations. The table shows the range
+of paired geometric mean speedups across configurations.
+
+| Input policy | Native (AVX-512) | AVX2 | Roundtrip pairs won |
+| --- | ---: | ---: | ---: |
+| Prevalidated keys | 1.31–3.89× | 1.26–2.84× | 440/440 |
+| Checked on every call | 1.16–3.50× | 1.10–2.57× | 437/440 |
+
+The smallest advantage was **1.0952×** against libjade with AVX2 and
+per-call validation (95% interval 1.0232–1.1395). Eleven individual
+operation checks missed their thresholds, including AVX2 encapsulation
+against a loaded OpenSSL key. See the [full results, raw pairs and
+defensive review](benchmarks/2027-01-01-checked-api/README.md).
+These measurements establish throughput on the recorded host. They
+cannot rank the security of the implementations.
+
 ### Security changes (2026-12-30)
 
 The Linux x86-64 AVX2 and AVX-512 products now use a
@@ -36,7 +57,8 @@ product and benchmarks. See the [paired speed and size results](benchmarks/2026-
 `make verify-x86-keccak` checks the [compiled rejection hash](proof/x86/README.md#compiled-shake256-caller)
 and the AVX2 or AVX-512VL single-state Keccak permutation. On Linux
 x86-64, `make verify-x86-path` checks the [register and control-flow
-model](proof/x86/Trace.md) for all eight functions in both final links.
+model](proof/x86/Trace.md) for all eight functions in the API test and both
+benchmark executables.
 It relies on explicit assumptions about public memory and call results.
 An optional `make test-x86-fenced` build adds direct-edge barriers at a
 [measured cost](benchmarks/2026-12-30-hardening/README.md#x86-product-trace-and-fence-cost).
@@ -45,7 +67,7 @@ The regular x86 and AArch64 builds add speculation barriers at selected
 API boundaries. See the [additional Clang hardening flags](SECURITY.md#speculation-barriers-and-machine-code)
 for Linux x86-64-v3. The optional Linux AArch64 object uses the same eight
 functions with a separate assembler implementation and a Lean trace check.
-The external rankings below predate these changes.
+The December comparisons below predate these changes.
 
 The current build adds checked encapsulation and decapsulation, key
 validation and caller-controlled buffer clearing. The new [Lean model](benchmarks/2026-12-13-simd-proof-pilot/README.md#implicit-rejection-and-scalar-arithmetic)
@@ -166,7 +188,11 @@ make check-ntt-roots             # NTT root tables match their generator
 ```
 
 `make product` builds the eight-entry-point artifact (`baby_mlkem768_product.o`)
-and `make test-product` links and runs it. `make bench`, `make bench-ntt`,
+and `make test-product` links and runs it. `make bench-product bench-checked`
+builds two drivers against that same object. Run `./bench_productc 1200`
+for the fixed-size API and `./bench_checkedc 1200` to include input validation
+on every encapsulation and decapsulation. Both use deterministic test inputs.
+`make bench`, `make bench-ntt`,
 `make bench-keccak` and `make bench-stages` build the cycle benchmarks.
 
 On Linux, `make test-aarch64-checked` builds and tests the optional
@@ -276,9 +302,10 @@ rejection. `test.c` holds the FIPS 203 vector and cross-path tests.
 
 Two checks produce byte-exact outputs that a downstream user can verify:
 
-- **Cross-path corpus.** `scripts/verify_cross_path_corpus.sh` builds sixteen
-  configurations (the three core profiles and the two vendored backends, each
-  with clang and gcc) and compares the 381,228-byte corpus they emit.  The
+- **Cross-path corpus.** `scripts/verify_cross_path_corpus.sh` compares the
+  381,228-byte corpus across 22 builds. For each of Clang and GCC it runs
+  the inline, fixed-size and checked APIs on native, AVX2 and scalar profiles
+  plus two vendored AVX2 backends. The
   digest is pinned in the script and checked by CI:
   `e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67`.
   A different digest fails the job, and `EXPECTED_SHA256=...` overrides it for a
@@ -308,7 +335,7 @@ UPDATE_REPOS=1 MAX_RETRIES=2 RETRY_LABELS=kyber_upstream_avx2,kyber_upstream_avx
 
 The strict script repeats the standard and upstream comparisons in sequence.
 Both check roundtrip medians. The longer reports above also test each
-operation separately. The [December 24 strict check](benchmarks/2026-12-24-release/README.md#native-release-checks)
+operation separately. The [January 1 strict check](benchmarks/2027-01-01-checked-api/strict.log)
 passed both stages. Set `BENCH_REPORT_DIR` to keep every gate attempt.
 
 ## Portability

@@ -1,0 +1,207 @@
+profile=native api=core sha256=9932e2854b71ed61ec7f080f0020dd36b33a8c7983758e7642c8b10c1943b846
+label operation ratio_of_medians ci95_low status
+kyber_upstream_avx2 keygen 1.2919x 1.2646x PASS
+kyber_upstream_avx2 encaps 1.3960x 1.3600x PASS
+kyber_upstream_avx2 decaps 1.2917x 1.2793x PASS
+kyber_upstream_avx2 roundtrip 1.3138x 1.2961x PASS
+kyber_upstream_avx2_fair keygen 1.2735x 1.2605x PASS
+kyber_upstream_avx2_fair encaps 1.4102x 1.3980x PASS
+kyber_upstream_avx2_fair decaps 1.2638x 1.2578x PASS
+kyber_upstream_avx2_fair roundtrip 1.3393x 1.3159x PASS
+mlkem_native keygen 1.1749x 1.1455x PASS
+mlkem_native encaps 1.4046x 1.3904x PASS
+mlkem_native decaps 1.5394x 1.5156x PASS
+mlkem_native roundtrip 1.3739x 1.3533x PASS
+pqclean_avx2 keygen 1.7438x 1.7196x PASS
+pqclean_avx2 encaps 1.8695x 1.8393x PASS
+pqclean_avx2 decaps 1.7779x 1.7455x PASS
+pqclean_avx2 roundtrip 1.7644x 1.7583x PASS
+liboqs keygen 1.4663x 1.4157x PASS
+liboqs encaps 1.7362x 1.6871x PASS
+liboqs decaps 1.8982x 1.8395x PASS
+liboqs roundtrip 1.6532x 1.6387x PASS
+boringssl keygen 1.8737x 1.8377x PASS
+boringssl encaps 2.5820x 2.5437x PASS
+boringssl decaps 2.8727x 2.8528x PASS
+boringssl roundtrip 2.4148x 2.4063x PASS
+libcrux_rust keygen 1.6585x 1.6781x PASS
+libcrux_rust encaps 1.9530x 1.9494x PASS
+libcrux_rust decaps 1.8858x 1.8800x PASS
+libcrux_rust roundtrip 1.8287x 1.8049x PASS
+libjade_mlkem768_avx2 keygen 1.4470x 1.4426x PASS
+libjade_mlkem768_avx2 encaps 1.6579x 1.6459x PASS
+libjade_mlkem768_avx2 decaps 1.8239x 1.7948x PASS
+libjade_mlkem768_avx2 roundtrip 1.6335x 1.6198x PASS
+botan_mlkem keygen 2.8775x 2.7068x PASS
+botan_mlkem encaps 3.5136x 3.4332x PASS
+botan_mlkem decaps 5.2575x 4.9832x PASS
+botan_mlkem roundtrip 3.9170x 3.7679x PASS
+openssl_mlkem keygen 3.8316x 3.7583x PASS
+openssl_mlkem encaps 1.0659x 1.0428x PASS
+openssl_mlkem decaps 1.6773x 1.6505x PASS
+openssl_mlkem roundtrip 2.1950x 2.1836x PASS
+wolfssl_mlkem keygen 1.7138x 1.6960x PASS
+wolfssl_mlkem encaps 1.8862x 1.8541x PASS
+wolfssl_mlkem decaps 1.9949x 1.9371x PASS
+wolfssl_mlkem roundtrip 1.8698x 1.8582x PASS
+goal_speed_gate=PASS
+profile=native api=checked sha256=94791f96d0d74bb6d0d272e7ba5b7adfceb85029795e11293e1f70c5c7571db5
+label operation ratio_of_medians ci95_low status
+kyber_upstream_avx2 keygen 1.2760x 1.2645x PASS
+kyber_upstream_avx2 encaps 1.3562x 1.3316x PASS
+kyber_upstream_avx2 decaps 0.9541x 0.9422x FAIL
+kyber_upstream_avx2 roundtrip 1.1463x 1.1344x PASS
+kyber_upstream_avx2_fair keygen 1.2877x 1.2734x PASS
+kyber_upstream_avx2_fair encaps 1.3651x 1.3566x PASS
+kyber_upstream_avx2_fair decaps 0.9776x 0.9684x FAIL
+kyber_upstream_avx2_fair roundtrip 1.1813x 1.1733x PASS
+mlkem_native keygen 1.1482x 1.1498x PASS
+mlkem_native encaps 1.3978x 1.2070x PASS
+mlkem_native decaps 1.1504x 1.0119x PASS
+mlkem_native roundtrip 1.2218x 1.1204x PASS
+pqclean_avx2 keygen 1.7182x 1.6832x PASS
+pqclean_avx2 encaps 1.8300x 1.8014x PASS
+pqclean_avx2 decaps 1.3287x 1.3201x PASS
+pqclean_avx2 roundtrip 1.6088x 1.5830x PASS
+liboqs keygen 1.4314x 1.2456x PASS
+liboqs encaps 1.7128x 1.5108x PASS
+liboqs decaps 1.4324x 1.3233x PASS
+liboqs roundtrip 1.5171x 1.4706x PASS
+boringssl keygen 1.8923x 1.7534x PASS
+boringssl encaps 2.5055x 2.4621x PASS
+boringssl decaps 2.1616x 2.1349x PASS
+boringssl roundtrip 2.1686x 2.1450x PASS
+libcrux_rust keygen 1.6928x 1.6657x PASS
+libcrux_rust encaps 1.9166x 1.8860x PASS
+libcrux_rust decaps 1.4467x 1.4321x PASS
+libcrux_rust roundtrip 1.6498x 1.6346x PASS
+libjade_mlkem768_avx2 keygen 1.4868x 1.4578x PASS
+libjade_mlkem768_avx2 encaps 1.6473x 1.6257x PASS
+libjade_mlkem768_avx2 decaps 1.4006x 1.3881x PASS
+libjade_mlkem768_avx2 roundtrip 1.4739x 1.4729x PASS
+botan_mlkem keygen 2.9332x 2.8481x PASS
+botan_mlkem encaps 3.4069x 3.3281x PASS
+botan_mlkem decaps 3.9874x 3.9325x PASS
+botan_mlkem roundtrip 3.5140x 3.4557x PASS
+openssl_mlkem keygen 3.8028x 3.7384x PASS
+openssl_mlkem encaps 1.0501x 1.0303x PASS
+openssl_mlkem decaps 1.2796x 1.2638x PASS
+openssl_mlkem roundtrip 1.9599x 1.9509x PASS
+wolfssl_mlkem keygen 1.7455x 1.7064x PASS
+wolfssl_mlkem encaps 1.8914x 1.8611x PASS
+wolfssl_mlkem decaps 1.5215x 1.5049x PASS
+wolfssl_mlkem roundtrip 1.7124x 1.6882x PASS
+goal_speed_gate=FAIL
+failure=kyber_upstream_avx2.decaps: ratio=0.9541 < 1.0000
+failure=kyber_upstream_avx2.decaps: CI lower=0.9422 is below 1.0
+failure=kyber_upstream_avx2_fair.decaps: ratio=0.9776 < 1.0000
+failure=kyber_upstream_avx2_fair.decaps: CI lower=0.9684 is below 1.0
+profile=avx2 api=core sha256=60a89b0aae093e9fab96130334046b89ac33c551b762237eac96d3256e0dd66b
+label operation ratio_of_medians ci95_low status
+kyber_upstream_avx2 keygen 1.1637x 1.1410x PASS
+kyber_upstream_avx2 encaps 1.5569x 1.5342x PASS
+kyber_upstream_avx2 decaps 1.1978x 1.1953x PASS
+kyber_upstream_avx2 roundtrip 1.2696x 1.2562x PASS
+kyber_upstream_avx2_fair keygen 1.1608x 1.1507x PASS
+kyber_upstream_avx2_fair encaps 1.5422x 1.5214x PASS
+kyber_upstream_avx2_fair decaps 1.2296x 1.1982x PASS
+kyber_upstream_avx2_fair roundtrip 1.2763x 1.2674x PASS
+mlkem_native keygen 1.0719x 1.0601x PASS
+mlkem_native encaps 1.5372x 1.5187x PASS
+mlkem_native decaps 1.4319x 1.4205x PASS
+mlkem_native roundtrip 1.3197x 1.3099x PASS
+pqclean_avx2 keygen 1.2063x 1.1737x PASS
+pqclean_avx2 encaps 1.5619x 1.5156x PASS
+pqclean_avx2 decaps 1.2854x 1.2678x PASS
+pqclean_avx2 roundtrip 1.3197x 1.3139x PASS
+liboqs keygen 1.2683x 1.2553x PASS
+liboqs encaps 1.7828x 1.7794x PASS
+liboqs decaps 1.6506x 1.6334x PASS
+liboqs roundtrip 1.5245x 1.5159x PASS
+boringssl keygen 1.7785x 1.7575x PASS
+boringssl encaps 2.5883x 2.5686x PASS
+boringssl decaps 2.4844x 2.4707x PASS
+boringssl roundtrip 2.2249x 2.2007x PASS
+libcrux_rust keygen 1.4921x 1.4693x PASS
+libcrux_rust encaps 2.0972x 2.0641x PASS
+libcrux_rust decaps 1.6623x 1.6318x PASS
+libcrux_rust roundtrip 1.6905x 1.6751x PASS
+libjade_mlkem768_avx2 keygen 1.0583x 1.0422x PASS
+libjade_mlkem768_avx2 encaps 1.4710x 1.4567x PASS
+libjade_mlkem768_avx2 decaps 1.3710x 1.3589x PASS
+libjade_mlkem768_avx2 roundtrip 1.2564x 1.2498x PASS
+botan_mlkem keygen 2.0212x 2.0029x PASS
+botan_mlkem encaps 2.9049x 2.8490x PASS
+botan_mlkem decaps 3.6547x 3.6196x PASS
+botan_mlkem roundtrip 2.8315x 2.8230x PASS
+openssl_mlkem keygen 2.7081x 2.6678x PASS
+openssl_mlkem encaps 0.9543x 0.9480x FAIL
+openssl_mlkem decaps 1.2875x 1.2485x PASS
+openssl_mlkem roundtrip 1.6860x 1.6631x PASS
+wolfssl_mlkem keygen 1.2031x 1.1887x PASS
+wolfssl_mlkem encaps 1.6289x 1.6068x PASS
+wolfssl_mlkem decaps 1.3142x 1.2812x PASS
+wolfssl_mlkem roundtrip 1.3617x 1.3417x PASS
+goal_speed_gate=FAIL
+failure=openssl_mlkem.encaps: ratio=0.9543 < 1.0000
+failure=openssl_mlkem.encaps: CI lower=0.9480 is below 1.0
+profile=avx2 api=checked sha256=601e6648dffdc1ac66ef9a18aac1d1dea8db512f75c4eeab6df7c87ade971054
+label operation ratio_of_medians ci95_low status
+kyber_upstream_avx2 keygen 1.1810x 1.1704x PASS
+kyber_upstream_avx2 encaps 1.5037x 1.4829x PASS
+kyber_upstream_avx2 decaps 0.9483x 0.9451x FAIL
+kyber_upstream_avx2 roundtrip 1.1511x 1.1470x PASS
+kyber_upstream_avx2_fair keygen 1.1737x 1.1502x PASS
+kyber_upstream_avx2_fair encaps 1.5024x 1.4848x PASS
+kyber_upstream_avx2_fair decaps 0.9409x 0.9272x FAIL
+kyber_upstream_avx2_fair roundtrip 1.1533x 1.1403x PASS
+mlkem_native keygen 1.0634x 0.9160x FAIL
+mlkem_native encaps 1.5159x 1.4228x PASS
+mlkem_native decaps 1.1010x 1.0877x PASS
+mlkem_native roundtrip 1.1768x 1.1677x PASS
+pqclean_avx2 keygen 1.1770x 1.0542x PASS
+pqclean_avx2 encaps 1.5272x 1.4130x PASS
+pqclean_avx2 decaps 0.9703x 0.9511x FAIL
+pqclean_avx2 roundtrip 1.1574x 1.1089x PASS
+liboqs keygen 1.3152x 1.2870x PASS
+liboqs encaps 1.7786x 1.7636x PASS
+liboqs decaps 1.2566x 1.2426x PASS
+liboqs roundtrip 1.3882x 1.3639x PASS
+boringssl keygen 1.7436x 1.7491x PASS
+boringssl encaps 2.5578x 2.5387x PASS
+boringssl decaps 1.9148x 1.8922x PASS
+boringssl roundtrip 1.9839x 1.9795x PASS
+libcrux_rust keygen 1.5026x 1.4100x PASS
+libcrux_rust encaps 2.0607x 1.9099x PASS
+libcrux_rust decaps 1.2804x 1.2565x PASS
+libcrux_rust roundtrip 1.5113x 1.4906x PASS
+libjade_mlkem768_avx2 keygen 1.0654x 1.0495x PASS
+libjade_mlkem768_avx2 encaps 1.4231x 1.3999x PASS
+libjade_mlkem768_avx2 decaps 1.0680x 0.9906x FAIL
+libjade_mlkem768_avx2 roundtrip 1.1331x 1.0232x PASS
+botan_mlkem keygen 2.0006x 1.8626x PASS
+botan_mlkem encaps 2.8524x 2.7725x PASS
+botan_mlkem decaps 2.7877x 2.7824x PASS
+botan_mlkem roundtrip 2.5251x 2.5225x PASS
+openssl_mlkem keygen 2.6822x 2.5155x PASS
+openssl_mlkem encaps 0.9217x 0.9158x FAIL
+openssl_mlkem decaps 0.9740x 0.9550x FAIL
+openssl_mlkem roundtrip 1.4983x 1.4842x PASS
+wolfssl_mlkem keygen 1.2187x 1.0401x PASS
+wolfssl_mlkem encaps 1.6083x 1.4497x PASS
+wolfssl_mlkem decaps 1.0027x 0.9908x FAIL
+wolfssl_mlkem roundtrip 1.2501x 1.2135x PASS
+goal_speed_gate=FAIL
+failure=kyber_upstream_avx2.decaps: ratio=0.9483 < 1.0000
+failure=kyber_upstream_avx2.decaps: CI lower=0.9451 is below 1.0
+failure=kyber_upstream_avx2_fair.decaps: ratio=0.9409 < 1.0000
+failure=kyber_upstream_avx2_fair.decaps: CI lower=0.9272 is below 1.0
+failure=mlkem_native.keygen: CI lower=0.9160 is below 1.0
+failure=pqclean_avx2.decaps: ratio=0.9703 < 1.0000
+failure=pqclean_avx2.decaps: CI lower=0.9511 is below 1.0
+failure=libjade_mlkem768_avx2.decaps: CI lower=0.9906 is below 1.0
+failure=openssl_mlkem.encaps: ratio=0.9217 < 1.0000
+failure=openssl_mlkem.encaps: CI lower=0.9158 is below 1.0
+failure=openssl_mlkem.decaps: ratio=0.9740 < 1.0000
+failure=openssl_mlkem.decaps: CI lower=0.9550 is below 1.0
+failure=wolfssl_mlkem.decaps: CI lower=0.9908 is below 1.0

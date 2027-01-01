@@ -131,6 +131,12 @@ static inline void bench_encaps(const uint8_t *ek,
   (void)PQCLEAN_MLKEM768_AVX2_crypto_kem_enc_derand(ct, ss, ek, coins_enc);
 #elif defined(USE_KYBER_UPSTREAM_AVX2_BACKEND)
   (void)pqcrystals_kyber768_avx2_enc_derand(ct, ss, ek, coins_enc);
+#elif defined(BENCH_CHECKED_API)
+  if (baby_mlkem768_encaps_derand_checked(ct, ss, ek, CORPUS_EK_BYTES,
+                                         coins_enc, CORPUS_ENC_COINS_BYTES) != 1) {
+    fprintf(stderr, "checked encapsulation failed\n");
+    exit(EXIT_FAILURE);
+  }
 #elif defined(USE_BABY_MLKEM_PRODUCT_API)
   baby_mlkem768_encaps_derand(ct, ss, ek, coins_enc);
 #elif defined(USE_GOAL_SIZE_ADAPTER_API)
@@ -150,6 +156,11 @@ static inline void bench_decaps(const uint8_t *ct,
   (void)PQCLEAN_MLKEM768_AVX2_crypto_kem_dec(ss, ct, dk);
 #elif defined(USE_KYBER_UPSTREAM_AVX2_BACKEND)
   (void)pqcrystals_kyber768_avx2_dec(ss, ct, dk);
+#elif defined(BENCH_CHECKED_API)
+  if (baby_mlkem768_decaps_checked(ss, ct, CT_MAX_BYTES, dk, CORPUS_DK_BYTES) != 1) {
+    fprintf(stderr, "checked decapsulation failed\n");
+    exit(EXIT_FAILURE);
+  }
 #elif defined(USE_BABY_MLKEM_PRODUCT_API)
   baby_mlkem768_decaps(ss, ct, dk);
 #elif defined(USE_GOAL_SIZE_ADAPTER_API)
@@ -454,6 +465,13 @@ int main(int argc, char **argv) {
 #endif
 
   printf("mlkem_bench_iterations=%zu\n", iters);
+#if defined(BENCH_CHECKED_API)
+  /* Distinct metric names prevent mixing validation policies in reports. */
+  print_metric("mlkem_keygen_checked", keygen_core_ns, iters);
+  print_metric("mlkem_encaps_checked", encaps_core_ns, iters);
+  print_metric("mlkem_decaps_checked", decaps_core_ns, iters);
+  print_metric("mlkem_roundtrip_checked", roundtrip_core_ns, iters);
+#else
   print_metric("mlkem_keygen", keygen_ns, iters);
   print_metric("mlkem_encaps", encaps_ns, iters);
   print_metric("mlkem_decaps", decaps_ns, iters);
@@ -462,6 +480,7 @@ int main(int argc, char **argv) {
   print_metric("mlkem_encaps_core", encaps_core_ns, iters);
   print_metric("mlkem_decaps_core", decaps_core_ns, iters);
   print_metric("mlkem_roundtrip_core", roundtrip_core_ns, iters);
+#endif
 
   free(cts);
   free(keys);

@@ -1,0 +1,34 @@
+In file included from test.c:7:
+./baby-mlkem.c:4862:7: warning: loop not vectorized: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+ 4862 |       for (int j = 0; j < length; j++) {
+      |       ^
+./baby-mlkem.c:4920:7: warning: loop not vectorized: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+ 4920 |       for (int j = 0; j < length; j++) {
+      |       ^
+2 warnings generated.
+Original:  This is a demonstration message.
+Decrypted: This is a demonstration message.
+recover_message: all 3329 coefficients match Compress_1
+implicit rejection selection passed for equality and all 1088 positions
+cleanse cleared the requested ranges and preserved guard bytes
+keygen, encapsulation and both decapsulation cases cleared scratch
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+OK
+In file included from baby_mlkem_api.c:9:
+./baby-mlkem.c:4862:7: warning: loop not vectorized: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+ 4862 |       for (int j = 0; j < length; j++) {
+      |       ^
+./baby-mlkem.c:4920:7: warning: loop not vectorized: the optimizer was unable to perform the requested transformation; the transformation might be disabled or specified as part of an unsupported transformation ordering [-Wpass-failed=transform-warning]
+ 4920 |       for (int j = 0; j < length; j++) {
+      |       ^
+2 warnings generated.
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+Original:  This is a demonstration message.
+Decrypted: This is a demonstration message.
+recover_message: all 3329 coefficients match Compress_1
+implicit rejection selection passed for equality and all 1088 positions
+cleanse cleared the requested ranges and preserved guard bytes
+keygen, encapsulation and both decapsulation cases cleared scratch
+ACVP: 2 keygen, 2 encaps, 2 decaps cases match
+OK
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed

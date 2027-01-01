@@ -202,6 +202,8 @@ extract_local_operation() {
 
   if [ "$operation" = "roundtrip" ]; then
     metric="$LOCAL_ROUNDTRIP_METRIC"
+  elif [ "$LOCAL_ROUNDTRIP_METRIC" = "mlkem_roundtrip_checked_ns_per_op" ]; then
+    metric="mlkem_${operation}_checked_ns_per_op"
   else
     metric="mlkem_${operation}_core_ns_per_op"
   fi
@@ -416,29 +418,13 @@ printf "openssl_cflags=%s\n" "${OPENSSL_CFLAGS:--O3 -fno-semantic-interposition 
 printf "openssl_harness_cflags=%s\n" "${OPENSSL_HARNESS_CFLAGS:--O3 -march=native}"
 printf "openssl_ia32cap=%s\n" "${OPENSSL_IA32CAP:-<unset>}"
 
-if [ -n "${OPT_CFLAGS+x}" ]; then
-  EFFECTIVE_LOCAL_OPT_CFLAGS="$OPT_CFLAGS"
-else
-  if [[ "$C_COMPILER" == *clang* ]]; then
-    EFFECTIVE_LOCAL_OPT_CFLAGS="-O3 -fno-semantic-interposition -fvisibility=hidden"
-  else
-    EFFECTIVE_LOCAL_OPT_CFLAGS="-O2 -flto -fno-semantic-interposition"
-  fi
-fi
-
-if [ -n "${EXTRA_CFLAGS+x}" ]; then
-  EFFECTIVE_LOCAL_EXTRA_CFLAGS="$EXTRA_CFLAGS"
-else
-  if [[ "$C_COMPILER" == *clang* ]]; then
-    EFFECTIVE_LOCAL_EXTRA_CFLAGS="-fomit-frame-pointer -fno-stack-protector -falign-loops=64 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing"
-  else
-    EFFECTIVE_LOCAL_EXTRA_CFLAGS="-funroll-loops -fomit-frame-pointer -fno-stack-protector -falign-loops=32 -finline-functions"
-  fi
-fi
-
+# Ask the build for the resolved defaults, including target-specific loop alignment.
+resolved_flags="$(make -s --no-print-directory -C "$ROOT_DIR" print-bench-flags CC="$C_COMPILER")"
+EFFECTIVE_LOCAL_OPT_CFLAGS="$(sed -n 's/^opt=//p' <<< "$resolved_flags")"
+EFFECTIVE_LOCAL_EXTRA_CFLAGS="$(sed -n 's/^extra=//p' <<< "$resolved_flags")"
 printf "effective_local_OPT_CFLAGS=%s\n" "$EFFECTIVE_LOCAL_OPT_CFLAGS"
 printf "effective_local_EXTRA_CFLAGS=%s\n" "$EFFECTIVE_LOCAL_EXTRA_CFLAGS"
-FAIR_UPSTREAM_CFLAGS="${FAIR_UPSTREAM_CFLAGS:-$EFFECTIVE_LOCAL_OPT_CFLAGS -march=native -mavx2 -mbmi2 -mpopcnt $EFFECTIVE_LOCAL_EXTRA_CFLAGS -std=c99}"
+FAIR_UPSTREAM_CFLAGS="${FAIR_UPSTREAM_CFLAGS:-$EFFECTIVE_LOCAL_OPT_CFLAGS ${ARCH_CFLAGS:--march=native} -mavx2 -mbmi2 -mpopcnt $EFFECTIVE_LOCAL_EXTRA_CFLAGS -std=c99}"
 printf "fair_upstream_cflags=%s\n" "$FAIR_UPSTREAM_CFLAGS"
 echo
 

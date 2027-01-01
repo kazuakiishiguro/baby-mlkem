@@ -15,7 +15,8 @@ covers the comparison and key selection in the actual AVX2 and AVX-512
 products. The [compiled hash check](proof/x86/README.md#compiled-shake256-caller)
 covers the nine-block SHAKE256 rejection caller and both single-state
 Keccak permutations. The [x86 trace checker](proof/x86/Trace.md) verifies
-conditional public-register and API entry properties in both final links.
+conditional public-register and API entry properties in the linked API test
+and both benchmarks.
 The [stack analysis](proof/x86/Trace.md#local-stack-words) traces selected
 reloads to their stores and checks output ranges at the matrix calls
 crossed by these words. Lean derives [parser result agreement](proof/x86/Trace.md#matrix-parser-results)
@@ -36,8 +37,9 @@ The separate [Linux AArch64
 profile](proof/aarch64/README.md) checks all eight functions against a
 restricted trace model and verifies barrier placement on direct edges.
 Full target-level timing assurance and broader speculation guarantees
-remain open. Refresh the external performance
-and size comparisons for the hardened artifact before claiming a ranking.
+remain open. The [January 1 comparison](benchmarks/2027-01-01-checked-api/README.md)
+covers both API policies on one x86-64 host. Repeat on other CPUs and
+refresh comparative object sizes before making broader claims.
 
 ## Results and open work for v1.0.9
 

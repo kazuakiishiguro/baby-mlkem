@@ -233,6 +233,8 @@ BENCH_STAGES_OBJS := $(BENCH_STAGES_OBJS:.S=.o)
 BENCH_STAGES_OBJS += $(CORE_ASM_OBJS)
 OBJS := $(sort $(TEST_OBJS) $(BENCH_OBJS) $(BENCH_NTT_OBJS) $(BENCH_KECCAK_OBJS) $(BENCH_KECCAK_VENDOR_OBJS) $(BENCH_STAGES_OBJS) $(PRODUCT_OBJS) test_product.o $(PRODUCT_TARGET) $(BENCH_PRODUCT_OBJ))
 TARGETS := $(TARGET) $(BENCH_TARGET) $(BENCH_NTT_TARGET) $(BENCH_KECCAK_TARGET) $(BENCH_KECCAK_VENDOR_TARGET) $(BENCH_STAGES_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET)
+OBJS += bench_checked.o
+TARGETS += bench_checkedc
 
 .PHONY: all clean test bench bench-run bench-ntt bench-ntt-run bench-keccak bench-keccak-run bench-keccak-vendor bench-keccak-vendor-run bench-stages bench-stages-run product product-size test-product test-openssl bench-product bench-product-run generate-ntt-roots check-ntt-roots
 
@@ -275,9 +277,8 @@ bench_keccak.o: CFLAGS += -Wno-unused-function
 bench_keccak_vendor.o: CFLAGS += -Wno-unused-function -DMLKEM_BENCH_VENDOR_KECCAKP
 bench_core_stages.o: CFLAGS += -Wno-unused-function
 bench.o: CFLAGS += -DBENCH_CT_STRIDE=$(BENCH_CT_STRIDE)
-bench_product.o: CFLAGS += -DBENCH_CT_STRIDE=$(BENCH_CT_STRIDE)
-bench_product.o: CFLAGS += -DUSE_BABY_MLKEM_PRODUCT_API
-bench_product.o: CFLAGS += -Wno-unused-function
+bench_product.o bench_checked.o: CFLAGS += -DBENCH_CT_STRIDE=$(BENCH_CT_STRIDE) -DUSE_BABY_MLKEM_PRODUCT_API -Wno-unused-function
+bench_checked.o: CFLAGS += -DBENCH_CHECKED_API
 bench.o: CFLAGS += $(AVX2_BACKEND_DEF)
 test.o: CFLAGS += $(AVX2_BACKEND_DEF)
 test.o: CFLAGS += -Wno-unused-function
@@ -289,7 +290,7 @@ bench_keccak.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 bench_keccak_vendor.o: bench_keccak.c baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 bench_core_stages.o: baby-mlkem.c keccakf1600_avx2.h $(NTT_ROOTS_HEADER)
 
-bench_product.o: bench.c baby_mlkem_api.h
+bench_product.o bench_checked.o: bench.c baby_mlkem_api.h
 	$(CC) -c $< -o $@ $(CFLAGS) $(ARCH_CFLAGS)
 
 $(NORMALIZED_API_OBJ): PRODUCT_CORE_DEF += -DBABY_MLKEM_BENCHMARK_CORE_ONLY
@@ -316,6 +317,9 @@ $(BENCH_TARGET): $(BENCH_OBJS)
 
 $(BENCH_PRODUCT_TARGET): $(BENCH_PRODUCT_OBJ) $(PRODUCT_TARGET)
 	$(CC) $(BENCH_PRODUCT_OBJ) $(PRODUCT_TARGET) -o $(BENCH_PRODUCT_TARGET) $(CFLAGS) $(ARCH_CFLAGS)
+
+bench_checkedc: bench_checked.o $(PRODUCT_TARGET)
+	$(CC) $^ -o $@ $(CFLAGS) $(ARCH_CFLAGS)
 
 $(BENCH_NTT_TARGET): $(BENCH_NTT_OBJS)
 	$(CC) $(BENCH_NTT_OBJS) -o $(BENCH_NTT_TARGET) $(CFLAGS) $(ARCH_CFLAGS)
@@ -383,7 +387,7 @@ test: $(TARGET)
 product: $(PRODUCT_TARGET)
 
 .PHONY: verify-x86-decision verify-x86-keccak
-X86_PROOF_ARTIFACTS = $(PRODUCT_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) $(NORMALIZED_TARGET)
+X86_PROOF_ARTIFACTS = $(PRODUCT_TARGET) $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) bench_checkedc $(NORMALIZED_TARGET)
 verify-x86-decision: $(X86_PROOF_ARTIFACTS)
 	python3 -B proof/x86/check.py "$(X86_DECISION_PROFILE)" $^
 
@@ -391,10 +395,10 @@ verify-x86-keccak: $(X86_PROOF_ARTIFACTS)
 	python3 -B proof/x86/check_keccak.py "$(X86_DECISION_PROFILE)" $^
 
 .PHONY: verify-x86-path verify-x86-fenced test-x86-fenced
-verify-x86-path: $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET)
+verify-x86-path: $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) bench_checkedc
 	python3 -B proof/x86/check_path.py regular $(CC) $(CFLAGS) $(ARCH_CFLAGS)
 
-verify-x86-fenced test-x86-fenced: test_product.o $(BENCH_PRODUCT_OBJ)
+verify-x86-fenced test-x86-fenced: test_product.o $(BENCH_PRODUCT_OBJ) bench_checked.o
 	ARCH_CFLAGS="$(ARCH_CFLAGS)" python3 -B proof/x86/check_path.py \
 	    $(if $(filter test-x86-fenced,$@),test,fenced) $(CC) $(CFLAGS) $(ARCH_CFLAGS)
 
@@ -433,6 +437,13 @@ test-openssl: $(PRODUCT_TARGET)
 bench: $(BENCH_TARGET)
 
 bench-product: $(BENCH_PRODUCT_TARGET)
+
+.PHONY: bench-checked
+bench-checked: bench_checkedc
+
+.PHONY: print-bench-flags
+print-bench-flags:
+	@printf 'opt=%s\nextra=%s\n' "$(OPT_CFLAGS)" "$(EXTRA_CFLAGS)"
 
 bench-product-run: $(BENCH_PRODUCT_TARGET)
 	./$(BENCH_PRODUCT_TARGET) $(BENCH_ITERS)

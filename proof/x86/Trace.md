@@ -1,7 +1,7 @@
 # Linked x86-64 product traces
 
 This check covers the eight public functions and all executable sections
-of the regular product object in two final links on Linux. It checks
+of the regular product object in three final links on Linux. It checks
 register and stack dependencies with explicit assumptions about memory loads
 and call results. The optional fenced object adds a stronger property
 about control-flow boundaries. Neither check proves hardware constant
@@ -30,14 +30,14 @@ REQUIRE_X86_MATRIX_INPUTS=1 make verify-x86-path verify-x86-fenced \
 The verification targets read target code without executing it.
 [check_path.py](check_path.py) asks GNU ld for the product's section
 ranges. For the regular profile it requires byte equality with the
-existing `product_testc` and `bench_productc`. It checks each executable
-section size against the object, the disassembly bytes against the
+existing `product_testc`, `bench_productc` and `bench_checkedc`. It checks
+each executable section size against the object, the disassembly bytes against the
 executable, instruction coverage, transfer targets and all eight entry
 points. Runtime library calls are limited to `memcpy` and `memset`.
 The checker excludes startup, test and benchmark harness code, the PLT
 and the library implementations.
 
-The printed `trace_evidence` directory contains both executables,
+The printed `trace_evidence` directory contains all three executables,
 `*.cert` inputs to Lean and `*.policy` reports keyed by linked PC.
 The reports identify every public entry-register requirement and
 every public load or call result used in the proof. Lines marked

@@ -33,14 +33,15 @@ the function in both objects. In each linked executable it checks for
 a direct decapsulation call as a regression test. The Lean predicate
 requires the exact instruction bytes, including the INT3 after RET.
 A compiler switch, different implementation or stale object producing
-different bytes fails this check. The four files are as follows.
+different bytes fails this check. The check covers five files.
 
 | File | Role |
 | --- | --- |
 | `baby_mlkem768_product.o` | Regular eight-function product |
 | `baby_mlkem768_benchmark.o` | Three-function size comparison |
 | `product_testc` | Linked API and ACVP tests |
-| `bench_productc` | Linked speed and corpus benchmark |
+| `bench_productc` | Fixed-size API benchmark and corpus |
+| `bench_checkedc` | Checked API benchmark and corpus |
 
 ## Comparison and key selection
 
@@ -72,7 +73,7 @@ outside the architectural trace.
 
 [check_keccak.py](check_keccak.py) makes a temporary shared link of each
 relocatable object to resolve private calls and tables. It also checks
-both final executables directly. The input to the caller is a separate
+all three final executables directly. The input to the caller is a separate
 32-byte seed and 1,088-byte ciphertext.
 
 [lift.py](lift.py) verifies full symbol coverage against the ELF bytes and
@@ -113,7 +114,7 @@ this functional proof.
 ## AVX-512VL Keccak-f[1600]
 
 `make verify-x86-keccak` checks `mlkem_keccakf1600_avx512vl` from
-[sha3_256_1184_avx512vl.S](../../sha3_256_1184_avx512vl.S) in the same four
+[sha3_256_1184_avx512vl.S](../../sha3_256_1184_avx512vl.S) in the same five
 files. CI runs both GCC and Clang with `-march=x86-64-v4`. The specialized
 public-key hash uses a separate kernel.
 

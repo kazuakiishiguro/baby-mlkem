@@ -1,0 +1,970 @@
+source_baby_mlkem_c_sha256=68538aec0fe2656e5488de06ef82b1b13a66c50acee160b25b4d8712b98cf7ab
+[all-stats] building local benchmark once for reuse
+iters=600 runs=2
+warmup_runs=1
+bootstrap_samples=20000
+bench_suites=kyber_upstream_avx2,kyber_upstream_avx2_fair,mlkem_native,pqclean_avx2,liboqs,boringssl,libcrux_rust,libjade_mlkem768_avx2,botan_mlkem,openssl_mlkem,wolfssl_mlkem
+local_AVX2_BACKEND=core (Makefile default)
+PIN_CPU=0
+C_COMPILER=clang
+CXX_COMPILER=/usr/bin/clang++
+gcc_install_dir=/usr/lib/gcc/x86_64-linux-gnu/13
+UPDATE_REPOS=0
+git_repos_preupdated=0
+allow_cached_comparator=0
+stats_mode=median
+trim_count=1
+local_bench_reuse=1
+skip_local_build=1
+local_bench_bin=./bench_productc
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+bench_isa_profile=native
+bench_profile_tag=goal-native
+local_OPT_CFLAGS=-O3 -fno-semantic-interposition -fvisibility=hidden
+local_EXTRA_CFLAGS=-fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing
+local_ARCH_CFLAGS=-march=native
+local_ASFLAGS=-Wa,--noexecstack
+mlkem_native_auto=1
+mlkem_native_cflags=-march=native -mavx2 -mbmi2 -mpopcnt -maes
+mlkem_native_harness_cflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -maes -fomit-frame-pointer -std=c99
+upstream_cflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -std=c99
+pqclean_clean_cflags=-O3 -march=native -std=c99
+pqclean_avx2_cflags=-mavx2 -mbmi2 -mpopcnt -O3 -Wall -Wextra -Wpedantic -Werror -Wmissing-prototypes -Wredundant-decls -Wpointer-arith -Wshadow -std=c99 -I../../../common
+pqclean_harness_cflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -std=c99
+liboqs_dist_build=OFF
+liboqs_opt_target=native
+liboqs_cflags=-O3 -march=native
+liboqs_harness_cflags=-O3 -march=native
+boringssl_c_flags=-O3 -march=native
+boringssl_cxx_flags=-O3 -march=native --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+boringssl_harness_flags=-O3 -march=native
+libcrux_rustflags=-C target-cpu=native -C codegen-units=1
+libcrux_crate_version=0.0.13
+libcrux_harness_cflags=-O3 -march=native
+libjade_harness_cflags=-D_GNU_SOURCE -O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -std=c99
+botan_adapter_mode=internal-core-direct
+botan_cache_policy=wire-key-parse-and-operation-rebuild-per-call
+botan_modules=ml_kem,keccak_perm_bmi2
+botan_cxx=/usr/bin/clang++
+botan_cc_family=clang
+botan_compiler_pairing=required
+botan_allow_compiler_fallback=0
+botan_cxxflags=-O3 -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -fno-semantic-interposition --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+botan_disabled_modules=<none>
+botan_harness_cflags=-O3 <profile ARCH_CFLAGS> -fomit-frame-pointer -fno-stack-protector -std=c11
+botan_harness_cxxflags=-O3 -march=native --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+openssl_cflags=-O3 -fno-semantic-interposition -march=native -mavx2 -mbmi2 -mpopcnt
+openssl_harness_cflags=-O3 -march=native
+openssl_ia32cap=<unset>
+effective_local_OPT_CFLAGS=-O3 -fno-semantic-interposition -fvisibility=hidden
+effective_local_EXTRA_CFLAGS=-fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing
+fair_upstream_cflags=-O3 -fno-semantic-interposition -fvisibility=hidden -march=native -mavx2 -mbmi2 -mpopcnt -fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing -std=c99
+
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] kyber_product_kyber_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[kyber_upstream_avx2] competitor_binary_sha256=46e1a6ca8095209de48e9a91cb791cf113cead578311aafb6eb02620ab3babc1
+[kyber_upstream_avx2] warmup=1/1 order=local-first
+[kyber_upstream_avx2] run=1/2 order=local-first
+[kyber_upstream_avx2] run=1 keygen=4444.94/5678.94 encaps=3989.06/5529.90 decaps=4744.02/6123.43 roundtrip=13286.25/17606.67
+[kyber_upstream_avx2] run=2/2 order=competitor-first
+[kyber_upstream_avx2] run=2 keygen=4453.55/5648.74 encaps=3972.59/5523.88 decaps=4767.04/6159.16 roundtrip=13314.34/17566.44
+[kyber_upstream_avx2]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=13300.30
+local_roundtrip_sd_ns=19.86
+local_roundtrip_median_ns=13300.30
+local_roundtrip_trimmed_ns=13300.30
+competitor_roundtrip_mean_ns=17586.56
+competitor_roundtrip_sd_ns=28.45
+competitor_roundtrip_median_ns=17586.56
+competitor_roundtrip_trimmed_ns=17586.56
+selected_local_roundtrip_ns=13300.30
+selected_competitor_roundtrip_ns=17586.56
+local_ns_div_competitor_ns=0.756x
+local_speedup_unrounded=1.32226803991942
+local_speedup_vs_competitor=1.322x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4449.24
+keygen_local_median_ns=4449.24
+keygen_competitor_mean_ns=5663.84
+keygen_competitor_median_ns=5663.84
+keygen_speedup_ratio_of_medians=1.2730x
+keygen_speedup_gmean=1.2730x
+keygen_speedup_ci95_low=1.2684x
+keygen_speedup_ci95_high=1.2776x
+keygen_speedup_median=1.2730x
+keygen_wins=2/2
+keygen_local_first_median=1.2776x
+keygen_competitor_first_median=1.2684x
+encaps_runs=2
+encaps_local_mean_ns=3980.82
+encaps_local_median_ns=3980.82
+encaps_competitor_mean_ns=5526.89
+encaps_competitor_median_ns=5526.89
+encaps_speedup_ratio_of_medians=1.3884x
+encaps_speedup_gmean=1.3884x
+encaps_speedup_ci95_low=1.3863x
+encaps_speedup_ci95_high=1.3905x
+encaps_speedup_median=1.3884x
+encaps_wins=2/2
+encaps_local_first_median=1.3863x
+encaps_competitor_first_median=1.3905x
+decaps_runs=2
+decaps_local_mean_ns=4755.53
+decaps_local_median_ns=4755.53
+decaps_competitor_mean_ns=6141.30
+decaps_competitor_median_ns=6141.30
+decaps_speedup_ratio_of_medians=1.2914x
+decaps_speedup_gmean=1.2914x
+decaps_speedup_ci95_low=1.2908x
+decaps_speedup_ci95_high=1.2920x
+decaps_speedup_median=1.2914x
+decaps_wins=2/2
+decaps_local_first_median=1.2908x
+decaps_competitor_first_median=1.2920x
+roundtrip_runs=2
+roundtrip_local_mean_ns=13300.30
+roundtrip_local_median_ns=13300.30
+roundtrip_competitor_mean_ns=17586.56
+roundtrip_competitor_median_ns=17586.56
+roundtrip_speedup_ratio_of_medians=1.3223x
+roundtrip_speedup_gmean=1.3223x
+roundtrip_speedup_ci95_low=1.3194x
+roundtrip_speedup_ci95_high=1.3252x
+roundtrip_speedup_median=1.3223x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.3252x
+roundtrip_competitor_first_median=1.3194x
+
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] kyber_product_kyber_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[kyber_upstream_avx2_fair] competitor_binary_sha256=600fa4ef6f123b0696ebcc5035752222e460fd7dac377c53905a732320e36182
+[kyber_upstream_avx2_fair] warmup=1/1 order=local-first
+[kyber_upstream_avx2_fair] run=1/2 order=local-first
+[kyber_upstream_avx2_fair] run=1 keygen=4458.11/5802.21 encaps=3975.29/5565.31 decaps=4744.92/6172.05 roundtrip=13342.95/17625.38
+[kyber_upstream_avx2_fair] run=2/2 order=competitor-first
+[kyber_upstream_avx2_fair] run=2 keygen=4463.13/5723.10 encaps=3969.83/5573.60 decaps=4773.41/6185.39 roundtrip=13305.75/17644.98
+[kyber_upstream_avx2_fair]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=13324.35
+local_roundtrip_sd_ns=26.30
+local_roundtrip_median_ns=13324.35
+local_roundtrip_trimmed_ns=13324.35
+competitor_roundtrip_mean_ns=17635.18
+competitor_roundtrip_sd_ns=13.86
+competitor_roundtrip_median_ns=17635.18
+competitor_roundtrip_trimmed_ns=17635.18
+selected_local_roundtrip_ns=13324.35
+selected_competitor_roundtrip_ns=17635.18
+local_ns_div_competitor_ns=0.756x
+local_speedup_unrounded=1.32353022849145
+local_speedup_vs_competitor=1.324x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4460.62
+keygen_local_median_ns=4460.62
+keygen_competitor_mean_ns=5762.66
+keygen_competitor_median_ns=5762.66
+keygen_speedup_ratio_of_medians=1.2919x
+keygen_speedup_gmean=1.2919x
+keygen_speedup_ci95_low=1.2823x
+keygen_speedup_ci95_high=1.3015x
+keygen_speedup_median=1.2919x
+keygen_wins=2/2
+keygen_local_first_median=1.3015x
+keygen_competitor_first_median=1.2823x
+encaps_runs=2
+encaps_local_mean_ns=3972.56
+encaps_local_median_ns=3972.56
+encaps_competitor_mean_ns=5569.45
+encaps_competitor_median_ns=5569.45
+encaps_speedup_ratio_of_medians=1.4020x
+encaps_speedup_gmean=1.4020x
+encaps_speedup_ci95_low=1.4000x
+encaps_speedup_ci95_high=1.4040x
+encaps_speedup_median=1.4020x
+encaps_wins=2/2
+encaps_local_first_median=1.4000x
+encaps_competitor_first_median=1.4040x
+decaps_runs=2
+decaps_local_mean_ns=4759.16
+decaps_local_median_ns=4759.16
+decaps_competitor_mean_ns=6178.72
+decaps_competitor_median_ns=6178.72
+decaps_speedup_ratio_of_medians=1.2983x
+decaps_speedup_gmean=1.2983x
+decaps_speedup_ci95_low=1.2958x
+decaps_speedup_ci95_high=1.3008x
+decaps_speedup_median=1.2983x
+decaps_wins=2/2
+decaps_local_first_median=1.3008x
+decaps_competitor_first_median=1.2958x
+roundtrip_runs=2
+roundtrip_local_mean_ns=13324.35
+roundtrip_local_median_ns=13324.35
+roundtrip_competitor_mean_ns=17635.18
+roundtrip_competitor_median_ns=17635.18
+roundtrip_speedup_ratio_of_medians=1.3235x
+roundtrip_speedup_gmean=1.3235x
+roundtrip_speedup_ci95_low=1.3210x
+roundtrip_speedup_ci95_high=1.3261x
+roundtrip_speedup_median=1.3235x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.3210x
+roundtrip_competitor_first_median=1.3261x
+
+[mlkem_native] source_commit=5bf5679d87f0e884f45cf499226107bb2a75f11f
+[mlkem_native] mlkem_native_product_mlkem_native_commit=5bf5679d87f0e884f45cf499226107bb2a75f11f
+[mlkem_native] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[mlkem_native] competitor_binary_sha256=f01f34ed939624abb0071c1fb1582c0ad7680e21560c023dfddaef7564dd43f5
+[mlkem_native] warmup=1/1 order=local-first
+[mlkem_native] run=1/2 order=local-first
+[mlkem_native] run=1 keygen=4510.95/5166.84 encaps=4068.67/5610.31 decaps=4843.42/7442.01 roundtrip=13509.18/18406.00
+[mlkem_native] run=2/2 order=competitor-first
+[mlkem_native] run=2 keygen=4445.47/5136.51 encaps=3957.51/5781.51 decaps=4766.69/7316.60 roundtrip=13312.75/18340.96
+[mlkem_native]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=13410.97
+local_roundtrip_sd_ns=138.90
+local_roundtrip_median_ns=13410.97
+local_roundtrip_trimmed_ns=13410.97
+competitor_roundtrip_mean_ns=18373.48
+competitor_roundtrip_sd_ns=45.99
+competitor_roundtrip_median_ns=18373.48
+competitor_roundtrip_trimmed_ns=18373.48
+selected_local_roundtrip_ns=13410.97
+selected_competitor_roundtrip_ns=18373.48
+local_ns_div_competitor_ns=0.730x
+local_speedup_unrounded=1.37003414743085
+local_speedup_vs_competitor=1.370x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4478.21
+keygen_local_median_ns=4478.21
+keygen_competitor_mean_ns=5151.68
+keygen_competitor_median_ns=5151.68
+keygen_speedup_ratio_of_medians=1.1504x
+keygen_speedup_gmean=1.1504x
+keygen_speedup_ci95_low=1.1454x
+keygen_speedup_ci95_high=1.1554x
+keygen_speedup_median=1.1504x
+keygen_wins=2/2
+keygen_local_first_median=1.1454x
+keygen_competitor_first_median=1.1554x
+encaps_runs=2
+encaps_local_mean_ns=4013.09
+encaps_local_median_ns=4013.09
+encaps_competitor_mean_ns=5695.91
+encaps_competitor_median_ns=5695.91
+encaps_speedup_ratio_of_medians=1.4193x
+encaps_speedup_gmean=1.4193x
+encaps_speedup_ci95_low=1.3789x
+encaps_speedup_ci95_high=1.4609x
+encaps_speedup_median=1.4199x
+encaps_wins=2/2
+encaps_local_first_median=1.3789x
+encaps_competitor_first_median=1.4609x
+decaps_runs=2
+decaps_local_mean_ns=4805.06
+decaps_local_median_ns=4805.06
+decaps_competitor_mean_ns=7379.31
+decaps_competitor_median_ns=7379.31
+decaps_speedup_ratio_of_medians=1.5357x
+decaps_speedup_gmean=1.5357x
+decaps_speedup_ci95_low=1.5349x
+decaps_speedup_ci95_high=1.5365x
+decaps_speedup_median=1.5357x
+decaps_wins=2/2
+decaps_local_first_median=1.5365x
+decaps_competitor_first_median=1.5349x
+roundtrip_runs=2
+roundtrip_local_mean_ns=13410.97
+roundtrip_local_median_ns=13410.97
+roundtrip_competitor_mean_ns=18373.48
+roundtrip_competitor_median_ns=18373.48
+roundtrip_speedup_ratio_of_medians=1.3700x
+roundtrip_speedup_gmean=1.3701x
+roundtrip_speedup_ci95_low=1.3625x
+roundtrip_speedup_ci95_high=1.3777x
+roundtrip_speedup_median=1.3701x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.3625x
+roundtrip_competitor_first_median=1.3777x
+
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] pqclean_product_pqclean_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[pqclean_avx2] competitor_binary_sha256=1450683fd998b18df9691ff6214fcab60d50fe24b1ac02a211ad011a069476fc
+[pqclean_avx2] warmup=1/1 order=local-first
+[pqclean_avx2] run=1/2 order=local-first
+[pqclean_avx2] run=1 keygen=3982.50/7135.50 encaps=3542.65/6710.99 decaps=4294.05/7762.65 roundtrip=11905.55/22457.51
+[pqclean_avx2] run=2/2 order=competitor-first
+[pqclean_avx2] run=2 keygen=4013.76/6806.34 encaps=3575.49/6862.64 decaps=4259.65/7558.25 roundtrip=11954.70/21493.36
+[pqclean_avx2]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=11930.12
+local_roundtrip_sd_ns=34.75
+local_roundtrip_median_ns=11930.12
+local_roundtrip_trimmed_ns=11930.12
+competitor_roundtrip_mean_ns=21975.43
+competitor_roundtrip_sd_ns=681.76
+competitor_roundtrip_median_ns=21975.43
+competitor_roundtrip_trimmed_ns=21975.43
+selected_local_roundtrip_ns=11930.12
+selected_competitor_roundtrip_ns=21975.43
+local_ns_div_competitor_ns=0.543x
+local_speedup_unrounded=1.84201213315032
+local_speedup_vs_competitor=1.842x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=3998.13
+keygen_local_median_ns=3998.13
+keygen_competitor_mean_ns=6970.92
+keygen_competitor_median_ns=6970.92
+keygen_speedup_ratio_of_medians=1.7435x
+keygen_speedup_gmean=1.7431x
+keygen_speedup_ci95_low=1.6958x
+keygen_speedup_ci95_high=1.7917x
+keygen_speedup_median=1.7437x
+keygen_wins=2/2
+keygen_local_first_median=1.7917x
+keygen_competitor_first_median=1.6958x
+encaps_runs=2
+encaps_local_mean_ns=3559.07
+encaps_local_median_ns=3559.07
+encaps_competitor_mean_ns=6786.82
+encaps_competitor_median_ns=6786.82
+encaps_speedup_ratio_of_medians=1.9069x
+encaps_speedup_gmean=1.9068x
+encaps_speedup_ci95_low=1.8943x
+encaps_speedup_ci95_high=1.9194x
+encaps_speedup_median=1.9068x
+encaps_wins=2/2
+encaps_local_first_median=1.8943x
+encaps_competitor_first_median=1.9194x
+decaps_runs=2
+decaps_local_mean_ns=4276.85
+decaps_local_median_ns=4276.85
+decaps_competitor_mean_ns=7660.45
+decaps_competitor_median_ns=7660.45
+decaps_speedup_ratio_of_medians=1.7911x
+decaps_speedup_gmean=1.7910x
+decaps_speedup_ci95_low=1.7744x
+decaps_speedup_ci95_high=1.8078x
+decaps_speedup_median=1.7911x
+decaps_wins=2/2
+decaps_local_first_median=1.8078x
+decaps_competitor_first_median=1.7744x
+roundtrip_runs=2
+roundtrip_local_mean_ns=11930.12
+roundtrip_local_median_ns=11930.12
+roundtrip_competitor_mean_ns=21975.43
+roundtrip_competitor_median_ns=21975.43
+roundtrip_speedup_ratio_of_medians=1.8420x
+roundtrip_speedup_gmean=1.8416x
+roundtrip_speedup_ci95_low=1.7979x
+roundtrip_speedup_ci95_high=1.8863x
+roundtrip_speedup_median=1.8421x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.8863x
+roundtrip_competitor_first_median=1.7979x
+
+[liboqs] source_commit=8ab1d28d4f537608be9d348d9eda98b172d88019
+[liboqs] liboqs_product_liboqs_commit=8ab1d28d4f537608be9d348d9eda98b172d88019
+[liboqs] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[liboqs] competitor_binary_sha256=539f69e12afa9df9a19b4f640cb953650c27605037f84961610c55a14af39980
+[liboqs] warmup=1/1 order=local-first
+[liboqs] run=1/2 order=local-first
+[liboqs] run=1 keygen=3972.65/5772.33 encaps=3558.38/6183.78 decaps=4270.52/8192.00 roundtrip=11902.15/20252.18
+[liboqs] run=2/2 order=competitor-first
+[liboqs] run=2 keygen=3978.45/5795.98 encaps=3591.64/6186.56 decaps=4297.49/8176.11 roundtrip=11940.76/20306.15
+[liboqs]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=11921.45
+local_roundtrip_sd_ns=27.30
+local_roundtrip_median_ns=11921.45
+local_roundtrip_trimmed_ns=11921.45
+competitor_roundtrip_mean_ns=20279.17
+competitor_roundtrip_sd_ns=38.16
+competitor_roundtrip_median_ns=20279.17
+competitor_roundtrip_trimmed_ns=20279.17
+selected_local_roundtrip_ns=11921.45
+selected_competitor_roundtrip_ns=20279.17
+local_ns_div_competitor_ns=0.588x
+local_speedup_unrounded=1.70106459320611
+local_speedup_vs_competitor=1.701x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=3975.55
+keygen_local_median_ns=3975.55
+keygen_competitor_mean_ns=5784.15
+keygen_competitor_median_ns=5784.15
+keygen_speedup_ratio_of_medians=1.4549x
+keygen_speedup_gmean=1.4549x
+keygen_speedup_ci95_low=1.4530x
+keygen_speedup_ci95_high=1.4568x
+keygen_speedup_median=1.4549x
+keygen_wins=2/2
+keygen_local_first_median=1.4530x
+keygen_competitor_first_median=1.4568x
+encaps_runs=2
+encaps_local_mean_ns=3575.01
+encaps_local_median_ns=3575.01
+encaps_competitor_mean_ns=6185.17
+encaps_competitor_median_ns=6185.17
+encaps_speedup_ratio_of_medians=1.7301x
+encaps_speedup_gmean=1.7301x
+encaps_speedup_ci95_low=1.7225x
+encaps_speedup_ci95_high=1.7378x
+encaps_speedup_median=1.7301x
+encaps_wins=2/2
+encaps_local_first_median=1.7378x
+encaps_competitor_first_median=1.7225x
+decaps_runs=2
+decaps_local_mean_ns=4284.01
+decaps_local_median_ns=4284.01
+decaps_competitor_mean_ns=8184.06
+decaps_competitor_median_ns=8184.06
+decaps_speedup_ratio_of_medians=1.9104x
+decaps_speedup_gmean=1.9104x
+decaps_speedup_ci95_low=1.9025x
+decaps_speedup_ci95_high=1.9183x
+decaps_speedup_median=1.9104x
+decaps_wins=2/2
+decaps_local_first_median=1.9183x
+decaps_competitor_first_median=1.9025x
+roundtrip_runs=2
+roundtrip_local_mean_ns=11921.45
+roundtrip_local_median_ns=11921.45
+roundtrip_competitor_mean_ns=20279.17
+roundtrip_competitor_median_ns=20279.17
+roundtrip_speedup_ratio_of_medians=1.7011x
+roundtrip_speedup_gmean=1.7011x
+roundtrip_speedup_ci95_low=1.7006x
+roundtrip_speedup_ci95_high=1.7016x
+roundtrip_speedup_median=1.7011x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.7016x
+roundtrip_competitor_first_median=1.7006x
+
+[boringssl] source_commit=698c3e8957d90731def1633e5ffe3445385e04d4
+[boringssl] boringssl_product_boringssl_commit=698c3e8957d90731def1633e5ffe3445385e04d4
+[boringssl] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[boringssl] competitor_binary_sha256=4bd81e54a645529d865826da753163a75e7cdd625c080a8bbecd966953d7336d
+[boringssl] warmup=1/1 order=local-first
+[boringssl] run=1/2 order=local-first
+[boringssl] run=1 keygen=4138.91/7602.44 encaps=3560.59/9825.92 decaps=4289.53/12290.80 roundtrip=11953.84/29534.34
+[boringssl] run=2/2 order=competitor-first
+[boringssl] run=2 keygen=3998.21/7656.69 encaps=3563.89/9352.44 decaps=4273.59/12459.86 roundtrip=12211.30/29889.48
+[boringssl]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=12082.57
+local_roundtrip_sd_ns=182.05
+local_roundtrip_median_ns=12082.57
+local_roundtrip_trimmed_ns=12082.57
+competitor_roundtrip_mean_ns=29711.91
+competitor_roundtrip_sd_ns=251.12
+competitor_roundtrip_median_ns=29711.91
+competitor_roundtrip_trimmed_ns=29711.91
+selected_local_roundtrip_ns=12082.57
+selected_competitor_roundtrip_ns=29711.91
+local_ns_div_competitor_ns=0.407x
+local_speedup_unrounded=2.45907203517133
+local_speedup_vs_competitor=2.459x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4068.56
+keygen_local_median_ns=4068.56
+keygen_competitor_mean_ns=7629.56
+keygen_competitor_median_ns=7629.56
+keygen_speedup_ratio_of_medians=1.8752x
+keygen_speedup_gmean=1.8755x
+keygen_speedup_ci95_low=1.8368x
+keygen_speedup_ci95_high=1.9150x
+keygen_speedup_median=1.8759x
+keygen_wins=2/2
+keygen_local_first_median=1.8368x
+keygen_competitor_first_median=1.9150x
+encaps_runs=2
+encaps_local_mean_ns=3562.24
+encaps_local_median_ns=3562.24
+encaps_competitor_mean_ns=9589.18
+encaps_competitor_median_ns=9589.18
+encaps_speedup_ratio_of_medians=2.6919x
+encaps_speedup_gmean=2.6911x
+encaps_speedup_ci95_low=2.6242x
+encaps_speedup_ci95_high=2.7596x
+encaps_speedup_median=2.6919x
+encaps_wins=2/2
+encaps_local_first_median=2.7596x
+encaps_competitor_first_median=2.6242x
+decaps_runs=2
+decaps_local_mean_ns=4281.56
+decaps_local_median_ns=4281.56
+decaps_competitor_mean_ns=12375.33
+decaps_competitor_median_ns=12375.33
+decaps_speedup_ratio_of_medians=2.8904x
+decaps_speedup_gmean=2.8903x
+decaps_speedup_ci95_low=2.8653x
+decaps_speedup_ci95_high=2.9155x
+decaps_speedup_median=2.8904x
+decaps_wins=2/2
+decaps_local_first_median=2.8653x
+decaps_competitor_first_median=2.9155x
+roundtrip_runs=2
+roundtrip_local_mean_ns=12082.57
+roundtrip_local_median_ns=12082.57
+roundtrip_competitor_mean_ns=29711.91
+roundtrip_competitor_median_ns=29711.91
+roundtrip_speedup_ratio_of_medians=2.4591x
+roundtrip_speedup_gmean=2.4592x
+roundtrip_speedup_ci95_low=2.4477x
+roundtrip_speedup_ci95_high=2.4707x
+roundtrip_speedup_median=2.4592x
+roundtrip_wins=2/2
+roundtrip_local_first_median=2.4707x
+roundtrip_competitor_first_median=2.4477x
+
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=cf4040b593599a27ec542eb0add077ce4dd792062227f5feec73a3e9d2732500
+[libcrux_rust] libcrux_product_latest_crate_version=unchecked
+[libcrux_rust] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[libcrux_rust] competitor_binary_sha256=9d4e922dd57b93c38f2a4f7324ddc594abbdbc7418cb61ab7a3597a2a43f44f0
+[libcrux_rust] warmup=1/1 order=local-first
+[libcrux_rust] run=1/2 order=local-first
+[libcrux_rust] run=1 keygen=4435.97/6699.55 encaps=3963.39/7048.71 decaps=4305.37/8598.67 roundtrip=12064.05/22261.45
+[libcrux_rust] run=2/2 order=competitor-first
+[libcrux_rust] run=2 keygen=4001.45/6730.82 encaps=3726.77/7050.98 decaps=4294.19/8247.17 roundtrip=12090.69/22486.17
+[libcrux_rust]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=12077.37
+local_roundtrip_sd_ns=18.84
+local_roundtrip_median_ns=12077.37
+local_roundtrip_trimmed_ns=12077.37
+competitor_roundtrip_mean_ns=22373.81
+competitor_roundtrip_sd_ns=158.90
+competitor_roundtrip_median_ns=22373.81
+competitor_roundtrip_trimmed_ns=22373.81
+selected_local_roundtrip_ns=12077.37
+selected_competitor_roundtrip_ns=22373.81
+local_ns_div_competitor_ns=0.540x
+local_speedup_unrounded=1.85253991556109
+local_speedup_vs_competitor=1.853x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4218.71
+keygen_local_median_ns=4218.71
+keygen_competitor_mean_ns=6715.18
+keygen_competitor_median_ns=6715.18
+keygen_speedup_ratio_of_medians=1.5918x
+keygen_speedup_gmean=1.5939x
+keygen_speedup_ci95_low=1.5103x
+keygen_speedup_ci95_high=1.6821x
+keygen_speedup_median=1.5962x
+keygen_wins=2/2
+keygen_local_first_median=1.5103x
+keygen_competitor_first_median=1.6821x
+encaps_runs=2
+encaps_local_mean_ns=3845.08
+encaps_local_median_ns=3845.08
+encaps_competitor_mean_ns=7049.84
+encaps_competitor_median_ns=7049.84
+encaps_speedup_ratio_of_medians=1.8335x
+encaps_speedup_gmean=1.8343x
+encaps_speedup_ci95_low=1.7785x
+encaps_speedup_ci95_high=1.8920x
+encaps_speedup_median=1.8352x
+encaps_wins=2/2
+encaps_local_first_median=1.7785x
+encaps_competitor_first_median=1.8920x
+decaps_runs=2
+decaps_local_mean_ns=4299.78
+decaps_local_median_ns=4299.78
+decaps_competitor_mean_ns=8422.92
+decaps_competitor_median_ns=8422.92
+decaps_speedup_ratio_of_medians=1.9589x
+decaps_speedup_gmean=1.9585x
+decaps_speedup_ci95_low=1.9205x
+decaps_speedup_ci95_high=1.9972x
+decaps_speedup_median=1.9589x
+decaps_wins=2/2
+decaps_local_first_median=1.9972x
+decaps_competitor_first_median=1.9205x
+roundtrip_runs=2
+roundtrip_local_mean_ns=12077.37
+roundtrip_local_median_ns=12077.37
+roundtrip_competitor_mean_ns=22373.81
+roundtrip_competitor_median_ns=22373.81
+roundtrip_speedup_ratio_of_medians=1.8525x
+roundtrip_speedup_gmean=1.8525x
+roundtrip_speedup_ci95_low=1.8453x
+roundtrip_speedup_ci95_high=1.8598x
+roundtrip_speedup_median=1.8525x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.8453x
+roundtrip_competitor_first_median=1.8598x
+
+[libjade_mlkem768_avx2] libjade_release_tag=6446919bd12b2c280ff3c0ec7cb5ca8f219ed1e8
+[libjade_mlkem768_avx2] libjade_product_libjade_release_tag=6446919bd12b2c280ff3c0ec7cb5ca8f219ed1e8
+[libjade_mlkem768_avx2] libjade_product_libjade_source_commit=unchecked
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=unchecked
+[libjade_mlkem768_avx2] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[libjade_mlkem768_avx2] competitor_binary_sha256=a5d49cf273ff3c1102e4b813945c81bfc081dd1dc1d6f8f8a875fd3333e96814
+[libjade_mlkem768_avx2] warmup=1/1 order=local-first
+[libjade_mlkem768_avx2] run=1/2 order=local-first
+[libjade_mlkem768_avx2] run=1 keygen=4244.19/5831.81 encaps=3678.91/6046.10 decaps=4361.64/7983.83 roundtrip=12058.92/19881.17
+[libjade_mlkem768_avx2] run=2/2 order=competitor-first
+[libjade_mlkem768_avx2] run=2 keygen=4714.45/6248.27 encaps=4145.85/5977.22 decaps=4766.97/8555.08 roundtrip=13712.26/20608.25
+[libjade_mlkem768_avx2]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=12885.59
+local_roundtrip_sd_ns=1169.09
+local_roundtrip_median_ns=12885.59
+local_roundtrip_trimmed_ns=12885.59
+competitor_roundtrip_mean_ns=20244.71
+competitor_roundtrip_sd_ns=514.12
+competitor_roundtrip_median_ns=20244.71
+competitor_roundtrip_trimmed_ns=20244.71
+selected_local_roundtrip_ns=12885.59
+selected_competitor_roundtrip_ns=20244.71
+local_ns_div_competitor_ns=0.636x
+local_speedup_unrounded=1.57111238212608
+local_speedup_vs_competitor=1.571x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4479.32
+keygen_local_median_ns=4479.32
+keygen_competitor_mean_ns=6040.04
+keygen_competitor_median_ns=6040.04
+keygen_speedup_ratio_of_medians=1.3484x
+keygen_speedup_gmean=1.3495x
+keygen_speedup_ci95_low=1.3253x
+keygen_speedup_ci95_high=1.3741x
+keygen_speedup_median=1.3497x
+keygen_wins=2/2
+keygen_local_first_median=1.3741x
+keygen_competitor_first_median=1.3253x
+encaps_runs=2
+encaps_local_mean_ns=3912.38
+encaps_local_median_ns=3912.38
+encaps_competitor_mean_ns=6011.66
+encaps_competitor_median_ns=6011.66
+encaps_speedup_ratio_of_medians=1.5366x
+encaps_speedup_gmean=1.5393x
+encaps_speedup_ci95_low=1.4417x
+encaps_speedup_ci95_high=1.6434x
+encaps_speedup_median=1.5426x
+encaps_wins=2/2
+encaps_local_first_median=1.6434x
+encaps_competitor_first_median=1.4417x
+decaps_runs=2
+decaps_local_mean_ns=4564.31
+decaps_local_median_ns=4564.31
+decaps_competitor_mean_ns=8269.45
+decaps_competitor_median_ns=8269.45
+decaps_speedup_ratio_of_medians=1.8118x
+decaps_speedup_gmean=1.8125x
+decaps_speedup_ci95_low=1.7947x
+decaps_speedup_ci95_high=1.8305x
+decaps_speedup_median=1.8126x
+decaps_wins=2/2
+decaps_local_first_median=1.8305x
+decaps_competitor_first_median=1.7947x
+roundtrip_runs=2
+roundtrip_local_mean_ns=12885.59
+roundtrip_local_median_ns=12885.59
+roundtrip_competitor_mean_ns=20244.71
+roundtrip_competitor_median_ns=20244.71
+roundtrip_speedup_ratio_of_medians=1.5711x
+roundtrip_speedup_gmean=1.5741x
+roundtrip_speedup_ci95_low=1.5029x
+roundtrip_speedup_ci95_high=1.6487x
+roundtrip_speedup_median=1.5758x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.6487x
+roundtrip_competitor_first_median=1.5029x
+
+[botan_mlkem] botan_product_botan_commit=1d7dc2e2e029a144c28eba0206cd468e677db2e9
+[botan_mlkem] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[botan_mlkem] competitor_binary_sha256=53d6cb646c3577c5fbbf7557d7cad0a53c0fbfc82f48796fde3e99daf654b697
+[botan_mlkem] warmup=1/1 order=local-first
+[botan_mlkem] run=1/2 order=local-first
+[botan_mlkem] run=1 keygen=4432.07/13054.66 encaps=3973.45/13922.97 decaps=4734.07/24875.11 roundtrip=13269.39/52801.84
+[botan_mlkem] run=2/2 order=competitor-first
+[botan_mlkem] run=2 keygen=4477.69/13073.63 encaps=4019.26/13645.12 decaps=4835.89/24806.20 roundtrip=13452.14/52822.56
+[botan_mlkem]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=13360.76
+local_roundtrip_sd_ns=129.22
+local_roundtrip_median_ns=13360.76
+local_roundtrip_trimmed_ns=13360.76
+competitor_roundtrip_mean_ns=52812.20
+competitor_roundtrip_sd_ns=14.65
+competitor_roundtrip_median_ns=52812.20
+competitor_roundtrip_trimmed_ns=52812.20
+selected_local_roundtrip_ns=13360.76
+selected_competitor_roundtrip_ns=52812.20
+local_ns_div_competitor_ns=0.253x
+local_speedup_unrounded=3.9527826438082
+local_speedup_vs_competitor=3.953x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4454.88
+keygen_local_median_ns=4454.88
+keygen_competitor_mean_ns=13064.15
+keygen_competitor_median_ns=13064.15
+keygen_speedup_ratio_of_medians=2.9325x
+keygen_speedup_gmean=2.9326x
+keygen_speedup_ci95_low=2.9197x
+keygen_speedup_ci95_high=2.9455x
+keygen_speedup_median=2.9326x
+keygen_wins=2/2
+keygen_local_first_median=2.9455x
+keygen_competitor_first_median=2.9197x
+encaps_runs=2
+encaps_local_mean_ns=3996.36
+encaps_local_median_ns=3996.36
+encaps_competitor_mean_ns=13784.05
+encaps_competitor_median_ns=13784.05
+encaps_speedup_ratio_of_medians=3.4492x
+encaps_speedup_gmean=3.4490x
+encaps_speedup_ci95_low=3.3949x
+encaps_speedup_ci95_high=3.5040x
+encaps_speedup_median=3.4495x
+encaps_wins=2/2
+encaps_local_first_median=3.5040x
+encaps_competitor_first_median=3.3949x
+decaps_runs=2
+decaps_local_mean_ns=4784.98
+decaps_local_median_ns=4784.98
+decaps_competitor_mean_ns=24840.65
+decaps_competitor_median_ns=24840.65
+decaps_speedup_ratio_of_medians=5.1914x
+decaps_speedup_gmean=5.1917x
+decaps_speedup_ci95_low=5.1296x
+decaps_speedup_ci95_high=5.2545x
+decaps_speedup_median=5.1920x
+decaps_wins=2/2
+decaps_local_first_median=5.2545x
+decaps_competitor_first_median=5.1296x
+roundtrip_runs=2
+roundtrip_local_mean_ns=13360.76
+roundtrip_local_median_ns=13360.76
+roundtrip_competitor_mean_ns=52812.20
+roundtrip_competitor_median_ns=52812.20
+roundtrip_speedup_ratio_of_medians=3.9528x
+roundtrip_speedup_gmean=3.9529x
+roundtrip_speedup_ci95_low=3.9267x
+roundtrip_speedup_ci95_high=3.9792x
+roundtrip_speedup_median=3.9530x
+roundtrip_wins=2/2
+roundtrip_local_first_median=3.9792x
+roundtrip_competitor_first_median=3.9267x
+
+[openssl_mlkem] source_commit=f70aa665263435770b0ca55afc6bd80f6d547372
+[openssl_mlkem] openssl_key_policy=evp
+[openssl_mlkem] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[openssl_mlkem] competitor_binary_sha256=7564c25555fb79966dd2625e0bab0a19ade71df94ca2026a5390a5c3e8f120b9
+[openssl_mlkem] warmup=1/1 order=local-first
+[openssl_mlkem] run=1/2 order=local-first
+[openssl_mlkem] run=1 keygen=3993.20/15665.62 encaps=3592.61/4125.41 decaps=4743.83/7877.41 roundtrip=13076.16/28224.88
+[openssl_mlkem] run=2/2 order=competitor-first
+[openssl_mlkem] run=2 keygen=4291.05/16402.42 encaps=3595.72/4140.58 decaps=4625.02/7764.09 roundtrip=11980.75/27163.96
+[openssl_mlkem]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=12528.45
+local_roundtrip_sd_ns=774.57
+local_roundtrip_median_ns=12528.45
+local_roundtrip_trimmed_ns=12528.45
+competitor_roundtrip_mean_ns=27694.42
+competitor_roundtrip_sd_ns=750.18
+competitor_roundtrip_median_ns=27694.42
+competitor_roundtrip_trimmed_ns=27694.42
+selected_local_roundtrip_ns=12528.45
+selected_competitor_roundtrip_ns=27694.42
+local_ns_div_competitor_ns=0.452x
+local_speedup_unrounded=2.21052156870101
+local_speedup_vs_competitor=2.211x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=4142.12
+keygen_local_median_ns=4142.12
+keygen_competitor_mean_ns=16034.02
+keygen_competitor_median_ns=16034.02
+keygen_speedup_ratio_of_medians=3.8710x
+keygen_speedup_gmean=3.8724x
+keygen_speedup_ci95_low=3.8225x
+keygen_speedup_ci95_high=3.9231x
+keygen_speedup_median=3.8728x
+keygen_wins=2/2
+keygen_local_first_median=3.9231x
+keygen_competitor_first_median=3.8225x
+encaps_runs=2
+encaps_local_mean_ns=3594.16
+encaps_local_median_ns=3594.16
+encaps_competitor_mean_ns=4132.99
+encaps_competitor_median_ns=4132.99
+encaps_speedup_ratio_of_medians=1.1499x
+encaps_speedup_gmean=1.1499x
+encaps_speedup_ci95_low=1.1483x
+encaps_speedup_ci95_high=1.1515x
+encaps_speedup_median=1.1499x
+encaps_wins=2/2
+encaps_local_first_median=1.1483x
+encaps_competitor_first_median=1.1515x
+decaps_runs=2
+decaps_local_mean_ns=4684.43
+decaps_local_median_ns=4684.43
+decaps_competitor_mean_ns=7820.75
+decaps_competitor_median_ns=7820.75
+decaps_speedup_ratio_of_medians=1.6695x
+decaps_speedup_gmean=1.6696x
+decaps_speedup_ci95_low=1.6606x
+decaps_speedup_ci95_high=1.6787x
+decaps_speedup_median=1.6696x
+decaps_wins=2/2
+decaps_local_first_median=1.6606x
+decaps_competitor_first_median=1.6787x
+roundtrip_runs=2
+roundtrip_local_mean_ns=12528.45
+roundtrip_local_median_ns=12528.45
+roundtrip_competitor_mean_ns=27694.42
+roundtrip_competitor_median_ns=27694.42
+roundtrip_speedup_ratio_of_medians=2.2105x
+roundtrip_speedup_gmean=2.2122x
+roundtrip_speedup_ci95_low=2.1585x
+roundtrip_speedup_ci95_high=2.2673x
+roundtrip_speedup_median=2.2129x
+roundtrip_wins=2/2
+roundtrip_local_first_median=2.1585x
+roundtrip_competitor_first_median=2.2673x
+
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] wolfssl_compiler=gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+[wolfssl_mlkem] wolfssl_cflags=-O3 -march=native -fomit-frame-pointer
+[wolfssl_mlkem] wolfssl_assembly_dispatch=avx512
+[wolfssl_mlkem] local_binary_sha256=bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a
+[wolfssl_mlkem] competitor_binary_sha256=9f825f970c9f31082ce34b3df5a16c094449cd27cd382de4c12194e624dd9e85
+[wolfssl_mlkem] warmup=1/1 order=local-first
+[wolfssl_mlkem] run=1/2 order=local-first
+[wolfssl_mlkem] run=1 keygen=3976.56/7004.23 encaps=3572.08/6955.53 decaps=4268.16/8869.10 roundtrip=11907.57/22972.17
+[wolfssl_mlkem] run=2/2 order=competitor-first
+[wolfssl_mlkem] run=2 keygen=3987.79/6981.07 encaps=3837.69/6984.55 decaps=4302.36/8626.44 roundtrip=12418.30/23019.51
+[wolfssl_mlkem]
+runs=2
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=0
+local_roundtrip_mean_ns=12162.93
+local_roundtrip_sd_ns=361.14
+local_roundtrip_median_ns=12162.93
+local_roundtrip_trimmed_ns=12162.93
+competitor_roundtrip_mean_ns=22995.84
+competitor_roundtrip_sd_ns=33.47
+competitor_roundtrip_median_ns=22995.84
+competitor_roundtrip_trimmed_ns=22995.84
+selected_local_roundtrip_ns=12162.93
+selected_competitor_roundtrip_ns=22995.84
+local_ns_div_competitor_ns=0.529x
+local_speedup_unrounded=1.890648926431
+local_speedup_vs_competitor=1.891x
+paired_bootstrap_samples=20000
+keygen_runs=2
+keygen_local_mean_ns=3982.18
+keygen_local_median_ns=3982.18
+keygen_competitor_mean_ns=6992.65
+keygen_competitor_median_ns=6992.65
+keygen_speedup_ratio_of_medians=1.7560x
+keygen_speedup_gmean=1.7560x
+keygen_speedup_ci95_low=1.7506x
+keygen_speedup_ci95_high=1.7614x
+keygen_speedup_median=1.7560x
+keygen_wins=2/2
+keygen_local_first_median=1.7614x
+keygen_competitor_first_median=1.7506x
+encaps_runs=2
+encaps_local_mean_ns=3704.89
+encaps_local_median_ns=3704.89
+encaps_competitor_mean_ns=6970.04
+encaps_competitor_median_ns=6970.04
+encaps_speedup_ratio_of_medians=1.8813x
+encaps_speedup_gmean=1.8825x
+encaps_speedup_ci95_low=1.8200x
+encaps_speedup_ci95_high=1.9472x
+encaps_speedup_median=1.8836x
+encaps_wins=2/2
+encaps_local_first_median=1.9472x
+encaps_competitor_first_median=1.8200x
+decaps_runs=2
+decaps_local_mean_ns=4285.26
+decaps_local_median_ns=4285.26
+decaps_competitor_mean_ns=8747.77
+decaps_competitor_median_ns=8747.77
+decaps_speedup_ratio_of_medians=2.0414x
+decaps_speedup_gmean=2.0412x
+decaps_speedup_ci95_low=2.0050x
+decaps_speedup_ci95_high=2.0780x
+decaps_speedup_median=2.0415x
+decaps_wins=2/2
+decaps_local_first_median=2.0780x
+decaps_competitor_first_median=2.0050x
+roundtrip_runs=2
+roundtrip_local_mean_ns=12162.93
+roundtrip_local_median_ns=12162.93
+roundtrip_competitor_mean_ns=22995.84
+roundtrip_competitor_median_ns=22995.84
+roundtrip_speedup_ratio_of_medians=1.8906x
+roundtrip_speedup_gmean=1.8911x
+roundtrip_speedup_ci95_low=1.8537x
+roundtrip_speedup_ci95_high=1.9292x
+roundtrip_speedup_median=1.8914x
+roundtrip_wins=2/2
+roundtrip_local_first_median=1.9292x
+roundtrip_competitor_first_median=1.8537x

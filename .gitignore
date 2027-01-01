@@ -1,12 +1,14 @@
 testc
 benchc
 bench_productc
+bench_checkedc
 product_testc
 *.o
 .bench-compare.lock
 
 # local verification workspace (toolchains, comparator checkouts)
 .verify-work/
+__pycache__/
 
 # test binaries built by the verification scripts
 test_threads

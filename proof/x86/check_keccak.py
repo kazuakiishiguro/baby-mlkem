@@ -94,7 +94,7 @@ def certificate(path, profile):
 
 
 def main():
-    require(len(sys.argv) == 6 and sys.argv[1] in ("avx2", "avx512"),
+    require(len(sys.argv) == 7 and sys.argv[1] in ("avx2", "avx512"),
             "use make verify-x86-keccak with an x86-64-v3 or v4 ELF target")
     profile = sys.argv[1]
     lines = run_check(sys.argv[2:], lambda p: certificate(p, profile), "hash_certificate",
