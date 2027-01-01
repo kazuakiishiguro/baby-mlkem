@@ -23,6 +23,9 @@
   measured host.
 - The Clang x86-64 native product now requires `memset` alongside
   `memcpy` in freestanding builds. The AVX2 product already required both.
+- Fixed `make clean` on hosts without AVX-512. It now removes stale
+  AVX-512 product objects that could cause link errors after switching
+  from Clang to GCC.
 
 ## 1.0.9 — 2026-12-24
 

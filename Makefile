@@ -167,10 +167,11 @@ CORE_ASM_OBJS := $(CORE_ASM_SRCS:.S=.o)
 PRODUCT_API_OBJ = baby_mlkem_api.product.o
 PRODUCT_ASM_OBJS := $(patsubst %.S,%.product.o,$(CORE_ASM_SRCS))
 PRODUCT_OBJS := $(PRODUCT_API_OBJ) $(PRODUCT_ASM_OBJS)
-CORE_ASM_CLEAN_OBJS = mlkem_decide_x86.o mlkem_decide_x86.product.o \
-	sha3_256_1184_avx512vl.o keccakf8_matrix_avx512.o \
-	ntt_roots_avx2_constants.o ntt_roots_avx2_constants.product.o \
-	avx2_shared_constants.o avx2_shared_constants.product.o
+# A plain clean may run under a different CPU profile or compiler than the
+# preceding build. Remove both object variants for every core assembly source.
+CORE_ASM_ALL_SRCS := mlkem_decide_x86.S sha3_256_1184_avx512vl.S \
+	keccakf8_matrix_avx512.S $(NTT_ROOTS_AVX2_ASM) $(AVX2_SHARED_CONSTANTS_ASM)
+CORE_ASM_CLEAN_OBJS := $(CORE_ASM_ALL_SRCS:.S=.o) $(CORE_ASM_ALL_SRCS:.S=.product.o)
 ifeq ($(origin KYBER_FIPS202_CFLAGS), undefined)
 ifneq ($(findstring clang,$(notdir $(CC))),)
 KYBER_FIPS202_CFLAGS := -O3 -fno-vectorize -fno-slp-vectorize

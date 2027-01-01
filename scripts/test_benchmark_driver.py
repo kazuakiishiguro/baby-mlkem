@@ -55,6 +55,21 @@ done
         return subprocess.run(args, cwd=self.root, env={**env, **options},
                               capture_output=True, text=True, timeout=15)
 
+    def test_clean_removes_assembly_from_other_profiles(self):
+        # A v3 host can build v4 binaries with different Clang and GCC symbols.
+        objects = [self.root / (name + suffix)
+                   for name in ("mlkem_decide_x86", "sha3_256_1184_avx512vl",
+                                "keccakf8_matrix_avx512", "ntt_roots_avx2_constants",
+                                "avx2_shared_constants")
+                   for suffix in (".o", ".product.o")]
+        unrelated = self.root / "other.product.o"
+        for path in [*objects, unrelated]:
+            path.touch()
+        result = self.invoke("make", "-s", "clean", "ARCH_CFLAGS=-march=x86-64-v3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([path.name for path in objects if path.exists()], [])
+        self.assertTrue(unrelated.exists())
+
     def test_build_once_and_alternate_each_phase(self):
         measured = ["local", "other", "other", "local", "local", "other"]
         for warmups in (0, 3):
