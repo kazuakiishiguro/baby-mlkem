@@ -7096,36 +7096,31 @@ static void sample_poly_cbd(int eta, const uint8_t *data, poly256 out) {
 }
 
 #if defined(__AVX2__)
-static uint8_t sample_ntt_parse_idx_avx2[256][8];
-static int sample_ntt_parse_idx_ready = 0; /* 0 = not started, 1 = initialising, 2 = ready */
-
-static void sample_ntt_parse_init_avx2(void) {
-  if (__atomic_load_n(&sample_ntt_parse_idx_ready, __ATOMIC_ACQUIRE) == 2) {
-    return;
-  }
-  {
-    int expected = 0;
-    if (!__atomic_compare_exchange_n(&sample_ntt_parse_idx_ready, &expected, 1,
-                                     0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-      while (__atomic_load_n(&sample_ntt_parse_idx_ready, __ATOMIC_ACQUIRE) != 2) {
-        /* another thread is filling the table */
-      }
-      return;
-    }
-  }
-  for (int mask = 0; mask < 256; mask++) {
-    int pos = 0;
-    for (int lane = 0; lane < 8; lane++) {
-      if ((mask >> lane) & 1) {
-        sample_ntt_parse_idx_avx2[mask][pos++] = (uint8_t)(2 * lane);
-      }
-    }
-    while (pos < 8) {
-      sample_ntt_parse_idx_avx2[mask][pos++] = 0xffu;
-    }
-  }
-  __atomic_store_n(&sample_ntt_parse_idx_ready, 2, __ATOMIC_RELEASE);
-}
+/* Each mask selects the low byte of its accepted 16-bit lanes in order.
+ * Expand the lower masks twice, prepending the new lane in the second
+ * half. The row takes the first eight offsets and discards excess padding.
+ * Keep the table immutable, including during the first concurrent calls. */
+#define MLKEM_IDX_0(a,b,c,d,e,f,g,h,...) {a,b,c,d,e,f,g,h}
+#define MLKEM_IDX_1(...) MLKEM_IDX_0(__VA_ARGS__), MLKEM_IDX_0(0, __VA_ARGS__)
+#define MLKEM_IDX_2(...) MLKEM_IDX_1(__VA_ARGS__), MLKEM_IDX_1(2, __VA_ARGS__)
+#define MLKEM_IDX_3(...) MLKEM_IDX_2(__VA_ARGS__), MLKEM_IDX_2(4, __VA_ARGS__)
+#define MLKEM_IDX_4(...) MLKEM_IDX_3(__VA_ARGS__), MLKEM_IDX_3(6, __VA_ARGS__)
+#define MLKEM_IDX_5(...) MLKEM_IDX_4(__VA_ARGS__), MLKEM_IDX_4(8, __VA_ARGS__)
+#define MLKEM_IDX_6(...) MLKEM_IDX_5(__VA_ARGS__), MLKEM_IDX_5(10, __VA_ARGS__)
+#define MLKEM_IDX_7(...) MLKEM_IDX_6(__VA_ARGS__), MLKEM_IDX_6(12, __VA_ARGS__)
+#define MLKEM_IDX_8(...) MLKEM_IDX_7(__VA_ARGS__), MLKEM_IDX_7(14, __VA_ARGS__)
+static const uint8_t sample_ntt_parse_idx_avx2[256][8] = {
+  MLKEM_IDX_8(255, 255, 255, 255, 255, 255, 255, 255, 255)
+};
+#undef MLKEM_IDX_8
+#undef MLKEM_IDX_7
+#undef MLKEM_IDX_6
+#undef MLKEM_IDX_5
+#undef MLKEM_IDX_4
+#undef MLKEM_IDX_3
+#undef MLKEM_IDX_2
+#undef MLKEM_IDX_1
+#undef MLKEM_IDX_0
 
 static inline __m256i sample_ntt_cmpgt_epi16_avx2(__m256i a, __m256i b) {
 #if defined(__GNUC__) && !defined(__clang__) && defined(__AVX512F__)
@@ -7338,14 +7333,6 @@ sample_ntt_parse_stream_avx2_ready(const uint8_t *stream, size_t stream_len,
 #undef MLKEM_SAMPLE_NTT_PARSE_MINSIZE
 #undef MLKEM_SAMPLE_NTT_PARSE_NOINLINE
 
-static int sample_ntt_parse_stream_avx2(const uint8_t *stream,
-                                        size_t stream_len,
-                                        poly256 out,
-                                        int count) {
-  sample_ntt_parse_init_avx2();
-  return sample_ntt_parse_stream_avx2_ready(stream, stream_len, out, count);
-}
-
 #if defined(__clang__) && !defined(__AVX512F__)
 /* Share the rare scalar continuation instead of cloning the AVX2 parser into
  * every matrix sampler. Callers have already consumed the first three rates. */
@@ -7404,7 +7391,7 @@ static int sample_ntt_parse_stream(const uint8_t *stream,
                                    poly256 out,
                                    int count) {
 #if defined(__AVX2__)
-  return sample_ntt_parse_stream_avx2(stream, stream_len, out, count);
+  return sample_ntt_parse_stream_avx2_ready(stream, stream_len, out, count);
 #endif
   const uint8_t *ip = stream;
   int16_t *op = out + count;
@@ -7515,7 +7502,6 @@ static void sample_ntt(const uint8_t *seed, int i, int j, poly256 out) {
     memcpy(stream + (size_t)block * 21, st, 21 * sizeof(uint64_t));
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)(const void *)stream, sizeof(stream), out, 0);
 #if defined(__clang__) && !defined(__AVX512F__)
@@ -7640,7 +7626,6 @@ static void sample_ntt4(const uint8_t *seed,
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7807,7 +7792,6 @@ static void sample_ntt8_matrix(const uint8_t *seed,
   }
 #endif
 
-  sample_ntt_parse_init_avx2();
   int count[8];
   int need_more = 0;
   for (int lane = 0; lane < 8; lane++) {
@@ -7846,7 +7830,6 @@ static inline uint64_t sample_ntt8_lane6_u64(__m512i v) {
 /* Keep the established x4 continuation isolated to mixed encryption. */
 static MLKEM_NOINLINE void sample_ntt_tail_lane0_state_avx2(
     __m256i st[25], const uint64_t first_rate[21], poly256 out) {
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)first_rate, 21 * sizeof(*first_rate), out, 0);
   while (count < N) {
@@ -7866,7 +7849,6 @@ static MLKEM_NOINLINE void sample_ntt_tail_lane0_state_avx2(
 /* A single surviving XOF stream should not occupy four Keccak lanes. */
 static MLKEM_ALWAYS_INLINE void sample_ntt_tail_scalar_state(
     uint64_t st[25], poly256 out) {
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)st, 21 * sizeof(*st), out, 0);
   while (count < N) {
@@ -7960,7 +7942,6 @@ mlkem_encrypt_prf_cbd_eta2_32_sample_tail_clang_avx512(
 
   sample_poly_cbd_eta2x3x4_i8_state_avx512(
       st, r0, r1, r2, e10, e11, e12, e2);
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)tail_st, 21 * sizeof(*tail_st), tail, 0);
   while (count < N) {
@@ -8073,7 +8054,6 @@ static void sample_ntt4_one(const uint8_t *seed, uint8_t row, uint8_t col,
     }
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), out, 0);
   while (count < N) {
@@ -8125,7 +8105,6 @@ static void sample_ntt_tail_lane2_accum3_parse_avx2(const __m256i st[25],
     }
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), tail, 0);
 #if defined(__clang__) && !defined(__AVX512F__)
@@ -8209,7 +8188,6 @@ static MLKEM_NOINLINE void sha3_sample_ntt_tail_shared_clang_avx512(
     }
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), out, 0);
   if (__builtin_expect(count < N, 0)) {
@@ -8288,7 +8266,6 @@ static void sha3_256_sample_ntt_tail_avx2(const uint8_t *pk,
   }
 #endif
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), out, 0);
 #if defined(MLKEM_HAVE_SHA3_256_1184_SUFFIX6_AVX512VL)
@@ -8445,7 +8422,6 @@ static void sha3_256_sample_matrix_x3_avx2(
   for (int i = 0; i < 25; i++) {
     st[i] = _mm256_setzero_si256();
   }
-  sample_ntt_parse_init_avx2();
 
   for (int row = 0; row < K; row++) {
     hash_matrix_x3_init_group(st, rho, (uint8_t)row);
@@ -8518,7 +8494,6 @@ static void sha3_512_sample_ntt_tail_avx2(const uint8_t *in0,
     }
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), out, 0);
   while (count < N) {
@@ -8640,7 +8615,6 @@ static MLKEM_NOINLINE void sha3_512_sample_ntt_tail_noise6_gcc_avx512(
   for (int word = 0; word < 21; word++) stream[42 + word] = keccak_lane1_u64(st[word]);
   mlkem_prf_cbd_eta2_i8_scalar_32(ghash + 32, 6, e2);
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), tail, 0);
   while (count < N) {
@@ -11279,7 +11253,6 @@ static MLKEM_NOINLINE void mlkem_encrypt_prf_cbd_eta2_32_sample_tail_avx2(
   mlkem_encrypt_noise1_store_lane1_avx2(st, e2);
   mlkem_encrypt_tail_lane0_store_block_avx2(stream, 2, st);
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)(const void *)stream, sizeof(stream), tail, 0);
   if (count < N) {
@@ -11483,7 +11456,6 @@ static MLKEM_NOINLINE void mlkem_keygen_noise2_sample_matrix2_avx2(
     }
   }
 
-  sample_ntt_parse_init_avx2();
   int count[2];
   int16_t *out[2] = {out0, out1};
   count[0] = sample_ntt_parse_stream_avx2_ready(
@@ -11536,7 +11508,6 @@ static MLKEM_NOINLINE void mlkem_sample_ntt3_row2_mem_parity_avx2(
     hash_matrix_x3_store_block(stream, block, st);
   }
 
-  sample_ntt_parse_init_avx2();
   hash_matrix_x3_parse_group(st, stream, out0, out1, out2);
 }
 

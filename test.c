@@ -1130,6 +1130,30 @@ static void test_sample_ntt_parse_stream_simd(void) {
   uint8_t stream[504];
   uint64_t state = UINT64_C(0x72656a656374696f);
 
+#if defined(__AVX2__)
+  for (unsigned mask = 0; mask < 256; mask++) {
+    unsigned pos = 0;
+    for (unsigned i = 0; i < 8; i++) {
+      if (mask & (1u << i)) {
+        assert(sample_ntt_parse_idx_avx2[mask][pos] == 2 * i);
+        pos++;
+      }
+    }
+    for (; pos < 8; pos++) assert(sample_ntt_parse_idx_avx2[mask][pos] == 0xff);
+    /* Exercise the narrow loop and each of the four mask bytes of the
+     * wide loop independently, including the last legal output store. */
+    for (unsigned group = 0; group < 4; group++) {
+      uint8_t block[56] = {0};
+      for (unsigned i = 0; i < 32; i += 2) {
+        unsigned bits = (i / 8 == group ? mask : 0x5a) >> (i % 8);
+        test_sample_ntt_pack_pair(block + 3 * (i / 2),
+                                  bits & 1 ? i : Q, bits & 2 ? i + 1 : Q);
+      }
+      test_sample_ntt_parse_case(block, sizeof(block), N - 32);
+      if (group == 0) test_sample_ntt_parse_case(block, 16, N - 8);
+    }
+  }
+#endif
 #if defined(MLKEM_HAVE_NEON) && defined(__AARCH64EL__)
   /* Both overlapping loads must preserve the accepted lane order for
    * every mask, even at the last full store of the output buffer. */
@@ -1183,7 +1207,65 @@ static void test_sample_ntt_parse_stream_simd(void) {
 }
 #endif
 
+#if defined(__AVX2__)
+static void test_matrix_refills(void) {
+  /* Derive each matrix entry directly from SHAKE128 and scalar parsing.
+   * Require at least one real fourth block in every matrix position. */
+  unsigned refills = 0;
+  for (unsigned n = 0; n < 256; n++) {
+    uint8_t input[34], blocks[4 * 168];
+    poly256 matrix[K][K], want;
+    memset(input, n, 32);
+    sample_matrix(input, matrix);
+    for (int i = 0; i < K; i++) {
+      for (int j = 0; j < K; j++) {
+        input[32] = (uint8_t)i;
+        input[33] = (uint8_t)j;
+        shake128(input, sizeof input, blocks, sizeof blocks);
+        int count = test_sample_ntt_parse_scalar(blocks, 504, want, 0);
+        if (count < N) {
+          refills |= 1u << (i * K + j);
+          count = test_sample_ntt_parse_scalar(blocks + 504, 168, want, count);
+        }
+        assert(count == N);
+        assert(memcmp(matrix[i][j], want, sizeof want) == 0);
+      }
+    }
+  }
+  assert(refills == (1u << (K * K)) - 1);
+}
+#endif
+
 #if defined(MLKEM_ENABLE_KECCAKF8_MATRIX_AVX512_ASM)
+static void test_repeated_refills(const uint8_t stream[8][504],
+                                  const __m512i st[25]) {
+  test_sample_ntt_parse_buffer got[8], want[8];
+  int16_t *out[8];
+  int count[8];
+  memset(got, 0xa5, sizeof got);
+  memcpy(want, got, sizeof got);
+  for (int lane = 0; lane < 8; lane++) {
+    uint64_t state[25];
+    for (int word = 0; word < 25; word++) {
+      uint64_t v[8];
+      memcpy(v, &st[word], sizeof v);
+      state[word] = v[lane];
+    }
+    /* With at most 112 coefficients per block the low cursors force
+     * multiple iterations. The last lane must remain untouched. */
+    out[lane] = got[lane].values;
+    int cursor = count[lane] = lane == 7 ? N : lane * 40;
+    while (cursor < N) {
+      keccakf(state);
+      cursor = test_sample_ntt_parse_scalar((const uint8_t *)state, 168,
+                                            want[lane].values, cursor);
+    }
+  }
+  sample_ntt8_refill_lanes(stream, st, out, count);
+  for (int lane = 0; lane < 8; lane++) assert(count[lane] == N);
+  assert(memcmp(got, want, sizeof got) == 0);
+}
+
 static void test_keccakf8_matrix_asm(void) {
   int saw_refill = 0;
 
@@ -1220,6 +1302,7 @@ static void test_keccakf8_matrix_asm(void) {
     assert(memcmp(got_st + 21, want_st + 21,
                   4 * sizeof(got_st[0])) == 0);
     assert(memcmp(got_stream, want_stream, sizeof(got_stream)) == 0);
+    if (fixture == 0) test_repeated_refills(got_stream, want_st);
     for (int lane = 0; lane < 8; lane++) {
       if (sample_ntt_parse_stream(got_stream[lane], sizeof(got_stream[lane]),
                                   want_poly, 0) < N) {
@@ -1996,6 +2079,9 @@ int main(void) {
   test_ntt_roots();
   test_poly256_add();
   test_sample_ntt();
+#if defined(__AVX2__)
+  test_matrix_refills();
+#endif
 #if defined(MLKEM_ENABLE_KECCAKF8_MATRIX_AVX512_ASM)
   test_keccakf8_matrix_asm();
 #endif

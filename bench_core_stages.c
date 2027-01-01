@@ -154,10 +154,10 @@ static poly256 stage_tmp_vec1[STAGE_BENCH_LANES][K];
 static poly256 stage_tmp_poly[STAGE_BENCH_LANES];
 #if defined(__AVX2__)
 static uint8_t stage_tmp_sample_stream[STAGE_BENCH_LANES][4][504];
-static uint8_t stage_tmp_sample_stream_pair[STAGE_BENCH_LANES][4][504];
 static __m256i stage_tmp_sample_refill_st[STAGE_BENCH_LANES][25];
 static int stage_tmp_sample_refill_count[STAGE_BENCH_LANES][4];
 #if !defined(__AVX512F__)
+static uint8_t stage_tmp_sample_stream_pair[STAGE_BENCH_LANES][4][504];
 static poly256 stage_rowwise_that[STAGE_BENCH_LANES][K];
 static poly256 stage_rowwise_ahat[STAGE_BENCH_LANES][K][K];
 static poly256 stage_rowwise_rhat[STAGE_BENCH_LANES][K];
@@ -805,7 +805,6 @@ static void stage_sample_ntt2_avx2(const uint8_t *seed, uint8_t row0,
     stage_sample_ntt2_store_block(stream0, stream1, (size_t)block, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count0 = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)(const void *)stream0, sizeof(stream0), out0, 0);
   int count1 = sample_ntt_parse_stream_avx2_ready(
@@ -888,7 +887,6 @@ static void stage_sample_ntt3_avx2(const uint8_t *seed, uint8_t row0,
                                   st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count0 = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)(const void *)stream0, sizeof(stream0), out0, 0);
   int count1 = sample_ntt_parse_stream_avx2_ready(
@@ -1061,7 +1059,6 @@ static void stage_sha3_256_sample_matrix_x3_avx2(
   for (int i = 0; i < 25; i++) {
     st[i] = _mm256_setzero_si256();
   }
-  sample_ntt_parse_init_avx2();
 
   for (int row = 0; row < K; row++) {
     stage_hash_matrix_x3_init_group(st, rho, (uint8_t)row);
@@ -1129,7 +1126,6 @@ static void stage_sample_matrix_x4_pair_blocked_avx2(
     sample_ntt4_store_block(stream1, off, st1);
   }
 
-  sample_ntt_parse_init_avx2();
   for (int lane = 0; lane < 4; lane++) {
     count0[lane] = sample_ntt_parse_stream_avx2_ready(
         stream0[lane], 504, outs0[lane], 0);
@@ -1772,7 +1768,6 @@ static void stage_encrypt_prf_cbd_eta2_32_sample_tail_avx2(
     tail_state[lane] = keccak_lane2_u64(st[lane]);
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)tail_state, 168, tail, 0);
   while (count < N) {
@@ -1905,7 +1900,6 @@ stage_encrypt_prf_cbd_eta2_32_sample_tail_3x4_avx2(
   stage_encrypt_noise1_store_lane1_avx2(st, e2);
   stage_encrypt_tail_lane0_store_block_avx2(stream, 2, st);
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)(const void *)stream, sizeof(stream), tail, 0);
   if (count < N) {
@@ -2023,7 +2017,6 @@ static void stage_encrypt_prf_cbd_eta2_32_sample_tail_idx_avx2(
     tail_state[lane] = keccak_lane2_u64(st[lane]);
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)tail_state, 168, tail, 0);
   while (count < N) {
@@ -4640,7 +4633,6 @@ static void stage_sha3_256_sample_ntt_tail_idx_avx2(const uint8_t *pk,
     hst[lane] = keccak_lane0_u64(st[lane]);
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), out, 0);
   while (count < N) {
@@ -4707,7 +4699,6 @@ static void stage_sha3_256_sample_ntt_tail21_avx2(const uint8_t *pk,
     hst[lane] = keccak_lane0_u64(st[lane]);
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)stream, sizeof(stream), out, 0);
   while (count < N) {
@@ -5433,7 +5424,6 @@ static void stage_keygen_matrix_noise_x3_avx2(
   int16_t *noise[6] = {
       shat[0], shat[1], shat[2], ehat[0], ehat[1], ehat[2]};
 
-  sample_ntt_parse_init_avx2();
   for (int row = 0; row < K; row++) {
     stage_keygen_matrix_noise_x3_init_row_avx2(st, rho, (uint8_t)row);
     for (int block = 0; block < 3; block++) {
@@ -5552,7 +5542,6 @@ static void stage_keygen_noise2_sample_matrix2_avx2(
     }
   }
 
-  sample_ntt_parse_init_avx2();
   int count[2];
   int16_t *out[2] = {out0, out1};
   count[0] = sample_ntt_parse_stream_avx2_ready(
@@ -5610,7 +5599,6 @@ static void stage_sample_ntt3_row2_mem_parity_avx2(
         stream0, stream1, stream2, (size_t)block, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[3];
   int16_t *out[3] = {out0, out1, out2};
   count[0] = sample_ntt_parse_stream_avx2_ready(
@@ -5694,7 +5682,6 @@ static void stage_keygen_prf_cbd_eta2_32_sample_tail21_avx2(
     tail_state[lane] = keccak_lane2_u64(st[lane]);
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)tail_state, 168, tail, 0);
   while (count < N) {
@@ -5763,7 +5750,6 @@ static void stage_keygen_prf_cbd_eta2_32_sample_tail_idx_avx2(
     tail_state[lane] = keccak_lane2_u64(st[lane]);
   }
 
-  sample_ntt_parse_init_avx2();
   int count = sample_ntt_parse_stream_avx2_ready(
       (const uint8_t *)tail_state, 168, tail, 0);
   while (count < N) {
@@ -6737,7 +6723,6 @@ static void stage_sample_ntt8_sparse_first_avx512(
   }
 #endif
 
-  sample_ntt_parse_init_avx2();
   int count[8];
   int need_more = 0;
   for (int lane = 0; lane < 8; lane++) {
@@ -7530,7 +7515,6 @@ static void stage_sample_ntt4_final_store_fused_split_avx2(
         stream[3] + off);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7572,7 +7556,6 @@ static void stage_sample_ntt4_persistent_parity_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7614,7 +7597,6 @@ static void stage_sample_ntt4_lane0_carry_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7657,7 +7639,6 @@ static void stage_sample_ntt4_lane0_sparse_first_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7699,7 +7680,6 @@ static void stage_sample_ntt4_lane0_pairwise_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7741,7 +7721,6 @@ static void stage_sample_ntt4_lane03_carry_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7783,7 +7762,6 @@ static void stage_sample_ntt4_asm16_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7825,7 +7803,6 @@ static void stage_sample_ntt4_inplace_lane01_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   int count[4];
   int need_more = 0;
   for (int lane = 0; lane < 4; lane++) {
@@ -7970,7 +7947,6 @@ static void stage_sample_ntt4_interleaved_parse_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   stage_sample_ntt_parse4_504_interleaved_avx2_ready(stream, outs, count);
   for (int lane = 0; lane < 4; lane++) {
     need_more |= count[lane] < N;
@@ -8058,7 +8034,6 @@ static void stage_sample_matrix_seed_init_hoist_avx2(
   uint64_t seed_words[4] = {load64_le(seed + 0), load64_le(seed + 8),
                             load64_le(seed + 16), load64_le(seed + 24)};
 
-  sample_ntt_parse_init_avx2();
   stage_sample_ntt4_seed_words_avx2(seed_words, r0, c0, out[0][0],
                                     out[0][1], out[0][2], out[1][0],
                                     stream0);
@@ -8672,7 +8647,6 @@ static void validate_sample_ntt4_interleaved_parse_avx2(void) {
   static const uint8_t cols[2][4] = {{0, 1, 2, 0}, {1, 2, 0, 2}};
 
   stage_prepare_sample_ntt4_streams();
-  sample_ntt_parse_init_avx2();
   for (size_t fixture = 0; fixture < STAGE_BENCH_LANES; fixture++) {
     poly256 got[4];
     poly256 want[4];
@@ -9200,7 +9174,6 @@ static void stage_sample_ntt4_scalar_refill_avx2(
     sample_ntt4_store_block(stream, (size_t)block * 168, st);
   }
 
-  sample_ntt_parse_init_avx2();
   for (int lane = 0; lane < 4; lane++) {
     count[lane] = sample_ntt_parse_stream_avx2_ready(
         stream[lane], 504, outs[lane], 0);
@@ -9363,7 +9336,6 @@ static void stage_sample_ntt4_lane_store_avx2(
                                                st);
   }
 
-  sample_ntt_parse_init_avx2();
   for (int lane = 0; lane < 4; lane++) {
     count[lane] = sample_ntt_parse_stream_avx2_ready(
         stream[lane], 504, outs[lane], 0);
@@ -9490,7 +9462,6 @@ static void stage_sample_ntt4_block_parse_avx2(const uint8_t *seed,
   int need_more = 0;
 
   stage_sample_ntt4_init(seed, row, col, st);
-  sample_ntt_parse_init_avx2();
 
   for (int block = 0; block < 3; block++) {
     keccakf4_mem(st);
@@ -9710,7 +9681,6 @@ static void validate_sample_ntt4_state_mask_avx2(void) {
   static const uint8_t rows[2][4] = {{0, 0, 0, 1}, {1, 1, 2, 2}};
   static const uint8_t cols[2][4] = {{0, 1, 2, 0}, {1, 2, 0, 1}};
 
-  sample_ntt_parse_init_avx2();
   for (size_t lane = 0; lane < STAGE_BENCH_LANES; lane++) {
     for (int batch = 0; batch < 2; batch++) {
       __m256i st[25];
@@ -10322,7 +10292,6 @@ static uint64_t bench_sample_ntt4_parse_504(size_t iters) {
   uint64_t acc = 0;
   uint64_t t0, t1;
   stage_prepare_sample_ntt4_streams();
-  sample_ntt_parse_init_avx2();
   t0 = now_ns();
   for (size_t i = 0; i < iters; i++) {
     size_t lane = i & (STAGE_BENCH_LANES - 1);
@@ -10350,7 +10319,6 @@ static uint64_t bench_sample_ntt4_parse_504_interleaved(size_t iters) {
   uint64_t acc = 0;
   uint64_t t0, t1;
   stage_prepare_sample_ntt4_streams();
-  sample_ntt_parse_init_avx2();
   t0 = now_ns();
   for (size_t i = 0; i < iters; i++) {
     size_t lane = i & (STAGE_BENCH_LANES - 1);
@@ -10375,7 +10343,6 @@ static uint64_t bench_sample_ntt4_common3_step(size_t iters) {
   const uint8_t col[4] = {0, 1, 2, 0};
   uint64_t acc = 0;
   uint64_t t0, t1;
-  sample_ntt_parse_init_avx2();
   t0 = now_ns();
   for (size_t i = 0; i < iters; i++) {
     size_t lane = i & (STAGE_BENCH_LANES - 1);
@@ -10413,7 +10380,6 @@ static void stage_prepare_sample_ntt4_refill_cases(void) {
   const uint8_t col[4] = {0, 1, 2, 0};
   size_t found = 0;
 
-  sample_ntt_parse_init_avx2();
   for (size_t i = 0; found < STAGE_BENCH_LANES && i < 100000; i++) {
     uint8_t seed[32];
     __m256i st[25];
@@ -10524,7 +10490,6 @@ static void print_sample_ntt4_initial_accept_stats_for_tuple(
   uint64_t extra_lanes = 0;
   int min_accepts = N;
 
-  sample_ntt_parse_init_avx2();
   for (size_t i = 0; i < iters; i++) {
     uint8_t seed[32];
     __m256i st[25];
@@ -10663,7 +10628,6 @@ static uint64_t bench_sample_ntt4_one_parse_504(size_t iters) {
   uint64_t acc = 0;
   uint64_t t0, t1;
   stage_prepare_sample_ntt4_one_streams();
-  sample_ntt_parse_init_avx2();
   t0 = now_ns();
   for (size_t i = 0; i < iters; i++) {
     size_t lane = i & (STAGE_BENCH_LANES - 1);
@@ -10682,7 +10646,6 @@ static void print_sample_ntt4_one_initial_accept_stats(size_t iters) {
   uint64_t extra_lanes = 0;
   int min_accepts = N;
 
-  sample_ntt_parse_init_avx2();
   for (size_t i = 0; i < iters; i++) {
     uint8_t seed[32];
     __m256i st[25];

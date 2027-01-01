@@ -4166,3 +4166,14 @@
 - Kept the full API and the [three-operation size comparison](benchmarks/2026-12-30-hardening/README.md#checked-api-follow-up)
   in separate objects. GCC LTO kept extra entry points when only linker
   roots were changed.
+
+## 2027-01-01 matrix sampling
+
+- Generate the AVX2 mask table at compile time. This removes the first-call
+  writer and wait loop. The VBMI2 product omits the unused table.
+- Check both input lengths against the linked parser and reconstruct the
+  eight-lane refill state from 168 stream bytes and four capacity words.
+  Clang keeps several output pointers in preserved registers after the
+  initialization calls disappear.
+- The [linked checks and measurements](benchmarks/2027-01-01-matrix/README.md)
+  include the remaining origin assumptions and the two-stage speed gate.

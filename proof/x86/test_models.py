@@ -9,7 +9,9 @@ from matrix import bounded_outputs
 from path_model import (AX, BP, DX, DI, FLAGS, SP, REGS, Row, classify, derive_frames,
                         entry_prefix, infer, policy)
 from readonly import ReadOnly
-from streams import Producer, digest_origin, lane_suffixes, parser_reads, round_table
+from refill import KECCAK, rate_origin, trace
+from streams import Producer, digest_origin, lane_suffixes, round_table
+from windows import PARSER, TABLE, parser_window, parser_windows
 
 
 def graph(*lines):
@@ -259,7 +261,7 @@ class ProvenanceTests(unittest.TestCase):
 
     def test_parser_read_window(self):
         def check(*lines):
-            return parser_reads(graph(*lines, "ret"), 1, REGS, FLAGS, ReadOnly(0, b""), 504)
+            return parser_window(graph(*lines, "ret"), 1, REGS, FLAGS, ReadOnly(0, b""), 504)[0]
         loop = ("xor eax,eax", "vmovdqu xmm0,XMMWORD PTR [rdi+rax*1]",
                 "add rax,0x10", "cmp rax,0x1e8", "jbe 2 <loop>")
         self.assertEqual(check(*loop), {2})
@@ -271,6 +273,69 @@ class ProvenanceTests(unittest.TestCase):
                        ("je 4 <read>", "movabs rax,0xffffffffffff", "kmovq k1,rax")):
             with self.assertRaises(SystemExit):
                 check(*prefix, load)
+
+    def test_lookup_bytes_and_index(self):
+        def run(index="movzx ecx,bl", scale=8, data=TABLE, base="lea r9,[rip+0x20]"):
+            code = graph(base, index, f"vmovq xmm7,QWORD PTR [r9+rcx*{scale}]",
+                         "movzx ecx,BYTE PTR [rdi]", "ret")
+            return parser_window(code, 1, REGS, FLAGS, ReadOnly(0x22, data), 168)
+        self.assertEqual(run(), ({4}, {3: 0x22}))
+        self.assertEqual(run("and ecx,0x7f8", 1), run())
+        self.assertEqual(run("shr ecx,0x18"), run())
+        for bad in (dict(data=TABLE[:-1] + b"\0"), dict(base="mov r9,0x22"),
+                    dict(index="movzx ecx,bx"), dict(index="and ecx,0x7ff", scale=1),
+                    dict(index="shr ecx,0x17"), dict(scale=1), dict(base="je 2 <join>")):
+            with self.subTest(bad=list(bad)), self.assertRaises(SystemExit):
+                run(**bad)
+
+    def test_avx2_read_extent(self):
+        def run(offset, length="0xa8", branch="nop"):
+            code = graph(f"mov esi,{length}", f"call 6 <{PARSER}>", "mov esi,0x1f8",
+                         f"call 6 <{PARSER}>", "ret", branch, f"mov r8,{offset}",
+                         "vpermq ymm1,YMMWORD PTR [rdi+r8*1+0x18],0x94", "ret")
+            for i in range(6, 10):
+                code[i].owner = PARSER
+            return parser_windows(Frames(code, {"api": 1}, REGS, ()), FLAGS, ReadOnly(0, b""))
+        self.assertEqual(run("0x70")[2], {2: (6, 168), 4: (6, 504)})
+        with self.assertRaises(SystemExit):
+            run("0x71")
+        with self.assertRaises(SystemExit):
+            run("0x70", "0xa7")
+        with self.assertRaises(SystemExit):
+            run("0x70", branch="je 8 <load>")
+
+    def test_rate_pointer(self):
+        def source(mid):
+            code = graph("mov rdi,r14", f"call 6 <{KECCAK}>", mid, "mov rdi,r14", "ret", "ret")
+            code[6].owner = KECCAK
+            return rate_origin(Frames(code, {"api": 1}, REGS, ()), 5)
+        self.assertEqual(source("lfence"), 2)
+        self.assertIsNone(source("inc r14"))
+        self.assertIsNone(source("mov QWORD PTR [rdi],rax"))
+
+    def test_reassembled_state(self):
+        def run(last=0x1b8, word=0xc0, length=168, restore="mov rdi,r14"):
+            body = ["sub rsp,0xd0", "mov r14,rsp", "mov rbx,rcx", "mov ebp,r8d",
+                    "movsxd rax,edx"]
+            for src, dst in ((0x150, 0), (0x190, 64), (last, 104)):
+                body.extend([f"vmovups zmm0,ZMMWORD PTR [rdi+{src:#x}]",
+                             f"vmovups ZMMWORD PTR [rsp+{dst:#x}],zmm0"])
+            for i, offset in enumerate((0, 64, 128, word)):
+                body.extend([f"mov rcx,QWORD PTR [rsi+rax*8+{offset:#x}]",
+                             f"mov QWORD PTR [rsp+{168 + i*8:#x}],rcx"])
+            loop = len(body) + 1
+            body.extend(["mov rdi,r14", f"call 1f <{KECCAK}>", f"mov esi,{length:#x}",
+                         restore, "mov rdx,rbx", "mov ecx,ebp", f"call 20 <{PARSER}>",
+                         "mov ebp,eax", "cmp eax,0x100", f"jl {loop:x} <again>", "ret"])
+            code = graph(*body, "ret", "ret")
+            code[31].owner, code[32].owner = KECCAK, PARSER
+            return trace(code, 1, {(32, 168): set()}, 3)
+
+        self.assertEqual(run(), {(3, 21, 26)})
+        for bad in (dict(last=0x1b7), dict(last=0x1b9), dict(word=0x80),
+                    dict(length=169), dict(restore="lea rdi,[r14+0x8]")):
+            with self.subTest(**bad), self.assertRaises(SystemExit):
+                run(**bad)
 
 
 class MatrixTests(unittest.TestCase):
@@ -298,6 +363,18 @@ class MatrixTests(unittest.TestCase):
         self.assertTrue(check())
         self.assertFalse(check(limit="0xf8"))
         self.assertFalse(check(mask="kmovd"))
+
+    def test_packed_cursor(self):
+        def check(limit="0xe0", mask="0xffffff", base="rdx"):
+            code = graph("movsxd rcx,ecx", f"cmp ecx,{limit}", "ja a <done>",
+                         "mov r10,rcx", f"lea r11,[{base}+r10*2]", f"and ebx,{mask}",
+                         "popcnt ebx,ebx", "vextracti128 XMMWORD PTR [r11+rbx*2],ymm4,0x1",
+                         "jmp 2 <wide>", "ret")
+            return bounded_outputs(code, 1, REGS, True)
+        self.assertTrue(check())
+        self.assertFalse(check(limit="0xf8"))
+        self.assertFalse(check(mask="0x1ffffff"))
+        self.assertFalse(check(base="rdi"))
 
     def test_scalar_cursor(self):
         def check(limit="0x1ff", branch="jl"):

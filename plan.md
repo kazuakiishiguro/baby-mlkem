@@ -21,12 +21,14 @@ reloads to their stores and checks output ranges at the matrix calls
 crossed by these words. Lean derives [parser result agreement](proof/x86/Trace.md#matrix-parser-results)
 for completed executions under the listed input assumptions.
 The [matrix input checks](proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
-bind read-only operands to linked bytes, trace the two seed addresses
-and cover the initial eight Clang znver4 parser calls. The optional
-fenced build checks direct successors and continuations.
-Next, cover the refill and remaining parser input paths, including
-writable lookup tables and the AVX2 schedules. Track the other memory
-and call results in each policy report.
+bind the immutable AVX2 selection table, check the 168-byte and
+504-byte windows at all direct parser calls, and follow the eight
+initial lanes and refills in Clang v4 and znver4. The optional fenced
+build checks direct successors and continuations. The
+[January 1 matrix results](benchmarks/2027-01-01-matrix/README.md)
+record linked coverage and native speed gates. Remaining origin work
+includes GCC's loop over eight initial outputs and the four-lane AVX2
+producers. Track the other memory and call results in each policy report.
 Instruction latency still needs validation on deployment CPUs.
 Derivation of the other candidate and end-to-end KEM functional
 correctness remain open.

@@ -66,6 +66,8 @@ class Cursor(NamedTuple):
     def step(self, r, regs):
         op, args = r.op, r.args
         cap, phase, wide, narrow, guard = self
+        if op == "pop" and phase == "result" and args[0] in ("rbx", "rbp", "r14", "r15"):
+            return [(pc, self) for pc in r.edges]
         if r.writes & regs["rdx"] or op in ("push", "pop", "leave"):
             return None
         if store(r):
@@ -120,6 +122,8 @@ class Cursor(NamedTuple):
         if op == "cmp":
             if phase in ("count", "both") and args[0] == "ecx" and args[1] in ("0xe0", "0xf8", "0xff"):
                 limit = (int(args[1], 0), 1)
+            if phase == "both" and args == ["rcx", "0xff"]:
+                limit = (255, 1)
             if phase in ("both", "bytes") and args[0] == "rax" and args[1] in ("0x1ff", "0x200"):
                 limit = (int(args[1], 0), 2)
         result = []
@@ -132,8 +136,86 @@ class Cursor(NamedTuple):
         return result
 
 
+class PackedCursor(NamedTuple):
+    """Clang also emits four overlapping stores for the AVX2 shuffle.
+
+    Track maxima in coefficient units. A mask fact bounds its population
+    count only. A base fact denotes the output plus twice the bound.
+    """
+    bounds: tuple = (("rdx", ("base", 0)), ("rcx", ("low", 256)))
+    guard: int = 0
+
+    def step(self, r, regs):
+        op, a = r.op, r.args
+        old = dict(self.bounds)
+        dst = a[0]
+        if op in ("leave", "pop") or r.writes & (regs["rdx"] | regs["rsp"]):
+            return None
+        if op == "push" and dst not in ("rbp", "r15", "r14", "rbx"):
+            return None
+        if store(r):
+            m = re.fullmatch(r"XMMWORD PTR \[(r\w+)(?:\+(r\w+)\*2)?\]", dst)
+            if not m or op not in ("vextracti128", "vmovdqu"):
+                return None
+            base, index = old.get(m[1]), old.get(m[2]) if m[2] else ("count", 0)
+            if (not base or base[0] != "base" or not index or index[0] != "count" or
+                    base[1] + index[1] + 8 > 256):
+                return None
+
+        new = {name: val for name, val in old.items() if not r.writes & regs[name]}
+        cursor = old.get("rcx")
+        if op == "movsxd" and a == ["rcx", "ecx"] and cursor and cursor[0] == "low":
+            new["rcx"] = ("count", cursor[1])
+        elif op == "mov" and a == ["r10", "rcx"] and cursor:
+            new["r10"] = cursor
+        elif op == "movzx" and dst == "ecx" and a[1] in ("bl", "cl"):
+            new["rcx"] = ("mask", 8)
+        elif op == "and" and dst in ("ecx", "ebx") and a[1] in ("0xff00ff", "0xffffff"):
+            new["r" + dst[1:]] = ("mask", 16 if a[1] == "0xff00ff" else 24)
+        elif op == "popcnt" and dst in ("r14d", "r15d", "ebx", "ecx", "rcx"):
+            reg = {"ebx": "rbx", "ecx": "rcx", "rcx": "rcx", "r14d": "r14", "r15d": "r15"}[dst]
+            if a[1] not in ("ebx", "ecx", "rcx"):
+                return None
+            fact = old.get("rbx" if a[1] == "ebx" else "rcx")
+            limit = 64 if a[1] == "rcx" else 32
+            new[reg] = ("count", fact[1] if fact and fact[0] == "mask" else limit)
+        elif op == "lea" and a == ["r11", "[rdx+r10*2]"]:
+            if old.get("r10", ("",))[0] != "count":
+                return None
+            new["r11"] = ("base", old["r10"][1])
+        elif op == "add" and a == ["rcx", "r10"]:
+            if not cursor or cursor[0] != "count" or old.get("r10", ("",))[0] != "count":
+                return None
+            cap = cursor[1] + old["r10"][1]
+            if cap > 256:
+                return None
+            new["rcx"] = ("count", cap)
+        elif op == "lea" and a == ["rax", "[rcx+rcx*1]"]:
+            if not cursor or cursor[0] != "count":
+                return None
+            return [(pc, Cursor(cursor[1], "both")) for pc in r.edges]
+
+        guard = 0
+        if (op == "cmp" and dst in ("rcx", "ecx") and cursor and cursor[0] == "count"
+                and a[1] in ("0xe0", "0xf8")):
+            guard = int(a[1], 0)
+        edges = []
+        for i, pc in enumerate(r.edges):
+            values = new.copy()
+            if self.guard and op == "ja" and i == 0:
+                values["rcx"] = ("count", min(cursor[1], self.guard))
+            edges.append((pc, PackedCursor(tuple(sorted(values.items())), guard)))
+        return edges
+
+
 def bounded_outputs(code, entry, regs, parser):
-    todo = [(entry, Cursor() if parser else Streams())]
+    start = Streams()
+    if parser:
+        start = Cursor()
+        if any(r.owner == code[entry].owner and r.op == "vextracti128" and store(r)
+               for r in code.values()):
+            start = PackedCursor()
+    todo = [(entry, start)]
     seen = set()
     while todo:
         pc, state = todo.pop()
