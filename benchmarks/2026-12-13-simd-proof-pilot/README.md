@@ -109,9 +109,10 @@ The AVX2 tests check all 624 forward HI/LO positions after initialization,
 including the runtime GCC layout. The full NTT is compared with a scalar
 loop using integer remainder on 256 unit vectors, four boundary or structured
 inputs and 1,020 fixed-seed samples. Every case runs in place and out of place.
-On AVX2-only builds, the tests also compare the signed outputs after stages
-4, 6 and 7 with a widened scalar Montgomery calculation. The final reduction
-helper is tested separately over all 65,536 signed 16-bit inputs.
+AVX2 and AVX-512 tests compare the signed outputs after stages 4, 6 and 7
+with a widened scalar Montgomery calculation. The AVX-512 suite uses 4,096
+fixtures, including signed noise. Each final reduction helper is tested
+separately over all 65,536 signed 16-bit inputs.
 
 ## What changed after v1.0.7
 
@@ -181,16 +182,17 @@ preserve the scalar residue at every step.
 | 7 | −23,296 | 26,624 |
 
 `Canonicalize.lean` models the signed high multiply by 20159, arithmetic
-shift by ten, low multiply by 3329 and final conditional subtraction.
-It checks all signed 16-bit inputs, including negative multiples that
-leave 3329 before the last subtraction. The theorem `forward_correct`
+shift by ten, low multiply by 3329 and unsigned minimum of the residual
+and its 16-bit difference from 3329. Subtraction wraps for residuals
+below 3329. A residual of 3329 maps to zero. The proof checks all signed
+16-bit inputs, including negative multiples of 3329. The theorem `forward_correct`
 combines this fact with the stage invariant. For every canonical input
 polynomial, each normalized output equals the scalar reference coefficient.
 
 ### In-place execution and buffer bounds
 
-`InPlace.lean` processes eight vectors of 16 pairs in each stage. Each
-vector reads the buffer left by earlier stores. The proof checks which
+`InPlace.lean` models eight vectors of 16 pairs per stage. Each vector
+reads the buffer left by earlier stores. The proof checks which
 vector writes each output in the normal and reversed layouts. Both inputs
 of a pair belong to the same vector, so neither has been overwritten when
 it is read. The induction in `block_invariant` establishes that earlier
@@ -201,12 +203,21 @@ contain the inputs. An invalid read or an ambiguous write yields no value.
 normalization updates. For every input polynomial in [0, 3328] it proves
 that every output exists and equals the scalar model's result.
 
-`BufferSpans.lean` expands the coefficient accesses into byte offsets for
-a live array of 256 two-byte elements. Each stage covers all 512 bytes
-exactly once for reads and once for writes. The contiguous widths are
-32 bytes in the head and normalization loops and 16, 8 and 4 bytes per
-pointer in the three tail layers. If the base address plus 512 is at most
-2^64 in mathematical integers, no address of an accessed byte wraps.
+`ForwardFused.lean` models the product's three final stages in registers.
+For both table orders, `wiring` checks the complete butterfly tree at
+each output, including every root and the order of sums and differences.
+`local_reads` shows that all source indices belong to the same 32-word
+block. Stores to earlier blocks cannot change the inputs of later blocks.
+`correct` connects the register schedule to `forward_correct` for every
+canonical input.
+
+`BufferSpans.lean` expands the staged accesses into byte offsets for a
+live array of 256 two-byte elements. Each stage covers all 512 bytes
+once in each direction. If the base address plus 512 is at most 2^64 in
+mathematical integers, no byte address wraps. The fused tail uses the
+distance-8 input spans (four 16-byte loads per block) and two contiguous
+32-byte output stores per block. The shorter spans in the staged model
+describe logical groups that now stay in registers.
 
 ### C schedules and load/store helpers
 
@@ -219,12 +230,14 @@ reversed 16-lane product layouts and the eight-lane benchmark layout.
 `scripts/check_ntt_tail_addresses.py` reads Clang's syntax trees and
 checks the order of calls to the head, tail and normalization functions.
 It compares 512 head pairs in each product layout and 384 tail pairs in
-each of the three layouts with the corresponding Lean schedules. The
+each of the three layouts with the corresponding Lean schedules. It
+follows coefficient labels through the product shuffles and checks the
+two output stores both with and without the last butterfly layer. The
 normalization loop must load and store the same 16 coefficients per
 iteration. Clang parses both product layouts. The runtime traces below
 exercise GCC and Clang separately.
 
-`scripts/check_ntt_helpers.py` compiles isolated wrappers for five pairs
+`scripts/check_ntt_helpers.py` compiles isolated wrappers for three pairs
 of AVX2 load and store helpers at `-O3`. It tracks a distinct label for
 each byte through the optimized LLVM IR. Each pointer must be accessed
 once at the expected width, and the labels must arrive in lane order.
@@ -233,10 +246,11 @@ cancel in a round trip. The checker rejects unknown operations. Run it
 alone with `python3 -B scripts/check_ntt_helpers.py`.
 
 `scripts/verify_ntt_tail_trace.sh` runs the comparison independently of
-the other proofs. Its instrumented C translation unit tags the 256 inputs,
-identifies the effective scalar root from each actual product, and sends
-distinct sum and difference tags through the store helpers. It resets
-the inputs for each layer. Each compiler checks 384 product pairs and 384
+the other proofs. Its instrumented C translation unit tags the 256 inputs
+and identifies the effective scalar root from each actual product. Even
+address tags survive the product's add and subtract operations by replacing
+the operands with their half-sum and half-difference. The benchmark resets
+the tags after each stage. Each compiler checks 384 product pairs and 384
 benchmark pairs against the Lean trace, including both destination addresses.
 The hooks expand to no operations in ordinary builds.
 
@@ -397,6 +411,7 @@ in a clean directory. It checks 150 theorem declarations for unfinished proofs.
 | `AddressLanes.lean` | M3g. Exact schedules, coverage, distinct operands, rejection of the old L1 mapping and exchanged roots |
 | `Canonicalize.lean` | Signed Barrett residual range and final canonical residue for every 16-bit input |
 | `ForwardNTT.lean` | Seven-stage bounds, exact sums and differences, schedule checks and final equality with the scalar model |
+| `ForwardFused.lean` | Three-stage forward register permutations, block locality and final scalar equality in both AVX2 layouts |
 | `InverseLanes.lean` | Fused 32-word wiring and compiler-specific schedules through level six |
 | `InverseNTT.lean` | Both reduction schedules, signed bounds, final scaled products and equality with the scalar inverse model |
 | `InverseFinish.lean` | Single and double addition, subtraction, message indices and both message addition schedules |

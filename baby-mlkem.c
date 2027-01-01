@@ -2187,20 +2187,6 @@ static int NTT_ROOTS_READY = 0; /* 0 = not started, 1 = initialising, 2 = ready 
 #define MLKEM_INV_MONT_SCALAR_HI_AVX512(level, index) \
   _mm512_set1_epi16(ZETA_MONT_HI_AVX512_SCALAR[ \
       MLKEM_INV_MONT_AVX512_SCALAR_INDEX(level, index)])
-#if defined(__AVX512F__) && defined(__AVX512BW__)
-/* Rebuild 32-lane factors from the 2/4/8 distinct lanes per NTT level. */
-#define MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(level, index) \
-  ((level) == 0 ? 2 * (index) \
-                : (level) == 1 ? 16 + 4 * (index) : 48 + 8 * (index))
-#define MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(level, index) \
-  ntt_expand_tail_mont_i16x32_avx512( \
-      ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT + \
-          MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(level, index), level)
-#define MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(level, index) \
-  ntt_expand_tail_mont_i16x32_avx512( \
-      ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT + \
-          MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(level, index), level)
-#endif
 #else
 #define MLKEM_NTT_TAIL_MONT_LO(level, index) \
   ZETA_NTT_TAIL_MONT_LO[level][index]
@@ -2429,34 +2415,6 @@ static inline __m512i ntt_dup_mont_factor_i16x16_avx512(__m256i factor) {
 }
 #endif
 
-#if defined(__clang__)
-static const __m512i MLKEM_NTT_TAIL_EXPAND_INDEX_L0 = {
-    0x0020002000200020LL, 0x0020002000200020LL,
-    0x0020002000200020LL, 0x0020002000200020LL,
-    0x0021002100210021LL, 0x0021002100210021LL,
-    0x0021002100210021LL, 0x0021002100210021LL};
-static const __m512i MLKEM_NTT_TAIL_EXPAND_INDEX_L1 = {
-    0x0020002000200020LL, 0x0020002000200020LL,
-    0x0021002100210021LL, 0x0021002100210021LL,
-    0x0022002200220022LL, 0x0022002200220022LL,
-    0x0023002300230023LL, 0x0023002300230023LL};
-static const __m512i MLKEM_NTT_TAIL_EXPAND_INDEX_L2 = {
-    0x0020002000200020LL, 0x0021002100210021LL,
-    0x0022002200220022LL, 0x0023002300230023LL,
-    0x0024002400240024LL, 0x0025002500250025LL,
-    0x0026002600260026LL, 0x0027002700270027LL};
-
-static MLKEM_ALWAYS_INLINE __m512i
-ntt_expand_tail_mont_i16x32_avx512(const int16_t *factor, int level) {
-  __m512i index =
-      level == 0 ? MLKEM_NTT_TAIL_EXPAND_INDEX_L0
-                 : level == 1 ? MLKEM_NTT_TAIL_EXPAND_INDEX_L1
-                               : MLKEM_NTT_TAIL_EXPAND_INDEX_L2;
-  return _mm512_permutex2var_epi16(
-      index, index, _mm512_loadu_si512((const void *)factor));
-}
-#endif
-
 static void ntt_canonicalize_signed_avx512(poly256 f) {
   const __m512i q = _mm512_set1_epi16(Q);
   const __m512i barrett = _mm512_set1_epi16(20159);
@@ -2464,11 +2422,8 @@ static void ntt_canonicalize_signed_avx512(poly256 f) {
     __m512i v = _mm512_loadu_si512((const void *)(f + i));
     __m512i quot = _mm512_srai_epi16(_mm512_mulhi_epi16(v, barrett), 10);
     v = _mm512_sub_epi16(v, _mm512_mullo_epi16(quot, q));
-    v = _mm512_add_epi16(v,
-                         _mm512_and_si512(_mm512_srai_epi16(v, 15), q));
-    __m512i reduced = _mm512_sub_epi16(v, q);
-    v = _mm512_add_epi16(
-        reduced, _mm512_and_si512(_mm512_srai_epi16(reduced, 15), q));
+    /* Signed Barrett leaves [0,Q]. Unsigned subtraction wraps for v < Q. */
+    v = _mm512_min_epu16(v, _mm512_sub_epi16(v, q));
     _mm512_storeu_si512((void *)(f + i), v);
   }
 }
@@ -4098,16 +4053,13 @@ static void poly256_sub(const poly256 a, const poly256 b, poly256 out) {
 #if defined(__AVX2__)
 static void ntt_canonicalize_signed_avx2(poly256 f) {
   const __m256i q = MLKEM_AVX2_SET1_Q_I16();
-  const __m256i q_minus_1 = MLKEM_AVX2_SET1_Q_MINUS_1_I16();
   const __m256i barrett = MLKEM_AVX2_SET1_BARRETT_I16();
   for (int i = 0; i < N; i += 16) {
     __m256i v = _mm256_loadu_si256((const __m256i *)(const void *)(f + i));
     __m256i quot = _mm256_srai_epi16(_mm256_mulhi_epi16(v, barrett), 10);
     v = _mm256_sub_epi16(v, _mm256_mullo_epi16(quot, q));
-    /* The seven lazy stages prove -7Q < v < 8Q. Signed Barrett therefore
-       leaves [0,Q], so only the redundant Q representation needs removal. */
-    __m256i ge_q = _mm256_cmpgt_epi16(v, q_minus_1);
-    v = _mm256_sub_epi16(v, _mm256_and_si256(ge_q, q));
+    /* Signed Barrett leaves [0,Q]. Unsigned subtraction wraps for v < Q. */
+    v = _mm256_min_epu16(v, _mm256_sub_epi16(v, q));
     _mm256_storeu_si256((__m256i *)(void *)(f + i), v);
   }
 }
@@ -4136,38 +4088,11 @@ static void ntt_head_mont_lazy_raw_avx2(poly256 f) {
 }
 #endif
 
-static inline __m256i load_i16x4_quad_avx2(const int16_t *a0,
-                                            const int16_t *a1,
-                                            const int16_t *a2,
-                                            const int16_t *a3) {
-  __m256i v = _mm256_castsi128_si256(load_i16x4_pair(a0, a1));
-  return _mm256_inserti128_si256(v, load_i16x4_pair(a2, a3), 1);
-}
-
-static inline void store_i16x4_quad_avx2(int16_t *a0, int16_t *a1,
-                                          int16_t *a2, int16_t *a3,
-                                          __m256i v) {
-  store_i16x4_pair(a0, a1, _mm256_castsi256_si128(v));
-  store_i16x4_pair(a2, a3, _mm256_extracti128_si256(v, 1));
-}
-
-static inline __m256i load_i16x2_oct_avx2(
-    const int16_t *a0, const int16_t *a1, const int16_t *a2,
-    const int16_t *a3, const int16_t *a4, const int16_t *a5,
-    const int16_t *a6, const int16_t *a7) {
-  __m256i v = _mm256_castsi128_si256(load_i16x2_quad(a0, a1, a2, a3));
-  return _mm256_inserti128_si256(v, load_i16x2_quad(a4, a5, a6, a7), 1);
-}
-
-static inline void store_i16x2_oct_avx2(
-    int16_t *a0, int16_t *a1, int16_t *a2, int16_t *a3, int16_t *a4,
-    int16_t *a5, int16_t *a6, int16_t *a7, __m256i v) {
-  store_i16x2_quad(a0, a1, a2, a3, _mm256_castsi256_si128(v));
-  store_i16x2_quad(a4, a5, a6, a7, _mm256_extracti128_si256(v, 1));
-}
-
 #if !(defined(__clang__) && defined(__AVX512F__) && defined(__AVX512BW__))
-static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
+/* Each 32-word block is independent for distances 8, 4 and 2. Keep the
+ * two halves live across levels. The shared inverse tables enumerate
+ * groups in reverse order, but words within a group stay in order. */
+static void ntt_tail_mont_lazy_raw_avx2(poly256 f, int finish_l1) {
   for (int start = 0, i = 0; start < N; start += 32, i++) {
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
     __m256i a = load_i16x8_pair(f + start + 16, f + start);
@@ -4177,99 +4102,139 @@ static void ntt_tail_before_l1_mont_lazy_raw_avx2(poly256 f) {
     __m256i b = load_i16x8_pair(f + start + 8, f + start + 24);
 #endif
     __m256i t = ntt_mont_mul_precomp_i16x16(
-        b, MLKEM_NTT_TAIL_MONT_LO(0, i),
-        MLKEM_NTT_TAIL_MONT_HI(0, i));
+        b, MLKEM_NTT_TAIL_MONT_LO(0, i), MLKEM_NTT_TAIL_MONT_HI(0, i));
     MLKEM_NTT_TRACE_LANES(&a, b, &t);
-#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
-    store_i16x8_pair(f + start + 16, f + start, _mm256_add_epi16(a, t));
-    store_i16x8_pair(f + start + 24, f + start + 8,
-                     _mm256_sub_epi16(a, t));
-#else
-    store_i16x8_pair(f + start, f + start + 16, _mm256_add_epi16(a, t));
-    store_i16x8_pair(f + start + 8, f + start + 24,
-                     _mm256_sub_epi16(a, t));
-#endif
-  }
-  MLKEM_NTT_TRACE_STORES(f);
+    __m256i sum = _mm256_add_epi16(a, t);
+    __m256i diff = _mm256_sub_epi16(a, t);
 
-  for (int start = 0, i = 0; start < N; start += 32, i++) {
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
-    __m256i a = load_i16x4_quad_avx2(
-        f + start + 24, f + start + 16, f + start + 8, f + start);
-    __m256i b = load_i16x4_quad_avx2(f + start + 28, f + start + 20,
-                                     f + start + 12, f + start + 4);
+    a = _mm256_unpacklo_epi64(diff, sum);
+    b = _mm256_unpackhi_epi64(diff, sum);
 #else
-    __m256i a = load_i16x4_quad_avx2(
-        f + start, f + start + 8, f + start + 16, f + start + 24);
-    __m256i b = load_i16x4_quad_avx2(f + start + 4, f + start + 12,
-                                     f + start + 20, f + start + 28);
+    a = _mm256_unpacklo_epi64(sum, diff);
+    b = _mm256_unpackhi_epi64(sum, diff);
 #endif
-    __m256i t = ntt_mont_mul_precomp_i16x16(
-        b, MLKEM_NTT_TAIL_MONT_LO(1, i),
-        MLKEM_NTT_TAIL_MONT_HI(1, i));
+    t = ntt_mont_mul_precomp_i16x16(
+        b, MLKEM_NTT_TAIL_MONT_LO(1, i), MLKEM_NTT_TAIL_MONT_HI(1, i));
     MLKEM_NTT_TRACE_LANES(&a, b, &t);
-#if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
-    store_i16x4_quad_avx2(f + start + 24, f + start + 16, f + start + 8,
-                          f + start, _mm256_add_epi16(a, t));
-    store_i16x4_quad_avx2(f + start + 28, f + start + 20, f + start + 12,
-                          f + start + 4, _mm256_sub_epi16(a, t));
-#else
-    store_i16x4_quad_avx2(f + start, f + start + 8, f + start + 16,
-                          f + start + 24, _mm256_add_epi16(a, t));
-    store_i16x4_quad_avx2(f + start + 4, f + start + 12, f + start + 20,
-                          f + start + 28, _mm256_sub_epi16(a, t));
-#endif
-  }
-  MLKEM_NTT_TRACE_STORES(f);
-}
+    sum = _mm256_add_epi16(a, t);
+    diff = _mm256_sub_epi16(a, t);
 
-static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
-  ntt_tail_before_l1_mont_lazy_raw_avx2(f);
-  for (int start = 0, i = 0; start < N; start += 32, i++) {
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
-    __m256i a = load_i16x2_oct_avx2(
-        f + start + 28, f + start + 24, f + start + 20, f + start + 16,
-        f + start + 12, f + start + 8, f + start + 4, f + start);
-    __m256i b = load_i16x2_oct_avx2(
-        f + start + 30, f + start + 26, f + start + 22, f + start + 18,
-        f + start + 14, f + start + 10, f + start + 6, f + start + 2);
+    __m256i lo = _mm256_unpacklo_epi64(diff, sum);
+    __m256i hi = _mm256_unpackhi_epi64(diff, sum);
 #else
-    __m256i a = load_i16x2_oct_avx2(
-        f + start, f + start + 4, f + start + 8, f + start + 12,
-        f + start + 16, f + start + 20, f + start + 24, f + start + 28);
-    __m256i b = load_i16x2_oct_avx2(
-        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
-        f + start + 18, f + start + 22, f + start + 26, f + start + 30);
+    __m256i lo = _mm256_unpacklo_epi64(sum, diff);
+    __m256i hi = _mm256_unpackhi_epi64(sum, diff);
 #endif
-    __m256i t = ntt_mont_mul_precomp_i16x16(
-        b, MLKEM_NTT_TAIL_MONT_LO(2, i),
-        MLKEM_NTT_TAIL_MONT_HI(2, i));
-    MLKEM_NTT_TRACE_LANES(&a, b, &t);
+    if (finish_l1) {
+      /* Gather alternate 32-bit pairs within each 128-bit half. */
+      a = _mm256_castps_si256(_mm256_shuffle_ps(
+          _mm256_castsi256_ps(lo), _mm256_castsi256_ps(hi), 0x88));
+      b = _mm256_castps_si256(_mm256_shuffle_ps(
+          _mm256_castsi256_ps(lo), _mm256_castsi256_ps(hi), 0xdd));
+      t = ntt_mont_mul_precomp_i16x16(
+          b, MLKEM_NTT_TAIL_MONT_LO(2, i), MLKEM_NTT_TAIL_MONT_HI(2, i));
+      MLKEM_NTT_TRACE_LANES(&a, b, &t);
+      sum = _mm256_add_epi16(a, t);
+      diff = _mm256_sub_epi16(a, t);
+      lo = _mm256_unpacklo_epi32(sum, diff);
+      hi = _mm256_unpackhi_epi32(sum, diff);
+    }
 #if defined(MLKEM_AVX2_REUSE_INV_FORWARD_TAIL)
-    store_i16x2_oct_avx2(
-        f + start + 28, f + start + 24, f + start + 20, f + start + 16,
-        f + start + 12, f + start + 8, f + start + 4, f + start,
-        _mm256_add_epi16(a, t));
-    store_i16x2_oct_avx2(
-        f + start + 30, f + start + 26, f + start + 22, f + start + 18,
-        f + start + 14, f + start + 10, f + start + 6, f + start + 2,
-        _mm256_sub_epi16(a, t));
+    /* Undo the reversed 4-word groups, then the reversed 8-word groups. */
+    lo = _mm256_shuffle_epi32(lo, 0x4e);
+    hi = _mm256_shuffle_epi32(hi, 0x4e);
+    __m256i x = _mm256_permute2x128_si256(hi, lo, 0x31);
+    __m256i y = _mm256_permute2x128_si256(hi, lo, 0x20);
 #else
-    store_i16x2_oct_avx2(
-        f + start, f + start + 4, f + start + 8, f + start + 12,
-        f + start + 16, f + start + 20, f + start + 24, f + start + 28,
-        _mm256_add_epi16(a, t));
-    store_i16x2_oct_avx2(
-        f + start + 2, f + start + 6, f + start + 10, f + start + 14,
-        f + start + 18, f + start + 22, f + start + 26, f + start + 30,
-        _mm256_sub_epi16(a, t));
+    __m256i x = _mm256_permute2x128_si256(lo, hi, 0x20);
+    __m256i y = _mm256_permute2x128_si256(lo, hi, 0x31);
 #endif
+    _mm256_storeu_si256((__m256i *)(void *)(f + start), x);
+    _mm256_storeu_si256((__m256i *)(void *)(f + start + 16), y);
   }
   MLKEM_NTT_TRACE_STORES(f);
 }
 #endif
 
 #if defined(__AVX512F__) && defined(__AVX512BW__)
+#if defined(__clang__)
+/* Each 64-word block needs 4, 8 or 16 distinct roots. The last 32-word
+ * load begins at offset 96 of the padded 136-word compact table. */
+static MLKEM_ALWAYS_INLINE __m512i ntt_tail_factors_avx512(
+    const int16_t *table, int level, int block) {
+  const __m512i pairs = _mm512_setr_epi32(
+      0x00000000, 0x00010001, 0x00020002, 0x00030003,
+      0x00040004, 0x00050005, 0x00060006, 0x00070007,
+      0x00080008, 0x00090009, 0x000a000a, 0x000b000b,
+      0x000c000c, 0x000d000d, 0x000e000e, 0x000f000f);
+  __m512i index = _mm512_srli_epi16(pairs, 2 - level);
+  int offset = level == 0 ? 4 * block
+             : level == 1 ? 16 + 8 * block : 48 + 16 * block;
+  return _mm512_permutexvar_epi16(index, _mm512_loadu_si512(table + offset));
+}
+
+static MLKEM_ALWAYS_INLINE __m512i ntt_tail_product_avx512(
+    __m512i b, int level, int block) {
+  return ntt_mont_mul_precomp_i16x32_avx512(
+      b, ntt_tail_factors_avx512(ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT,
+                                 level, block),
+      ntt_tail_factors_avx512(ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT,
+                                 level, block));
+}
+
+/* One lane per butterfly. The two outputs share their Montgomery product.
+ * The fused product can also stop after the length-4 butterflies. */
+static MLKEM_ALWAYS_INLINE void ntt_tail_block64_avx512(
+    int16_t *f, int block, int finish_l1) {
+  __m512i x = _mm512_loadu_si512(f);
+  __m512i y = _mm512_loadu_si512(f + 32);
+  __m512i a = _mm512_shuffle_i64x2(x, y, 0x88);
+  __m512i b = _mm512_shuffle_i64x2(x, y, 0xdd);
+  __m512i t = ntt_tail_product_avx512(b, 0, block);
+  __m512i sum = _mm512_add_epi16(a, t);
+  __m512i diff = _mm512_sub_epi16(a, t);
+
+  a = _mm512_unpacklo_epi64(sum, diff);
+  b = _mm512_unpackhi_epi64(sum, diff);
+  t = ntt_tail_product_avx512(b, 1, block);
+  sum = _mm512_add_epi16(a, t);
+  diff = _mm512_sub_epi16(a, t);
+
+  if (finish_l1) {
+    a = _mm512_permutex2var_epi32(sum, _mm512_setr_epi32(
+        0, 16, 2, 18, 4, 20, 6, 22, 8, 24, 10, 26, 12, 28, 14, 30), diff);
+    b = _mm512_permutex2var_epi32(sum, _mm512_setr_epi32(
+        1, 17, 3, 19, 5, 21, 7, 23, 9, 25, 11, 27, 13, 29, 15, 31), diff);
+    t = ntt_tail_product_avx512(b, 2, block);
+    sum = _mm512_add_epi16(a, t);
+    diff = _mm512_sub_epi16(a, t);
+    x = _mm512_permutex2var_epi32(sum, _mm512_setr_epi32(
+        0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23), diff);
+    y = _mm512_permutex2var_epi32(sum, _mm512_setr_epi32(
+        8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31), diff);
+  } else {
+    x = _mm512_permutex2var_epi64(sum,
+        _mm512_setr_epi64(0, 8, 1, 9, 2, 10, 3, 11), diff);
+    y = _mm512_permutex2var_epi64(sum,
+        _mm512_setr_epi64(4, 12, 5, 13, 6, 14, 7, 15), diff);
+  }
+  _mm512_storeu_si512(f, x);
+  _mm512_storeu_si512(f + 32, y);
+}
+
+static MLKEM_ALWAYS_INLINE void ntt_tail_mont_lazy_raw_avx512(poly256 f) {
+  for (int block = 0; block < N / 64; block++)
+    ntt_tail_block64_avx512(f + 64 * block, block, 1);
+}
+
+static MLKEM_NOINLINE __attribute__((minsize)) void
+ntt_tail_before_l1_mont_lazy_raw_avx512(poly256 f) {
+  for (int block = 0; block < N / 64; block++)
+    ntt_tail_block64_avx512(f + 64 * block, block, 0);
+}
+#else
 static inline __m512i ntt_forward_level_i16x32_avx512(
     __m512i x, __m512i partner, __m512i zeta_lo, __m512i zeta_hi,
     __mmask32 diff_mask) {
@@ -4281,147 +4246,31 @@ static inline __m512i ntt_forward_level_i16x32_avx512(
   return _mm512_mask_mov_epi16(sum, diff_mask, diff);
 }
 
-static MLKEM_ALWAYS_INLINE void
-ntt_tail_mont_lazy_raw_avx512_impl(poly256 f, int shared_table) {
+static void ntt_tail_mont_lazy_raw_avx512(poly256 f) {
   const __m512i swap_qword_pairs =
       _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
   const __m512i swap_qword_quads =
       _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
-#if defined(__clang__)
-  (void)shared_table;
-#endif
-
-#if defined(__clang__)
-#define MLKEM_NTT_TAIL_MONT_LO_SELECT(level, index) \
-  MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(level, index)
-#define MLKEM_NTT_TAIL_MONT_HI_SELECT(level, index) \
-  MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(level, index)
-#else
-  (void)shared_table;
-#define MLKEM_NTT_TAIL_MONT_LO_SELECT(level, index) \
-  ZETA_NTT_TAIL_MONT_LO_AVX512[level][index]
-#define MLKEM_NTT_TAIL_MONT_HI_SELECT(level, index) \
-  ZETA_NTT_TAIL_MONT_HI_AVX512[level][index]
-#endif
-
   /* Merge l3 through l1 while each contiguous 32-coefficient block is live. */
   for (int block = 0; block < 8; block++) {
     __m512i x = _mm512_loadu_si512((const void *)(f + 32 * block));
     __m512i partner = _mm512_permutexvar_epi64(swap_qword_quads, x);
     x = ntt_forward_level_i16x32_avx512(
-        x, partner, MLKEM_NTT_TAIL_MONT_LO_SELECT(0, block),
-        MLKEM_NTT_TAIL_MONT_HI_SELECT(0, block),
+        x, partner, ZETA_NTT_TAIL_MONT_LO_AVX512[0][block],
+        ZETA_NTT_TAIL_MONT_HI_AVX512[0][block],
         (__mmask32)0xff00ff00u);
 
     partner = _mm512_permutexvar_epi64(swap_qword_pairs, x);
     x = ntt_forward_level_i16x32_avx512(
-        x, partner, MLKEM_NTT_TAIL_MONT_LO_SELECT(1, block),
-        MLKEM_NTT_TAIL_MONT_HI_SELECT(1, block),
+        x, partner, ZETA_NTT_TAIL_MONT_LO_AVX512[1][block],
+        ZETA_NTT_TAIL_MONT_HI_AVX512[1][block],
         (__mmask32)0xf0f0f0f0u);
 
     partner = _mm512_rol_epi64(x, 32);
     x = ntt_forward_level_i16x32_avx512(
-        x, partner, MLKEM_NTT_TAIL_MONT_LO_SELECT(2, block),
-        MLKEM_NTT_TAIL_MONT_HI_SELECT(2, block),
+        x, partner, ZETA_NTT_TAIL_MONT_LO_AVX512[2][block],
+        ZETA_NTT_TAIL_MONT_HI_AVX512[2][block],
         (__mmask32)0xccccccccu);
-    _mm512_storeu_si512((void *)(f + 32 * block), x);
-  }
-
-#undef MLKEM_NTT_TAIL_MONT_LO_SELECT
-#undef MLKEM_NTT_TAIL_MONT_HI_SELECT
-}
-
-#if defined(__clang__)
-/* Keygen transforms shat and ehat in pairs; expand each zeta pair once. */
-static MLKEM_NOINLINE __attribute__((minsize)) void
-ntt_tail_mont_lazy_raw_avx512_pair(poly256 f0, poly256 f1) {
-  const __m512i swap_qword_pairs =
-      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
-  const __m512i swap_qword_quads =
-      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
-
-#pragma clang loop unroll_count(2)
-  for (int block = 0; block < 8; block++) {
-    __m512i lo0 = ntt_expand_tail_mont_i16x32_avx512(
-        ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT +
-            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(0, block), 0);
-    __m512i hi0 = ntt_expand_tail_mont_i16x32_avx512(
-        ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT +
-            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(0, block), 0);
-    __m512i lo1 = ntt_expand_tail_mont_i16x32_avx512(
-        ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT +
-            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(1, block), 1);
-    __m512i hi1 = ntt_expand_tail_mont_i16x32_avx512(
-        ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT +
-            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(1, block), 1);
-    __m512i lo2 = ntt_expand_tail_mont_i16x32_avx512(
-        ZETA_NTT_TAIL_MONT_LO_AVX512_COMPACT +
-            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(2, block), 2);
-    __m512i hi2 = ntt_expand_tail_mont_i16x32_avx512(
-        ZETA_NTT_TAIL_MONT_HI_AVX512_COMPACT +
-            MLKEM_NTT_TAIL_MONT_COMPACT_OFFSET(2, block), 2);
-    __m512i x0 = _mm512_loadu_si512((const void *)(f0 + 32 * block));
-    __m512i x1 = _mm512_loadu_si512((const void *)(f1 + 32 * block));
-
-    x0 = ntt_forward_level_i16x32_avx512(
-        x0, _mm512_permutexvar_epi64(swap_qword_quads, x0), lo0, hi0,
-        (__mmask32)0xff00ff00u);
-    x1 = ntt_forward_level_i16x32_avx512(
-        x1, _mm512_permutexvar_epi64(swap_qword_quads, x1), lo0, hi0,
-        (__mmask32)0xff00ff00u);
-    x0 = ntt_forward_level_i16x32_avx512(
-        x0, _mm512_permutexvar_epi64(swap_qword_pairs, x0), lo1, hi1,
-        (__mmask32)0xf0f0f0f0u);
-    x1 = ntt_forward_level_i16x32_avx512(
-        x1, _mm512_permutexvar_epi64(swap_qword_pairs, x1), lo1, hi1,
-        (__mmask32)0xf0f0f0f0u);
-    x0 = ntt_forward_level_i16x32_avx512(
-        x0, _mm512_rol_epi64(x0, 32), lo2, hi2, (__mmask32)0xccccccccu);
-    x1 = ntt_forward_level_i16x32_avx512(
-        x1, _mm512_rol_epi64(x1, 32), lo2, hi2, (__mmask32)0xccccccccu);
-    _mm512_storeu_si512((void *)(f0 + 32 * block), x0);
-    _mm512_storeu_si512((void *)(f1 + 32 * block), x1);
-  }
-}
-#endif
-
-static void ntt_tail_mont_lazy_raw_avx512(poly256 f) {
-  ntt_tail_mont_lazy_raw_avx512_impl(f, 0);
-}
-
-/* The AVX2-named entry point remains available to the cross-check tests. */
-#if defined(__clang__)
-static void ntt_tail_mont_lazy_raw_avx2(poly256 f) {
-  ntt_tail_mont_lazy_raw_avx512(f);
-}
-#endif
-
-#if defined(__clang__)
-/* Keep Clang native's final-l1 preparation on the wide path; GCC and AVX2-only
- * targets continue using the established two-stage layout below. */
-static MLKEM_NOINLINE __attribute__((minsize)) void
-ntt_tail_before_l1_mont_lazy_raw_avx512(poly256 f) {
-  const __m512i swap_qword_pairs =
-      _mm512_setr_epi64(1, 0, 3, 2, 5, 4, 7, 6);
-  const __m512i swap_qword_quads =
-      _mm512_setr_epi64(2, 3, 0, 1, 6, 7, 4, 5);
-
-#pragma clang loop unroll_count(3)
-  for (int block = 0; block < 8; block++) {
-    __m512i x = _mm512_loadu_si512((const void *)(f + 32 * block));
-    __m512i partner = _mm512_permutexvar_epi64(swap_qword_quads, x);
-    x = ntt_forward_level_i16x32_avx512(
-        x, partner,
-        MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(0, block),
-        MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(0, block),
-        (__mmask32)0xff00ff00u);
-
-    partner = _mm512_permutexvar_epi64(swap_qword_pairs, x);
-    x = ntt_forward_level_i16x32_avx512(
-        x, partner,
-        MLKEM_NTT_TAIL_MONT_LO_SHARED_AVX512(1, block),
-        MLKEM_NTT_TAIL_MONT_HI_SHARED_AVX512(1, block),
-        (__mmask32)0xf0f0f0f0u);
     _mm512_storeu_si512((void *)(f + 32 * block), x);
   }
 }
@@ -4436,7 +4285,7 @@ static void ntt_mont_lazy_avx2(poly256 f) {
   ntt_canonicalize_signed_avx512(f);
 #else
   ntt_head_mont_lazy_raw_avx2(f);
-  ntt_tail_mont_lazy_raw_avx2(f);
+  ntt_tail_mont_lazy_raw_avx2(f, 1);
   ntt_canonicalize_signed_avx2(f);
 #endif
 }
@@ -5601,7 +5450,7 @@ ntt_before_final_l1_avx512(poly256 f) {
 #if defined(__clang__)
   ntt_tail_before_l1_mont_lazy_raw_avx512(f);
 #else
-  ntt_tail_before_l1_mont_lazy_raw_avx2(f);
+  ntt_tail_mont_lazy_raw_avx2(f, 0);
 #endif
   ntt_canonicalize_signed_avx512(f);
 }
@@ -5647,7 +5496,7 @@ ntt3_full_mont_lazy_raw_shared_clang_avx512(poly256 f[K]) {
 #pragma clang loop unroll(disable)
   for (int i = 0; i < K; i++) {
     ntt_head_mont_lazy_raw_avx512(f[i]);
-    ntt_tail_mont_lazy_raw_avx512_impl(f[i], 1);
+    ntt_tail_mont_lazy_raw_avx512(f[i]);
   }
 }
 
@@ -5656,7 +5505,8 @@ keygen_ntt6_mixed_shared_clang_avx512(poly256 shat[K], poly256 ehat[K]) {
   for (int row = 0; row < K; row++) {
     ntt_head_mont_lazy_raw_avx512(shat[row]);
     ntt_head_mont_lazy_raw_avx512(ehat[row]);
-    ntt_tail_mont_lazy_raw_avx512_pair(shat[row], ehat[row]);
+    ntt_tail_mont_lazy_raw_avx512(shat[row]);
+    ntt_tail_mont_lazy_raw_avx512(ehat[row]);
     ntt_canonicalize_signed_avx512(ehat[row]);
   }
 }
@@ -8772,11 +8622,11 @@ static void sample_matrix(const uint8_t *seed, poly256 out[K][K]) {
  * =============================================================================
  */
 #if defined(__AVX2__)
-static inline void store_i8x12(uint8_t *out, __m128i v) {
-  _mm_storel_epi64((__m128i *)(void *)out, v);
-  _mm_storeu_si32((void *)(out + 8), _mm_srli_si128(v, 8));
-}
-
+/* On GCC keep the encoder out of keygen so the matrix seed pointer stays
+ * in a register across the digest and cleanup calls. */
+#if defined(__GNUC__) && !defined(__clang__)
+MLKEM_NOINLINE
+#endif
 static void byte_encode_d12_avx2(const poly256 f, uint8_t *out) {
 #if defined(__AVX512F__) && defined(__AVX512BW__)
   const __m256i mask = _mm256_set1_epi16(0x0fff);
@@ -8796,8 +8646,11 @@ static void byte_encode_d12_avx2(const poly256 f, uint8_t *out) {
     __m256i words = _mm256_madd_epi16(v, pack);
     __m256i bytes = _mm256_shuffle_epi8(words, shuf);
     uint8_t *p = out + (size_t)(i / 16) * 24;
-    store_i8x12(p, _mm256_castsi256_si128(bytes));
-    store_i8x12(p + 12, _mm256_extracti128_si256(bytes, 1));
+    /* Join the two 12-byte halves and store exactly 24 bytes. */
+    bytes = _mm256_permutevar8x32_epi32(
+        bytes, _mm256_setr_epi32(0, 1, 2, 4, 5, 6, 0, 0));
+    _mm_storeu_si128((__m128i *)(void *)p, _mm256_castsi256_si128(bytes));
+    _mm_storeu_si64(p + 16, _mm256_extracti128_si256(bytes, 1));
   }
 }
 #endif

@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRY = "ntt_mont_lazy_avx2"
 FINAL = "ntt_canonicalize_signed_avx2"
 HEAD = "ntt_head_mont_lazy_raw_avx2"
-BEFORE = "ntt_tail_before_l1_mont_lazy_raw_avx2"
 LAST = "ntt_tail_mont_lazy_raw_avx2"
 BENCH = "ntt_tail_avx2"
 BASE = ("+", "f", "start")
@@ -36,7 +35,7 @@ def functions(path, symbol=None):
     if path != "normal":
         flags += ["-DMLKEM_AVX2_EXTERNAL_INV_MONT", "-DMLKEM_AVX2_EXTERNAL_SHARED_CONSTANTS"]
     source = "bench_ntt.c" if path == "benchmark" else "baby_mlkem_api.c"
-    names = [BENCH] if path == "benchmark" else [BEFORE, LAST]
+    names = [BENCH] if path == "benchmark" else [LAST]
     if symbol:
         names = [symbol]
     pattern = symbol or "ntt_tail_"
@@ -51,7 +50,9 @@ def functions(path, symbol=None):
         name = node.get("name")
         if name in names:
             require(node["kind"] == "FunctionDecl" and name not in result, f"ambiguous {name}")
-            arg, body = node["inner"]
+            arg, *extra, body = node["inner"]
+            require([(p["name"], p["type"]["qualType"]) for p in extra] ==
+                    ([("finish_l1", "int")] if name == LAST else []), f"bad parameters of {name}")
             require(arg["name"] == "f" and arg["type"]["qualType"] == "int16_t *"
                     and body["kind"] == "CompoundStmt", f"unexpected signature of {name}")
             result[name] = body
@@ -66,11 +67,14 @@ def syntax(node):
     k = node["kind"]
     children = tuple(map(syntax, node.get("inner", [])))
     if k == "ParenExpr" or (k == "ImplicitCastExpr" and node["castKind"] in
-                            ("NoOp", "LValueToRValue", "FunctionToPointerDecay", "ArrayToPointerDecay")):
+                            ("NoOp", "BuiltinFnToFnPtr", "LValueToRValue", "FunctionToPointerDecay", "ArrayToPointerDecay")):
         child, = children
         return child
     if k == "ImplicitCastExpr" and node["castKind"] == "IntegralCast":
         return ("cast", node["type"]["qualType"], *children)
+    if k == "CStyleCastExpr" and node["castKind"] == "NoOp":
+        child, = children
+        return child
     if k == "IntegerLiteral":
         return int(node["value"])
     if k == "DeclRefExpr":
@@ -87,7 +91,7 @@ def syntax(node):
         return None  # disabled trace hook
     if k == "CompoundStmt":
         return tuple(c for c in children if c is not None)
-    if k in ("DeclStmt", "CallExpr", "ForStmt", "ArraySubscriptExpr", "ConditionalOperator"):
+    if k in ("DeclStmt", "CallExpr", "ForStmt", "IfStmt", "ArraySubscriptExpr", "ConditionalOperator"):
         return (k, *children)
     raise ValueError(f"unsupported AST node {k}")
 
@@ -116,50 +120,134 @@ def factor(path, level, part):
             ("ArraySubscriptExpr", ("ArraySubscriptExpr", table + "_L12", ("-", level, 1)), "i"))
 
 
-def addresses(loop, path, layer, width):
+def benchmark_addresses(loop, layer, width):
     require(loop[:-1] == ("ForStmt", ("DeclStmt", ("start", "int", 0), ("i", "int", 0)),
                           None, ("<", "start", 256), (",", ("+=", "start", 2 * width), ("++", "i"))),
             "unexpected loop bound, initializer or stride")
     groups = width // (1 << layer)
-    if path == "benchmark":
-        helper = {3: "8", 2: "4x2", 1: "2x4_lazy"}[layer]
-        call, = loop[-1]
-        *args, table = arguments(call, f"ntt_butterfly{helper}_avx2", 2 * groups + 1)
-        require(table == ("ArraySubscriptExpr", f"ZETA_NTT_TAIL_L{layer}", "i"), "bad table")
-        # The benchmark helpers update each (a,b) argument pair in place.
-        return (args[::2], args[1::2]) * 2
+    helper = {3: "8", 2: "4x2", 1: "2x4_lazy"}[layer]
+    call, = loop[-1]
+    *args, table = arguments(call, f"ntt_butterfly{helper}_avx2", 2 * groups + 1)
+    require(table == ("ArraySubscriptExpr", f"ZETA_NTT_TAIL_L{layer}", "i"), "bad table")
+    # The benchmark helpers update each (a,b) argument pair in place.
+    return (args[::2], args[1::2]) * 2
 
-    helper = {3: "i16x8_pair", 2: "i16x4_quad_avx2", 1: "i16x2_oct_avx2"}[layer]
-    vectors = []
-    for name, decl in zip("abt", loop[-1]):
-        require(decl[0] == "DeclStmt" and len(decl) == 2 and decl[1][:2] == (name, "__m256i"),
-                f"unexpected declaration for {name}")
-        vectors.append(decl[1][2])
-    a, b, t = vectors
-    require(arguments(t, "ntt_mont_mul_precomp_i16x16", 3) ==
-            ("b", factor(path, 3 - layer, "LO"), factor(path, 3 - layer, "HI")), "bad factors")
-    spans = [arguments(call, "load_" + helper, groups) for call in (a, b)]
-    store_a, store_b = loop[-1][3:]
-    for op, call in (("add", store_a), ("sub", store_b)):
-        *args, value = arguments(call, "store_" + helper, groups + 1)
-        require(value == ("CallExpr", f"_mm256_{op}_epi16", "a", "t"), f"bad {op} store")
-        spans.append(args)
-    return spans
+
+def check_fused(path, body, expected):
+    """Follow each logical coefficient through the actual intrinsic arguments.
+
+    A label (layer, address) identifies the next reader of a value. The
+    physical stores must return all 32 labels to their original addresses.
+    """
+    loop, = syntax(body)
+    require(loop[:-1] == ("ForStmt", ("DeclStmt", ("start", "int", 0), ("i", "int", 0)),
+                          None, ("<", "start", 256), (",", ("+=", "start", 32), ("++", "i"))),
+            "bad fused loop")
+    require(sum(stmt[0] == "IfStmt" for stmt in loop[-1]) == 1, "expected one final guard")
+    for block in range(8):
+        for finish in (False, True):
+            check_block(path, block, loop[-1], finish, expected)
+
+
+def check_block(path, block, statements, finish, expected):
+    start = 32 * block
+    regs, stores = {}, {}
+    layer = 3
+
+    def vector(expr):
+        if isinstance(expr, str):
+            return regs[expr]
+        if expr[:1] == ("cast",) and expr[1] in ("__m256i", "__m256", "__v8si", "__v8sf"):
+            return vector(expr[2])
+        require(expr[0] == "CallExpr", f"bad vector {expr}")
+        name, *args = expr[1:]
+        if name == "load_i16x8_pair":
+            require(len(args) == 2 and layer == 3, "bad initial load")
+            return [(3, start + offset(p) + j) for p in args for j in range(8)]
+        if name == "ntt_mont_mul_precomp_i16x16":
+            b, lo, hi = args
+            require((lo, hi) == tuple(factor(path, 3 - layer, part) for part in ("LO", "HI")),
+                    "wrong fused factor")
+            return [("product", lane, tag) for lane, tag in enumerate(vector(b))]
+        if name in ("_mm256_add_epi16", "_mm256_sub_epi16"):
+            a, t = map(vector, args)
+            dest = 2 if name == "_mm256_add_epi16" else 3
+            result = []
+            for lane in range(16):
+                row = expected[path, layer, block, lane]
+                require(a[lane] == (layer, row[0]) and
+                        t[lane] == ("product", lane, (layer, row[1])),
+                        f"wrong {path} operands at {layer}/{block}/{lane}")
+                result.append((layer - 1, row[dest]))
+            return result
+        if name in ("_mm256_castsi256_ps", "_mm256_castps_si256"):
+            arg, = args
+            return vector(arg)
+        if name in ("_mm256_unpacklo_epi32", "_mm256_unpackhi_epi32",
+                    "_mm256_unpacklo_epi64", "_mm256_unpackhi_epi64"):
+            x, y = map(vector, args)
+            width = 2 if name.endswith("32") else 4
+            first = 4 if "unpackhi" in name else 0
+            return [v[base + pos + j] for base in (0, 8) for pos in range(first, first + 4, width)
+                    for v in (x, y) for j in range(width)]
+        if name in ("__builtin_ia32_shufps256", "__builtin_ia32_pshufd256"):
+            *vectors, imm = args
+            if name.endswith("pshufd256"):
+                x, = map(vector, vectors)
+                y = x
+            else:
+                x, y = map(vector, vectors)
+            return [(x if j < 2 else y)[base + 2 * ((imm >> (2 * j)) & 3) + k]
+                    for base in (0, 8) for j in range(4) for k in range(2)]
+        if name == "__builtin_ia32_permti256":
+            x, y, imm = args
+            require(not imm & 0x88, "zeroed output half")
+            lanes = vector(x) + vector(y)
+            return [lanes[8 * ((imm >> shift) & 3) + j] for shift in (0, 4) for j in range(8)]
+        raise ValueError(f"unsupported vector op {name}")
+
+    for stmt in statements:
+        if stmt[0] == "IfStmt":
+            require(stmt[1] == "finish_l1" and len(stmt) == 3 and layer == 1, "bad final guard")
+            group = stmt[2] if finish else ()
+        else:
+            group = (stmt,)
+        for item in group:
+            if item[0] == "CallExpr":
+                ptr, value = arguments(item, "_mm256_storeu_si256", 2)
+                require(ptr[:2] == ("cast", "__m256i *") and ptr[2][:2] == ("cast", "void *"),
+                        "bad output pointer")
+                pos = offset(ptr[2][2])
+                require(pos in (0, 16) and pos not in stores and layer == int(not finish),
+                        "bad or premature output store")
+                stores[pos] = vector(value)
+                continue
+            if item[0] == "DeclStmt":
+                _, (reg, ty, expr) = item
+                require(ty == "__m256i" and reg not in regs, "unexpected vector declaration")
+            else:
+                op, reg, expr = item
+                require(op == "=" and reg in regs, "unexpected register update")
+            require(not stores, "register update after store")
+            regs[reg] = vector(expr)
+            if reg == "diff":
+                require(expr == ("CallExpr", "_mm256_sub_epi16", "a", "t"),
+                        "expected difference to complete a layer")
+                layer -= 1
+    require(stores[0] + stores[16] == [(int(not finish), start + i) for i in range(32)],
+            "wrong final coefficient order")
 
 
 def check(path, bodies, expected):
-    if path == "benchmark":
-        *loops, final = syntax(bodies[BENCH])
-        require(final == ("CallExpr", "ntt_reduce_once_avx2", "f"), "bad final reduction")
-        width = 8
-    else:
-        first, last = syntax(bodies[LAST])
-        require(first == ("CallExpr", BEFORE, "f"), "bad tail entry")
-        loops = (*syntax(bodies[BEFORE]), last)
-        width = 16
+    if path != "benchmark":
+        check_fused(path, bodies[LAST], expected)
+        return
+    *loops, final = syntax(bodies[BENCH])
+    require(final == ("CallExpr", "ntt_reduce_once_avx2", "f"), "bad final reduction")
+    width = 8
     require(len(loops) == 3, "expected exactly three layers")
     for layer, loop in zip((3, 2, 1), loops):
-        args = addresses(loop, path, layer, width)
+        args = benchmark_addresses(loop, layer, width)
         offsets = [list(map(offset, group)) for group in args]
         for n in range(128):
             block, lane = divmod(n, width)
@@ -231,11 +319,12 @@ def check_head(body, expected):
 
 def check_pipeline(path, entry, final):
     """Require all three calls on the same buffer and a final pointwise pass."""
-    require(syntax(entry) == tuple(("CallExpr", fn, "f") for fn in (HEAD, LAST, FINAL)),
+    require(syntax(entry) == (("CallExpr", HEAD, "f"), ("CallExpr", LAST, "f", 1),
+                              ("CallExpr", FINAL, "f")),
             "unexpected AVX2 forward call order or buffer")
     *constants, loop = syntax(final)
-    values = (3329, ("-", 3329, 1), 20159)
-    names = ("q", "q_minus_1", "barrett")
+    values = (3329, 20159)
+    names = ("q", "barrett")
     require(len(constants) == len(names), "wrong final constant count")
     for decl, var, value in zip(constants, names, values):
         source = (f"MLKEM_AVX2_{var.upper()}_I16" if path == "reversed" else
@@ -253,8 +342,7 @@ def check_pipeline(path, entry, final):
         ("DeclStmt", ("v", "__m256i", op("loadu_si256", read))),
         ("DeclStmt", ("quot", "__m256i", op("srai_epi16", op("mulhi_epi16", "v", "barrett"), 10))),
         ("=", "v", op("sub_epi16", "v", op("mullo_epi16", "quot", "q"))),
-        ("DeclStmt", ("ge_q", "__m256i", op("cmpgt_epi16", "v", "q_minus_1"))),
-        ("=", "v", op("sub_epi16", "v", op("and_si256", "ge_q", "q"))),
+        ("=", "v", op("min_epu16", "v", op("sub_epi16", "v", "q"))),
         op("storeu_si256", write, "v")), "unexpected final reduction or buffer access")
 
 
@@ -279,12 +367,15 @@ def reject_mutations(validate, mutations):
 
 
 def regressions(bodies, expected):
-    nodes = list(walk(bodies[BEFORE]))
+    nodes = list(walk(bodies[LAST]))
     load = next(n for n in nodes if n.get("kind") == "CallExpr")
     callee, a, b = load["inner"]
     bound = next(n for n in nodes if n.get("kind") == "IntegerLiteral" and n["value"] == "256")
-    reject_mutations(lambda: check("normal", bodies, expected),
-                     [(load, "inner", [callee, b, a]), (bound, "value", "288")])
+    shuffle = next(n for n in nodes if n.get("value") == "136")
+    permute = next(n for n in nodes if n.get("value") == "49")
+    reject_mutations(lambda: check("normal", bodies, expected), [
+        (load, "inner", [callee, b, a]), (bound, "value", "288"),
+        (shuffle, "value", "221"), (permute, "value", "32")])
 
 
 def head_regressions(body, expected):

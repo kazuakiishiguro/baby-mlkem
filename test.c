@@ -574,11 +574,69 @@ static MLKEM_NOINLINE void test_ntt_scalar_reference(const poly256 in,
   }
 }
 
+#if defined(__AVX2__)
+static void check_x86_ntt_stages(const poly256 source) {
+  poly256 head, before_l1, tail;
+  memcpy(head, source, sizeof head);
 #if defined(__AVX512F__) && defined(__AVX512BW__)
+  ntt_head_mont_lazy_raw_avx512(head);
+  memcpy(before_l1, head, sizeof before_l1);
+#if defined(__clang__)
+  ntt_tail_before_l1_mont_lazy_raw_avx512(before_l1);
+#else
+  ntt_tail_mont_lazy_raw_avx2(before_l1, 0);
+#endif
+  memcpy(tail, head, sizeof tail);
+  ntt_tail_mont_lazy_raw_avx512(tail);
+#else
+  ntt_head_mont_lazy_raw_avx2(head);
+  memcpy(before_l1, head, sizeof before_l1);
+  ntt_tail_mont_lazy_raw_avx2(before_l1, 0);
+  memcpy(tail, head, sizeof tail);
+  ntt_tail_mont_lazy_raw_avx2(tail, 1);
+#endif
+  const int16_t *observed[] = {[4] = head, [6] = before_l1, [7] = tail};
+
+  /* Keep the scalar sums wide and the exact signed Montgomery representative.
+   * A comparison modulo Q alone would miss changes to the lazy ranges. */
+  int32_t ref[N];
+  for (int i = 0; i < N; i++) ref[i] = source[i];
+  int k = 1;
+  for (int s = 1; s <= 7; s++) {
+    int d = N >> s;
+    for (int start = 0; start < N; start += 2 * d) {
+      int hi = (int)((ZETA[k++] * 65536u) % Q);
+      if (hi > Q / 2) hi -= Q;
+      for (int j = start; j < start + d; j++) {
+        int32_t product = ref[j + d] * hi;
+        int32_t low = (uint16_t)((int64_t)product * -3327);
+        if (low > INT16_MAX) low -= 65536;
+        int32_t t = (product - low * Q) / 65536;
+        ref[j + d] = ref[j] - t;
+        ref[j] += t;
+      }
+    }
+    for (int i = 0; i < N; i++) {
+      assert(-(Q - 1) * s <= ref[i] && ref[i] <= (Q - 1) * (s + 1));
+      if (observed[s]) assert(observed[s][i] == ref[i]);
+    }
+  }
+}
+#endif
+
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+static void test_avx512_ntt_canonicalize(void) {
+  poly256 values;
+  for (int start = INT16_MIN; start <= INT16_MAX; start += N) {
+    for (int i = 0; i < N; i++) values[i] = (int16_t)(start + i);
+    ntt_canonicalize_signed_avx512(values);
+    for (int i = 0; i < N; i++)
+      assert(values[i] == ((start + i) % Q + Q) % Q);
+  }
+}
+
 static void test_avx512_ntt_tail_fusion(void) {
   poly256 source;
-  poly256 expected;
-  poly256 actual;
   uint64_t state = UINT64_C(0x6e74742d7461696c);
 
   ensure_ntt_roots();
@@ -615,16 +673,7 @@ static void test_avx512_ntt_tail_fusion(void) {
       source[i] = value;
     }
 
-    ntt_head_mont_lazy_raw_avx512(source);
-    memcpy(expected, source, sizeof(poly256));
-    memcpy(actual, source, sizeof(poly256));
-    ntt_tail_mont_lazy_raw_avx2(expected);
-    ntt_tail_mont_lazy_raw_avx512(actual);
-    for (int i = 0; i < N; i++) {
-      assert(actual[i] == expected[i]);
-      assert(actual[i] > -8 * Q);
-      assert(actual[i] < 8 * Q);
-    }
+    check_x86_ntt_stages(source);
   }
 }
 #elif defined(__AVX2__)
@@ -672,42 +721,6 @@ static void test_avx2_ntt_mont_factors(void) {
       test_ntt_mont_vector(MLKEM_NTT_TAIL_MONT_LO(level, block),
                            MLKEM_NTT_TAIL_MONT_HI(level, block),
                            first, repeat, reverse);
-    }
-  }
-}
-
-static void check_avx2_ntt_stages(const poly256 source) {
-  poly256 head, before_l1, tail;
-  memcpy(head, source, sizeof head);
-  ntt_head_mont_lazy_raw_avx2(head);
-  memcpy(before_l1, head, sizeof before_l1);
-  ntt_tail_before_l1_mont_lazy_raw_avx2(before_l1);
-  memcpy(tail, head, sizeof tail);
-  ntt_tail_mont_lazy_raw_avx2(tail);
-  const int16_t *observed[] = {[4] = head, [6] = before_l1, [7] = tail};
-
-  /* Keep the scalar sums wide and the exact signed Montgomery representative.
-   * A comparison modulo Q alone would miss changes to the lazy ranges. */
-  int32_t ref[N];
-  for (int i = 0; i < N; i++) ref[i] = source[i];
-  int k = 1;
-  for (int s = 1; s <= 7; s++) {
-    int d = N >> s;
-    for (int start = 0; start < N; start += 2 * d) {
-      int hi = (int)((ZETA[k++] * 65536u) % Q);
-      if (hi > Q / 2) hi -= Q;
-      for (int j = start; j < start + d; j++) {
-        int32_t product = ref[j + d] * hi;
-        int32_t low = (uint16_t)((int64_t)product * -3327);
-        if (low > INT16_MAX) low -= 65536;
-        int32_t t = (product - low * Q) / 65536;
-        ref[j + d] = ref[j] - t;
-        ref[j] += t;
-      }
-    }
-    for (int i = 0; i < N; i++) {
-      assert(-(Q - 1) * s <= ref[i] && ref[i] <= (Q - 1) * (s + 1));
-      if (observed[s]) assert(observed[s][i] == ref[i]);
     }
   }
 }
@@ -766,7 +779,7 @@ static void check_simd_ntt(const poly256 source) {
   poly256 expected, actual;
 #if !(defined(__AVX512F__) && defined(__AVX512BW__))
 #if defined(__AVX2__)
-  check_avx2_ntt_stages(source);
+  check_x86_ntt_stages(source);
 #endif
   /* Exercise the lazy inverse on canonical boundary values directly. */
   ntt_inv(source, actual);
@@ -1489,6 +1502,22 @@ static void test_neon_codec(int d) {
 #endif
 
 static void test_byte_encode() {
+  /* Check the packed byte order independently of the decoder. Exercise
+   * every 12-bit value and guard both ends of the unaligned output. */
+  for (int start = 0; start < 4096; start += N) {
+    poly256 f;
+    uint8_t buf[384 + 2];
+    memset(buf, 0xa5, sizeof buf);
+    for (int i = 0; i < N; i++) f[i] = (int16_t)(start + i);
+    byte_encode(12, f, buf + 1);
+    assert(buf[0] == 0xa5 && buf[385] == 0xa5);
+    for (int j = 0; j < N / 2; j++) {
+      uint32_t v = f[2 * j] | ((uint32_t)f[2 * j + 1] << 12);
+      for (int k = 0; k < 3; k++)
+        assert(buf[1 + 3 * j + k] == (uint8_t)(v >> (8 * k)));
+    }
+  }
+
   {
     poly256 f, f_decoded;
     memset(f, 0, sizeof(f));
@@ -2128,6 +2157,7 @@ int main(void) {
 #if defined(__AVX2__)
 #if defined(__AVX512F__) && defined(__AVX512BW__)
   test_avx512_ntt_tail_fusion();
+  test_avx512_ntt_canonicalize();
 #else
   test_avx2_ntt_mont_factors();
   test_avx2_ntt_canonicalize();

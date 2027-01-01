@@ -74,6 +74,13 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(code[2].observe, AX | REGS["ymm3"] | REGS["k2"])
         self.assertEqual(code[3].observe, SP)
 
+    def test_unsigned_word_min(self):
+        for reg in ("ymm", "zmm"):
+            row = graph(f"vpminuw {reg}0,{reg}1,{reg}2", "ret")[1]
+            self.assertEqual(row.writes, REGS[reg + "0"])
+            self.assertEqual(row.inputs, REGS[reg + "1"] | REGS[reg + "2"])
+            self.assertEqual(row.observe, 0)
+
     def test_dependencies(self):
         code = graph("mov rdx,QWORD PTR [rdi]", "mov rcx,QWORD PTR [rdx]", "ret")
         self.assertEqual(list(infer(code)), [(1, DX)])

@@ -101,6 +101,7 @@ check_module ForwardNTT lane_product stage_no_wrap lane_step valid_sites paired_
 check_module InverseLanes inverse_fused_wiring inverse_fused_correct \
   inverse_gcc_fused_wiring inverse_gcc_fused_correct inverse_clang_schedule \
   inverse_clang_levels_correct
+check_module ForwardFused ForwardFused.wiring ForwardFused.eval_step ForwardFused.local_reads ForwardFused.correct
 check_module InverseNTT inverse_factors_ok inverse_sites inverse_barrett inverse_bounds \
   inverse_no_wrap inverse_lane inverse_invariant inverse_scale inverse_final_lane \
   inverse_before_final_eq inverse_final_sites inverse_correct

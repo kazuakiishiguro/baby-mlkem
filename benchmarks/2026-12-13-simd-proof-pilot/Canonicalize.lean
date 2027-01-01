@@ -13,12 +13,11 @@ def barrettResidual (v : W16) : W16 :=
   let quot := (mulhi v 20159).sshiftRight 10
   v - mullo quot Q
 
-/-- Negative multiples of q can leave q. The signed comparison produces
-    an all-ones mask on lanes that need the final subtraction. -/
+/-- When r < Q, the wrapped subtraction is larger in unsigned order.
+    The same lane operation is used at both vector widths. -/
 def canonicalize (v : W16) : W16 :=
   let r := barrettResidual v
-  let mask : W16 := if BitVec.slt (Q - 1) r then -1 else 0
-  r - (mask &&& Q)
+  if BitVec.ult (r - Q) r then r - Q else r
 
 /-- Exhaust all 65,536 inputs, including values outside the forward NTT bound. -/
 theorem canonicalize_all : ∀ v : W16,

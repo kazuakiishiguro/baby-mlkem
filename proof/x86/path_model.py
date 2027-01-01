@@ -29,7 +29,7 @@ vpcmpeqd vpcmpeqw vpcmpgtb vpcmpgtd vpcmpgtw vpcmpltd vpcmpltuq vpcmpltuw
 vpcmpnled vpcmpnleud vpcmpnlew vperm2f128 vperm2i128 vpermd vpermi2q vpermi2w
 vpermq vpermt2d vpermt2q vpermt2w vpermw vpextrd vpextrq vpgatherqq
 vpinsrd vpinsrq vpinsrw vpmaddubsw vpmaddwd vpmaskmovd vpmaxud vpminsd
-vpminud vpmovb2m vpmovd2m vpmovdw vpmovmskb vpmovsxbw vpmovsxwd vpmovusdw
+vpminud vpminuw vpmovb2m vpmovd2m vpmovdw vpmovmskb vpmovsxbw vpmovsxwd vpmovusdw
 vpmovw2m vpmovzxbd vpmovzxbq vpmovzxbw vpmovzxwd vpmovzxwq vpmulhrsw vpmulhuw
 vpmulhw vpmulld vpmullw vpmuludq vpor vpord vporq vprold
 vprolq vprorq vpshufb vpshufd vpslld vpslldq vpsllq vpsllvd

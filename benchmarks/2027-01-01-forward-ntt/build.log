@@ -1,0 +1,45 @@
+profile=avx2
+compiler=clang
+compiler_version=Ubuntu clang version 18.1.3 (1ubuntu1)
+mlkem_native_commit=5bf5679d87f0e884f45cf499226107bb2a75f11f
+mlkem_native_remote=https://github.com/pq-code-package/mlkem-native.git
+mlkem_native_api_mode=modern-namespaced
+mlkem_native_auto=1
+mlkem_native_isa_overrides=MK_COMPILER_SUPPORTS_AVX512=0
+mlkem_native_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -maes
+normalization_cflags=-ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wa,--noexecstack -DMLK_CONFIG_NO_RANDOMIZED_API
+api_count=3
+cache_audit=pass
+reachable_randombytes_audit=pass
+avx512_audit=pass
+correctness_smoke=pass
+artifact=mlk.o
+artifact_sha256=eaaae982fd2ae04cf2735d02cafbf5821d3712b48dfe8bcdcbb176557d293d59
+artifact_file_bytes=83680
+required_symbols=goal_mlkem768_keypair_derand goal_mlkem768_encaps_derand goal_mlkem768_decaps
+undefined_symbol_count=2
+code_bytes=46174
+readonly_data_bytes=7019
+unwind_bytes=732
+exception_table_bytes=0
+primary_bytes=53193
+initialized_writable_bytes=0
+zero_fill_bytes=0
+writable_bytes=0
+max_stack_bytes=unmeasured
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+a97548cd2561854d1ca82fe21d6b31d85efd89f179e70457e4013bd8d9b0a21e  baby_mlkem768_product.o
+49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868  bench_productc
+b40abb23be456ddc1cbcb201627c8e37ba09d5e20b82f7f010011ad30001315e  bench_checkedc
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+78845d1c10d718af5b75fba2e0abdffcd9fd40d50fa0a1b38b033fdee1af3805  baby_mlkem768_product.o
+46a5888880a804eb3ba3140af47a1e17efefc153cf393372e040d8fed7bbbfd2  bench_productc
+c1b1a33a291a6c5567263cf678718f2155d1013c6836f64fe7536c3263b64bda  bench_checkedc
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+3dc42f6a422b8a8e3bcb212e30ebe6ba2d6798e7d737c59879fc73f15882ba78  baby_mlkem768_product.o
+bafe04997b9ed7655ea431ec3c4e30149ab33af41984c102a1425ffd3455b23a  bench_productc
+13fae0b23032ba5704f9a60eeb286f3706c9f5bde897c6ab7e3b6ef7b4d24379  bench_checkedc
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+e5070dd10575aed775b09799070c61970a553a449b47065cf5b10bc661913959  baby_mlkem768_product.o
+bead34eb38e0cda04563257f866157848f6dd32c01e9a05b289b106408f0cb10  bench_productc
+1310e7da2860e2e9a4a4af3c7de552d5d41d2d858557253d1782203355aa4863  bench_checkedc

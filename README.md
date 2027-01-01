@@ -429,8 +429,12 @@ The [SIMD pilot](benchmarks/2026-12-13-simd-proof-pilot/README.md) checks
 the forward Montgomery multiply for all 127 product factors and 65,536 lane
 inputs. For canonical inputs the in-place model proves that signed
 operations stay in range and final outputs equal the scalar reference.
-Checks cover all seven stages, buffer offsets and the byte order of the
-load and store helpers in isolated Clang builds.
+The final three stages keep a 32-coefficient block in registers. The
+proof checks the butterfly tree at every output for both root table
+orders. Additional checks cover buffer offsets and the byte order of
+the load and store helpers in isolated Clang builds. The
+[forward NTT measurements](benchmarks/2027-01-01-forward-ntt/README.md)
+compare the normalized transform, 12-bit output and complete KEM calls.
 
 The [inverse proof](benchmarks/2026-12-13-simd-proof-pilot/README.md#seven-stage-inverse-transform)
 covers the fused lane permutations, both reduction schedules and final

@@ -14,8 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPERS = {"8_pair": (8, 2), "4_pair": (4, 2), "4_quad_avx2": (4, 4),
-           "2_quad": (2, 4), "2_oct_avx2": (2, 8)}
+HELPERS = {"8_pair": (8, 2), "4_pair": (4, 2), "2_quad": (2, 4)}
 
 
 def wrappers():

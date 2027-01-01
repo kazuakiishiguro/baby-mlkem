@@ -72,6 +72,7 @@ commands. These checks are implemented and verified locally.
 | Priority | Acceptance criterion | Check |
 |---|---|---|
 | P0 | Actual centered HI and LO factors for all 127 roots, scalar identity, ordinary residue and signed range for all 65,536 inputs | `verify_zeta_precomp.py`, `ButterflyShipped.lean`, `ButterflyBounds.lean` |
+| P0 | The [fused forward tail](benchmarks/2027-01-01-forward-ntt/README.md) matches the three scalar stages at every output in both table orders | `ForwardFused.lean`, `check_ntt_tail_addresses.py` |
 | P0 | Scalar and physical schedules agree on all 128 pairs per tail layer including root and write addresses. Reject the old L1 distance and exchanged roots | `AddressLanes.lean`, `verify_ntt_tail_trace.sh` |
 | P1 | Pinned Lean toolchain, required theorems and C traces in CI | `verify_simd_proofs.sh` |
 | P1 | AVX2 Clang and GCC runtime factors and full NTT comparisons in both aliasing modes | `make test` in the AVX2 matrix |
