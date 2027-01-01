@@ -55,8 +55,8 @@ void *__wrap_memset(void *p, int c, size_t n) {
 #else
 #define THREE 800, 800, 800
 #define PAIR_STATES THREE, THREE, 800, 160, THREE
-#define RATES 800, 160, 800, 160, 800, 160
-#define ENCAP_STATES RATES, RATES, RATES, 200
+/* The nine public H(ek)/matrix permutations share 5 + 25 AVX2 vectors. */
+#define ENCAP_STATES 960, 200
 #define DECAP_STATES 200, 64, THREE, THREE, THREE, 800, 160
 #define NOISE 800, 160, 800, 800, 160, 800
 #define POLYS 1536, 512, 1536, 1536, 512

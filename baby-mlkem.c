@@ -752,9 +752,8 @@ static MLKEM_ALWAYS_INLINE void keccakf4(__m256i st[25]) {
 
 /* Matrix sampling, ETA2 PRF/CBD, and mixed noise/matrix-tail schedules benefit
    from this shape; other direct Keccak callers keep keccakf4() above. */
-static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
-    __m256i st[25], __m256i parity[5], int shared_masks) {
-  __m256i e[25];
+static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_scratch(
+    __m256i st[25], __m256i parity[5], int shared_masks, __m256i e[25]) {
   __m256i *src = st;
   __m256i *dst = e;
   __m256i lane0 = st[0];
@@ -790,7 +789,8 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
     (n) = _mm256_xor_si256((n), v_);                                          \
   } while (0)
 
-    /* Consume rows 1..4 first so old lane 0 dies before new lane 0 is born. */
+    /* Independent rows contribute to column XORs in any order. Schedule
+     * 1, 3, 2, 4, 0 to limit register pressure and write lane 0 last. */
     __m256i b0 = rotl64x4(AX4(3, d3), 28);
     __m256i b1 = rotl64x4(AX4(9, d4), 20);
     __m256i b2 = rotl64x4(AX4(10, d0), 3);
@@ -802,17 +802,6 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
     STORE_INIT(8, CHIX4(b3, b4, b0), n3);
     STORE_INIT(9, CHIX4(b4, b0, b1), n4);
 
-    b0 = rotl64x4(AX4(1, d1), 1);
-    b1 = rotl64x4(AX4(7, d2), 6);
-    b2 = rotl64x4(AX4(13, d3), 25);
-    b3 = rotl64x4_8_mode(AX4(19, d4), shared_masks);
-    b4 = rotl64x4(AX4(20, d0), 18);
-    STORE_ACC(10, CHIX4(b0, b1, b2), n0);
-    STORE_ACC(11, CHIX4(b1, b2, b3), n1);
-    STORE_ACC(12, CHIX4(b2, b3, b4), n2);
-    STORE_ACC(13, CHIX4(b3, b4, b0), n3);
-    STORE_ACC(14, CHIX4(b4, b0, b1), n4);
-
     b0 = rotl64x4(AX4(4, d4), 27);
     b1 = rotl64x4(AX4(5, d0), 36);
     b2 = rotl64x4(AX4(11, d1), 10);
@@ -823,6 +812,17 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
     STORE_ACC(17, CHIX4(b2, b3, b4), n2);
     STORE_ACC(18, CHIX4(b3, b4, b0), n3);
     STORE_ACC(19, CHIX4(b4, b0, b1), n4);
+
+    b0 = rotl64x4(AX4(1, d1), 1);
+    b1 = rotl64x4(AX4(7, d2), 6);
+    b2 = rotl64x4(AX4(13, d3), 25);
+    b3 = rotl64x4_8_mode(AX4(19, d4), shared_masks);
+    b4 = rotl64x4(AX4(20, d0), 18);
+    STORE_ACC(10, CHIX4(b0, b1, b2), n0);
+    STORE_ACC(11, CHIX4(b1, b2, b3), n1);
+    STORE_ACC(12, CHIX4(b2, b3, b4), n2);
+    STORE_ACC(13, CHIX4(b3, b4, b0), n3);
+    STORE_ACC(14, CHIX4(b4, b0, b1), n4);
 
     b0 = rotl64x4(AX4(2, d2), 62);
     b1 = rotl64x4(AX4(8, d3), 55);
@@ -871,16 +871,20 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
   parity[2] = c2;
   parity[3] = c3;
   parity[4] = c4;
+}
+
+static MLKEM_ALWAYS_INLINE void keccakf4_mem_parity_mode(
+    __m256i st[25], __m256i parity[5], int shared_masks) {
+  __m256i e[25];
+  keccakf4_mem_parity_scratch(st, parity, shared_masks, e);
   MLKEM_WIPE(e);
 }
 
 #define keccakf4_mem_parity(st, parity) \
   keccakf4_mem_parity_mode((st), (parity), 0)
 
-/* Generic callers retain the self-contained parity reconstruction. */
-static MLKEM_ALWAYS_INLINE void keccakf4_mem_mode(__m256i st[25],
-                                                  int shared_masks) {
-  __m256i parity[5];
+static MLKEM_ALWAYS_INLINE void keccakf4_build_parity(
+    const __m256i st[25], __m256i parity[5]) {
   for (int column = 0; column < 5; column++) {
     parity[column] = _mm256_xor_si256(
         _mm256_xor_si256(
@@ -888,6 +892,12 @@ static MLKEM_ALWAYS_INLINE void keccakf4_mem_mode(__m256i st[25],
             _mm256_xor_si256(st[column + 10], st[column + 15])),
         st[column + 20]);
   }
+}
+
+static MLKEM_ALWAYS_INLINE void keccakf4_mem_mode(__m256i st[25],
+                                                  int shared_masks) {
+  __m256i parity[5];
+  keccakf4_build_parity(st, parity);
   keccakf4_mem_parity_mode(st, parity, shared_masks);
   MLKEM_WIPE(parity);
 }
@@ -8267,6 +8277,10 @@ hash_matrix_x3_parse_group(const __m256i st[25], uint64_t stream[3][63],
 static void sha3_256_sample_matrix_x3_avx2(
     const uint8_t *pk, const uint8_t *rho, poly256 out[K][K], uint8_t h[32]) {
   __m256i st[25];
+  /* Only H(ek) and the public matrix use this workspace. Each call
+   * overwrites the five column parities and all live temporary lanes.
+   * Secret-bearing permutations retain per-call cleanup. */
+  __m256i scratch[5 + 25];
   uint64_t stream[3][63];
 
   for (int i = 0; i < 25; i++) {
@@ -8277,16 +8291,18 @@ static void sha3_256_sample_matrix_x3_avx2(
     hash_matrix_x3_init_group(st, rho, (uint8_t)row);
     for (int block = 0; block < 3; block++) {
       hash_matrix_x3_absorb_hash(st, pk, 3 * row + block);
+      keccakf4_build_parity(st, scratch);
 #if defined(MLKEM_AVX2_EXTERNAL_SHARED_CONSTANTS)
-      keccakf4_mem_mode(st, 1);
+      keccakf4_mem_parity_scratch(st, scratch, 1, scratch + 5);
 #else
-      keccakf4_mem(st);
+      keccakf4_mem_parity_scratch(st, scratch, 0, scratch + 5);
 #endif
       hash_matrix_x3_store_block(stream, block, st);
     }
     hash_matrix_x3_parse_group(st, stream, out[row][0], out[row][1],
                                out[row][2]);
   }
+  MLKEM_WIPE(scratch);
 
   for (int word = 0; word < 4; word++) {
     uint64_t value = keccak_lane0_u64(st[word]);

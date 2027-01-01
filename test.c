@@ -1097,6 +1097,28 @@ static void test_hash_matrix_x3_store_block(void) {
   }
 }
 
+static void test_hash_matrix_x3_avx2(void) {
+  uint8_t ek[1184], hash[32], expected[32];
+  const uint8_t *rho = ek + K * 384;
+  poly256 matrix[K][K], entry;
+  for (int n = 0; n < 256; n++) {
+    for (size_t i = 0; i < sizeof ek; i++) ek[i] = (uint8_t)(i * 37 + n);
+    struct wipe_record wipes[] = {{"scratch", 30 * sizeof(__m256i), 1}, {0}};
+    expected_wipes = wipes;
+    sha3_256_sample_matrix_x3_avx2(ek, rho, matrix, hash);
+    require_wipes();
+
+    sha3_256(ek, sizeof ek, expected);
+    assert(memcmp(hash, expected, sizeof hash) == 0);
+    for (int row = 0; row < K; row++) {
+      for (int col = 0; col < K; col++) {
+        sample_ntt(rho, row, col, entry);
+        assert(memcmp(matrix[row][col], entry, sizeof entry) == 0);
+      }
+    }
+  }
+}
+
 #endif
 
 #if defined(MLKEM_HAVE_ARM_SHA3)
@@ -2126,6 +2148,7 @@ int main(void) {
 #endif
 #if defined(__AVX2__)
   test_hash_matrix_x3_store_block();
+  test_hash_matrix_x3_avx2();
   test_sample_ntt_cmpgt_epi16_avx2();
 #if defined(__AVX512F__)
   test_avx512_encrypt_prf_cbd_eta2x7();
