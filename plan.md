@@ -17,10 +17,16 @@ covers the nine-block SHAKE256 rejection caller and both single-state
 Keccak permutations. The [x86 trace checker](proof/x86/Trace.md) verifies
 conditional public-register and API entry properties in both final links.
 The [stack analysis](proof/x86/Trace.md#local-stack-words) traces selected
-reloads to their stores and records the output contracts used across calls.
-The optional fenced build checks direct successors and continuations.
-Next, establish the matrix output bounds and cursor results, then cover
-the remaining memory and call-result assumptions in each policy report.
+reloads to their stores and checks output ranges at the matrix calls
+crossed by these words. Lean derives [parser result agreement](proof/x86/Trace.md#matrix-parser-results)
+for completed executions under the listed input assumptions.
+The [matrix input checks](proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
+bind read-only operands to linked bytes, trace the two seed addresses
+and cover the initial eight Clang znver4 parser calls. The optional
+fenced build checks direct successors and continuations.
+Next, cover the refill and remaining parser input paths, including
+writable lookup tables and the AVX2 schedules. Track the other memory
+and call results in each policy report.
 Instruction latency still needs validation on deployment CPUs.
 Derivation of the other candidate and end-to-end KEM functional
 correctness remain open.

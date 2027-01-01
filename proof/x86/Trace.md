@@ -11,7 +11,8 @@ time or resistance to arbitrary speculation.
 
 Use the [pinned Lean toolchain](../../benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain),
 Python 3.9+, GNU binutils and Clang or GCC. Start with a clean build when
-changing compiler or flags. CI tests x86-64-v3 and x86-64-v4.
+changing compiler or flags. CI tests x86-64-v3, x86-64-v4 and the
+eight-lane input paths in the Clang znver4 schedule.
 
 ```sh
 make clean
@@ -19,6 +20,11 @@ make verify-x86-path CC=clang ARCH_CFLAGS=-march=x86-64-v4
 make verify-x86-fenced CC=clang ARCH_CFLAGS=-march=x86-64-v4
 # Run only on a host supporting the requested extensions.
 make test-x86-fenced CC=clang ARCH_CFLAGS=-march=x86-64-v4
+
+# Verify the producer, both seed sources and all eight initial consumers.
+make clean
+REQUIRE_X86_MATRIX_INPUTS=1 make verify-x86-path verify-x86-fenced \
+    CC=clang ARCH_CFLAGS=-march=znver4
 ```
 
 The verification targets read target code without executing it.
@@ -36,9 +42,10 @@ The printed `trace_evidence` directory contains both executables,
 The reports identify every public entry-register requirement and
 every public load or call result used in the proof. Lines marked
 `derived` list a reload, its reaching stores and any intervening calls.
-Each `frame-contract` line identifies a call where preserving the local
-word depends on the output bounds described below. Review these
-assumptions for the exact executable. The directory is under
+Each `bounded-call` line identifies a call checked for output bounds.
+`leaf-call` and `return` list the call sites and exits covered by the
+matrix result proof. Review the assumptions for the exact executable.
+The directory is under
 `.verify-work/x86/<profile>/<object-sha256>`. Check a new final link
 again if the linker, instrumentation or packaging changes the code.
 
@@ -69,9 +76,73 @@ respects the decoded dependencies, in particular that equal observed
 inputs determine the same next PC. It abstracts internal calls by the
 stated summaries at their continuations. It makes no termination claim.
 
+### Read-only constants and matrix inputs
+
+[readonly.py](readonly.py) binds selected RIP-relative operands to the
+bytes of the final executable. It requires an allocated `.rodata` section,
+a matching read-only file mapping, no overlapping load segment on the
+same 4 KiB pages and no declared text relocations. The entire operand
+must fit. The `constant` records give its linked address and bytes.
+The translator retains other inputs of each instruction and checks that
+only these loads disappear from the public result list. Mutable
+initialization flags and writable lookup tables retain their obligations.
+This uses the same executable in both runs and assumes the loader and
+process preserve the checked mappings.
+
+[streams.py](streams.py) checks the eight-lane AVX-512 producer in the
+linked code. Its evidence is specific to each call site.
+
+- `seed-origin` traces the address of the 32-byte matrix seed through
+  the wrapper. In key generation this is the start of the SHA3-512
+  output. The checker also verifies that intervening cleanup misses
+  those bytes. In the public-key preparation helper it is the input
+  pointer plus 1,152 bytes. The hash and cleanup interfaces, caller
+  buffers and equality of the public seed remain assumptions.
+- `matrix-source` checks the four seed reads, lane suffixes and three
+  passes through all 24 round constants generated with the FIPS 202
+  LFSR. It follows the concrete loop counters, tracks defined vector
+  inputs and stack spills, and checks that the producer writes every
+  byte of the eight 504-byte streams and the 256-byte capacity output
+  exactly once. This is a dependency and coverage check. Functional
+  equivalence of the eight-lane permutation remains open.
+- `matrix-input` identifies a parser call that receives a complete
+  504-byte lane from the indicated producer. The checker follows
+  incoming control-flow paths for intervening writes. It explores both
+  sides of unresolved parser branches, tracking byte masks, lengths and
+  offsets to ensure active reads stay inside the lane. The same parser
+  also serves other callers. Its shared loads retain explicit public
+  result assumptions in the trace certificate.
+
+The Python translator performs these checks. Lean checks propagation of
+the resulting dependencies. Review the records for the final link.
+With `REQUIRE_X86_MATRIX_INPUTS=1`, missing either seed source or any
+initial lane fails verification. The default reports the paths it can
+establish on each compiler schedule. The [build results](../../benchmarks/2026-12-30-hardening/README.md#linked-constants-and-matrix-inputs)
+give the observed coverage.
+
+### Matrix parser results
+
+The `v3` certificate tracks which results a call needs from
+`sample_ntt_parse_stream_avx2_ready`. The translator collects the union
+of the live registers across calls. Clang uses RAX for the coefficient
+count. The tested GCC builds also use RDX after one call. Every path
+through the parser must carry these requirements to its return. The
+translator rejects nested calls, exits outside the function and any
+additional public load or call result needed by this analysis.
+
+Lean checks that the requirements propagate along both arms of every
+branch and that all exits supply the registers. The `leaf_return`
+theorem derives agreement at the continuation from two completed
+executions with equal public inputs. Each execution passes its own
+return registers to the caller. The `traces` theorem uses this result
+for the call step. The proof still requires agreement of the public
+matrix loads and constants in the report. It establishes equality of
+the returned values under these assumptions. Functional correctness
+of the sampler is a separate obligation.
+
 ### Local stack words
 
-The `v2` certificate marks externally supplied results per register.
+The certificate marks externally supplied results per register.
 For example, `leave` computes RSP from the old RBP and a constant.
 Only a live restored RBP needs an equality for the saved word.
 
@@ -91,20 +162,29 @@ cross into a callee. The translator reruns inference and rejects any
 new public load or call result required by stack propagation.
 
 Two leaf functions called by `sample_ntt8_matrix` can preserve a word
-across a call. The translator checks the reachable store bases and the
-caller setup against the following [output contracts](../../baby-mlkem.c).
+across a call. [matrix.py](matrix.py) explores the reachable instructions
+and possible register bounds for the supported schedules. Unresolved
+branches take both arms. If the check cannot establish the bounds, the
+reload retains its public-result obligation. The translator checks the
+following [output ranges](../../baby-mlkem.c) at each `bounded-call`.
 
 - For `mlkem_keccakf8_sparse_matrix_3_store_blocks_avx512`, the word
   ends at or below the starts of both stack outputs. The state occupies
-  25 × 64 bytes and the streams occupy 8 × 504 bytes.
+  25 × 64 bytes and the streams occupy 8 × 504 bytes. The checker follows
+  the 168-byte increments of RDX to the loop limit and checks that each
+  stream store fits within its 504-byte lane.
 - For `sample_ntt_parse_stream_avx2_ready`, every reaching definition
   of the saved RDX pointer must address a full 512-byte output within
-  the linked `.bss` section.
+  the linked `.bss` section. The caller clears ECX before the call. The
+  checker tracks an upper bound on the coefficient count, including the
+  32- and 8-bit population counts, the conversion to even byte offsets
+  and the two scalar stores. Each store must fit within 512 bytes.
 
-The checks assume stores stay within these arrays and the callee's
-private stack space, and that globals and stack frames are disjoint.
-The Python translation supplies word lifetimes and address information
-to the proof. Lean checks dependency propagation under these contracts.
+These output checks apply only to the sites marked in the policy.
+They assume valid buffers, non-wrapping addresses, private callee stack
+space and disjoint globals and stack frames. The Python translation
+checks the output ranges and supplies the word lifetimes to the proof.
+Lean checks dependency propagation under these contracts.
 Run `python3 -B proof/x86/test_models.py` for the translation fixtures.
 
 ### Assumptions requiring review
@@ -129,7 +209,7 @@ Run `python3 -B proof/x86/test_models.py` for the translation fixtures.
   the check.
 - The trusted boundary includes GNU binutils, Python translation,
   instruction semantics, link metadata and Lean runtime evaluation.
-  The checks enforce the reported axiom lists for `traces`,
+  The checks enforce the reported axiom lists for `traces`, `leaf_return`,
   `guarded_edge` and `barriers`.
 
 Equal observations give equal cost only for a cost function of those

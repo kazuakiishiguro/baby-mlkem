@@ -24,13 +24,14 @@ def verify(profile, work, obj, compiler, inputs, name):
     print(f"{name} sha256={hashlib.sha256(exe.read_bytes()).hexdigest()}", flush=True)
     cert = work/(name + ".cert")
     policy = work/(name + ".policy")
-    cert.write_text(certificate(exe, regions(obj, linkmap), profile == "fenced", policy))
+    cert.write_text(certificate(exe, regions(obj, linkmap), profile == "fenced", policy,
+                                require_matrix=os.getenv("REQUIRE_X86_MATRIX_INPUTS") == "1"))
     pin = (PILOT/"lean-toolchain").read_text().strip()
     env = dict(os.environ, ELAN_TOOLCHAIN=pin, LEAN_PATH=str(work))
     require(output("lean", "--version", env=env).startswith("Lean (version " + pin.split(":v")[1] + ","),
             f"expected {pin}")
     log = output("lean", "-DwarningAsError=true", "--run", HERE/"Trace.lean", profile, cert, env=env)
-    for theorem in ("traces", "barriers", "guarded_edge"):
+    for theorem in ("traces", "barriers", "guarded_edge", "leaf_return"):
         require(f"'X86Trace.{theorem}' depends on axioms: [propext, Classical.choice, Quot.sound]"
                 in log.splitlines(), "missing theorem or unexpected axiom")
     require("trace_certificate=PASS" in log, "trace check failed")

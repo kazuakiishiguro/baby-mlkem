@@ -172,6 +172,11 @@ jobs:
                 CC="$cc" ARCH_CFLAGS="-march=$arch"
             done
           done
+      - name: Verify the linked eight-lane matrix inputs without executing target code
+        run: |
+          make -s clean
+          REQUIRE_X86_MATRIX_INPUTS=1 make -s -j3 verify-x86-path verify-x86-fenced \
+            CC=clang ARCH_CFLAGS=-march=znver4
 
   asm-patterns:
     name: butterfly instruction patterns

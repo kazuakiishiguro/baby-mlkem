@@ -9,6 +9,8 @@ from collections import defaultdict
 import re
 from typing import NamedTuple
 
+from matrix import WIDTHS, bounded_outputs, store
+
 
 class Word(NamedTuple):
     offset: int
@@ -23,9 +25,7 @@ def stack_word(operand):
     match = re.fullmatch(r"(BYTE|WORD|DWORD|QWORD|[XYZ]MMWORD) PTR \[rsp(?:\+(0x[0-9a-f]+))?\]", operand)
     if not match:
         return None
-    widths = {"BYTE": 1, "WORD": 2, "DWORD": 4, "QWORD": 8,
-              "XMMWORD": 16, "YMMWORD": 32, "ZMMWORD": 64}
-    return Word(int(match[2] or "0", 0), widths[match[1]])
+    return Word(int(match[2] or "0", 0), WIDTHS[match[1]])
 
 
 class Frames:
@@ -36,6 +36,7 @@ class Frames:
         self.roots = set(entries.values())
         self.preds = defaultdict(set)
         self.call_limits = {}
+        self.stream_bases = {}
         # Padding after an unconditional jump can fall through to a join
         # without having an incoming edge of its own. Start only at actual
         # API entries, and include both arms, all calls and continuations.
@@ -61,11 +62,66 @@ class Frames:
             seen.add(pc)
             pc, = self.preds[pc]
             r = self.code[pc]
-            if r.summary or r.op in ("push", "pop", "leave", "rep") or r.writes & self.registers["rsp"]:
+            if r.summary:
+                return pc if r.result & self.registers[reg] else None
+            if r.op in ("push", "pop", "leave", "rep") or r.writes & self.registers["rsp"]:
                 return None
             if r.writes & self.registers[reg]:
                 return pc if r.args[0] == reg else None
         return None
+
+    def pointer(self, pc, reg):
+        """Resolve a pointer to an entry argument or a stack allocation.
+
+        Accept only full-width copies and fixed positive offsets. All
+        predecessors, including loop back edges, must agree on the origin.
+        """
+        todo, seen, origins = [(pc, reg, 0)], {}, set()
+        while todo:
+            at, name, offset = todo.pop()
+            if (at, name) in seen:
+                if seen[at, name] != offset:
+                    return None
+                continue
+            seen[at, name] = offset
+            if at in self.roots:
+                if self.preds[at]:
+                    return None
+                origins.add((at, name, offset))
+                continue
+            if not self.preds[at]:
+                return None
+            for src in self.preds[at]:
+                r = self.code[src]
+                # GCC can place an initialization branch in a separate
+                # .cold symbol. Its edges must reach the same definition.
+                owner = self.code[pc].owner
+                if r.owner not in (owner, owner + ".cold") or r.op == "rep":
+                    return None
+                if name == "rsp" and (r.op in ("push", "pop", "leave") or
+                                      r.writes & self.registers["rsp"]):
+                    origins.add((src, name, offset))
+                    continue
+                if not r.writes & self.registers[name]:
+                    todo.append((src, name, offset))
+                    continue
+                if r.args[0] != name or r.op not in ("mov", "lea", "add"):
+                    return None
+                if r.op == "add":
+                    if not re.fullmatch(r"0x[0-9a-f]{1,7}", r.args[1]):
+                        return None
+                    todo.append((src, name, offset + int(r.args[1], 0)))
+                    continue
+                base, displacement = r.args[1], 0
+                if r.op == "lea":
+                    m = re.fullmatch(r"\[(r\w+)(?:\+(0x[0-9a-f]+))?\]", base)
+                    if not m:
+                        return None
+                    base, displacement = m[1], int(m[2] or "0", 0)
+                if not re.fullmatch(r"r(?:[abcd]x|si|di|sp|bp|[89]|1[0-5])", base):
+                    return None
+                todo.append((src, base, offset + displacement))
+        return origins.pop() if len(origins) == 1 else None
 
     def public_store(self, pc):
         """Avoid trading a reload obligation for a new opaque input."""
@@ -77,9 +133,11 @@ class Frames:
         if at is None:
             return False
         producer = self.code[at]
+        if producer.summary:
+            return bool(producer.result & self.registers[src])
         return not producer.external and not producer.inputs & ~producer.before
 
-    def lifetime(self, load, word):
+    def lifetime(self, load, word, producer=None):
         """Every incoming path must encounter a whole-word store first."""
         todo = [load]
         seen, stores, calls = set(), set(), set()
@@ -94,20 +152,23 @@ class Frames:
                 r = self.code[src]
                 if r.owner != self.code[load].owner:
                     return None
+                if src == producer:
+                    stores.add(src)
+                    continue
                 if r.summary:
                     if self.call_limits.get(src, 0) < word.end:
                         return None
                     calls.add(src)
                 elif r.op in ("push", "pop", "leave", "rep") or r.writes & self.registers["rsp"]:
                     return None
-                elif "[" in r.args[0] and r.op not in ("cmp", "test", "nop"):
+                elif store(r):
                     # Include locked writes and SIMD stores. RIP-relative
                     # globals cannot alias an allocated stack frame.
                     if "[rip" not in r.args[0]:
                         other = stack_word(r.args[0])
                         if not other:
                             return None
-                        if word == other and r.op == "mov" and (
+                        if producer is None and word == other and r.op == "mov" and (
                                 r.args[1] in self.registers or r.args[1].startswith("0x")):
                             stores.add(src)
                             continue
@@ -130,39 +191,10 @@ class Frames:
                 return any(start <= p and p + size <= end for start, end in self.bss)
         return False
 
-    def leaf_outputs(self, entry, parser):
-        """Validate the store bases of both matrix leaf functions.
-
-        Bounds of indexed outputs and the private frame remain contracts.
-        The stream producer advances RDX by one rate per iteration.
-        """
-        todo, seen = [entry], set()
-        while todo:
-            pc = todo.pop()
-            if pc in seen:
-                continue
-            seen.add(pc)
-            r = self.code[pc]
-            if (r.owner != self.code[entry].owner or r.summary or r.op == "rep" or
-                    (not r.edges and r.op != "ret")):
-                return False
-            if r.writes & self.registers["rdx"]:
-                if parser or r.op != "add" or r.args != ["rdx", "0xa8"]:
-                    return False
-            if not parser and r.writes & self.registers["rsi"]:
-                return False
-            if "[" in r.args[0] and r.op not in ("cmp", "test", "nop"):
-                base = (r"rdx(?:\+(?:rcx\*2|rax\*1))?" if parser else
-                        r"(?:(?:rsi|rdx)(?:\+0x[0-9a-f]+)?|rsp(?:[+-]0x[0-9a-f]+)?)")
-                if not re.fullmatch(r"\w+ PTR \[" + base + r"\]", r.args[0]):
-                    return False
-            todo.extend(r.edges)
-        return True
-
     def matrix_calls(self):
         """Check write arguments of two existing, register-only matrix calls.
 
-        The callee contracts are the output extents in baby-mlkem.c. No
+        Check the output extents in baby-mlkem.c against each leaf. No
         frame preservation is inferred for other calls. Inspect in address
         order so later calls may rely on previously checked intervals.
         """
@@ -176,7 +208,7 @@ class Frames:
             if not parser and callee != "mlkem_keccakf8_sparse_matrix_3_store_blocks_avx512":
                 continue
             if r.target not in checked:
-                checked[r.target] = self.leaf_outputs(r.target, parser)
+                checked[r.target] = bounded_outputs(self.code, r.target, self.registers, parser)
             if not checked[r.target] or not r.args[0].endswith(f" <{callee}>"):
                 continue
             if not parser:
@@ -190,9 +222,16 @@ class Frames:
                             offsets.append(int(match[1], 0))
                 if len(offsets) == 2:
                     self.call_limits[pc] = min(offsets)
+                    state, stream = offsets
+                    if stream + 8 * 504 <= state or state + 25 * 64 <= stream:
+                        self.stream_bases[pc] = stream
             else:
                 # RDX points at a 256-coefficient output. Verify that all
                 # reaching definitions materialize a full array in .bss.
+                zero = self.definition(pc, "ecx")
+                if (zero is None or self.code[zero].op != "xor" or
+                        self.code[zero].args != ["ecx", "ecx"]):
+                    continue
                 at = self.definition(pc, "rdx")
                 if at is None or self.code[at].op != "mov":
                     continue
@@ -202,6 +241,24 @@ class Frames:
                 fact = self.lifetime(at, word)
                 if fact and all(self.bss_pointer(s, self.code[s].args[1], 512) for s in fact[0]):
                     self.call_limits[pc] = float("inf")
+
+    def stream_lane(self, producer, call):
+        """Find a whole 504-byte lane preserved up to a bounded parser call."""
+        if producer not in self.stream_bases or self.call_limits.get(call) != float("inf"):
+            return None
+        buf = self.definition(call, "rdi")
+        length = self.definition(call, "esi")
+        if (buf is None or self.code[buf].op != "lea" or length is None or
+                self.code[length].op != "mov" or self.code[length].args != ["esi", "0x1f8"]):
+            return None
+        match = re.fullmatch(r"\[rsp\+(0x[0-9a-f]+)\]", self.code[buf].args[1])
+        if not match:
+            return None
+        start = int(match[1], 0)
+        lane, rem = divmod(start - self.stream_bases[producer], 504)
+        if rem or not 0 <= lane < 8 or not self.lifetime(call, Word(start, 504), producer):
+            return None
+        return lane
 
     def sources(self, pc):
         r = self.code[pc]

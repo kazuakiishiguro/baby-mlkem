@@ -1,6 +1,6 @@
 # ML-KEM-768 security checklist
 
-**Status 2026-12-30. Experimental.** The regular C builds have targeted
+**Status 2027-01-01. Experimental.** The regular C builds have targeted
 timing countermeasures and explicit buffer cleanup. The [x86 trace
 checker](proof/x86/Trace.md) and the optional
 [AArch64 ELF build](proof/aarch64/README.md) check the code of all eight
@@ -59,10 +59,15 @@ hash kernels and the derivation of the success candidate are separate.
 in the API test and benchmark executables. The [trace model](proof/x86/Trace.md)
 requires agreement on public arguments and enumerated memory and call
 results. It traces [selected stack loads](proof/x86/Trace.md#local-stack-words)
-to their stores. Across two matrix helpers it also assumes writes stay
-within the declared outputs and the private frame. Under those contracts,
-the trace theorem covers PCs, modeled
+to their stores. Lean derives [matrix parser result agreement](proof/x86/Trace.md#matrix-parser-results)
+for completed calls. The translator checks output bounds where stack
+tracking crosses either matrix helper. Private stack space and valid
+buffers remain assumptions. The trace theorem covers PCs, modeled
 address operands and selected timing inputs including division operands.
+The [matrix input checks](proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
+bind read-only loads to the executable and track the AVX-512 producer
+from its public seed. In the Clang znver4 schedule, they also cover all
+eight initial parser calls. Other callers still require review.
 The entry check covers the path to the first API fence. The optional
 `make test-x86-fenced` profile adds and verifies barriers on direct edges
 and linear continuations. Its [cost](benchmarks/2026-12-30-hardening/README.md#x86-product-trace-and-fence-cost)
@@ -202,6 +207,10 @@ identify the speed comparison. Its results provide no security rating.
   x86 links, with direct-edge barrier placement in the fenced build.
 - [x] Track selected x86 stack words across branches and bounded matrix
   calls and distinguish the two results of `leave` in the trace policy.
+- [x] Derive the public parser results at every linked return and check
+  output bounds at the matrix calls used to preserve stack words.
+- [x] Bind selected RIP-relative constants and check both seed addresses,
+  the eight-lane AVX-512 producer and its initial Clang znver4 consumers.
 - [ ] Prove the listed public memory and call results from the API
   contract and validate the full instruction timing assumptions per CPU.
 - [x] Check the restricted trace policy and direct-edge barriers for all

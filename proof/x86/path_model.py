@@ -5,6 +5,8 @@ import re
 
 from check import output, require
 from frame import Frames
+from readonly import ReadOnly
+from streams import matrix_sources, seed_origins
 
 API = {"baby_mlkem768_" + s for s in (
     "validate_ek", "validate_dk", "keypair_derand", "encaps_derand", "decaps",
@@ -83,6 +85,8 @@ class Row:
     target: int = 0
     load: bool = False
     summary: bool = False
+    result: int = 0   # outputs derived from a completed leaf execution
+    returns: int = 0  # outputs required at every exit of this leaf
 
     @property
     def transfer(self):
@@ -94,7 +98,7 @@ class Row:
         # pointer fetched from [RBP]. Only the RBP result needs a contract.
         if self.op == "leave":
             return BP
-        return self.writes if self.load or self.summary else 0
+        return self.writes & ~self.result if self.load or self.summary else 0
 
 
 def executable_sections(path):
@@ -325,6 +329,8 @@ def infer(code):
             for t in r.edges:
                 after |= code[t].before
             need = r.observe | (after & ~r.writes)
+            if not r.edges:
+                need |= r.returns
             if r.op == "call" and r.target:
                 need |= code[r.target].before
             if after & r.writes:
@@ -343,14 +349,42 @@ def infer(code):
             yield pc, required
 
 
+def cursor_results(code, initial):
+    """Propagate the live parser outputs through every reachable return."""
+    parser = "sample_ntt_parse_stream_avx2_ready"
+    targets = {}
+    for pc, mask in initial.items():
+        r = code[pc]
+        if r.summary and r.target and code[r.target].owner == parser:
+            require(not mask & ~(AX | DX), "unexpected matrix result register")
+            targets[r.target] = targets.get(r.target, 0) | mask
+    for entry, mask in targets.items():
+        seen, exits, todo = set(), set(), [entry]
+        while todo:
+            pc = todo.pop()
+            if pc in seen:
+                continue
+            seen.add(pc)
+            r = code[pc]
+            require(r.owner == parser and not r.summary, f"expected parser leaf at {pc:x}")
+            if not r.edges:
+                require(r.op == "ret", f"unexpected parser exit at {pc:x}")
+                exits.add(pc)
+            r.returns |= mask
+            todo.extend(r.edges)
+        require(exits, "missing parser return")
+        for r in code.values():
+            if r.summary and r.target == entry:
+                require(r.args[0].endswith(f" <{parser}>"), "unexpected parser entry")
+                r.result = mask & r.writes
+
+
 def policy(r, mask, code):
     """Record the exact memory and call postconditions needed by this build."""
     owner = r.owner.split(".")[0]
     if r.summary:
         require(r.target, "no external return release")
         callee = code[r.target].owner
-        if callee == "sample_ntt_parse_stream_avx2_ready" and not mask & ~(AX | DX):
-            return "public matrix cursor"
         if callee == "bitrev7" and owner == "init_ntt_roots" and mask == AX:
             return "public transform index"
         if mask == AX and owner in ("baby_mlkem768_encaps_derand_checked", "baby_mlkem768_decaps_checked"):
@@ -418,12 +452,13 @@ def bss_ranges(path):
                 yield int(addr, 16), int(addr, 16) + int(size, 16)
 
 
-def derive_frames(code, entries, bss):
+def derive_frames(frames):
     # A fresh bit denotes a local word from the reaching stores up to
     # the reload. Backward propagation now requires the store source
     # register to be public. The bit may never enter a new stack frame.
+    code = frames.code
     initial = dict(infer(code))
-    frames = Frames(code, entries, REGS, bss)
+    cursor_results(code, initial)
     frames.matrix_calls()
     derived = {}
     for pc in initial:
@@ -439,13 +474,34 @@ def derive_frames(code, entries, bss):
     final = dict(infer(code))
     for pc, mask in final.items():
         require(not mask & ~initial.get(pc, 0),
-                f"stack propagation needs an additional public result at {pc:x}")
+                f"return or stack propagation needs an additional public result at {pc:x}")
     return final, derived
 
 
-def certificate(path, spans, fenced, report):
+def certificate(path, spans, fenced, report, *, require_matrix=False):
     code, entries = decode(path, spans)
-    releases, derived = derive_frames(code, entries, tuple(bss_ranges(path)))
+    frames = Frames(code, entries, REGS, tuple(bss_ranges(path)))
+    releases, derived = derive_frames(frames)
+    rodata = ReadOnly.linked(path)
+    sources, inputs = matrix_sources(frames, FLAGS, rodata)
+    origins = {pc: list(seed_origins(frames, pc)) for pc in sources}
+    if require_matrix:
+        require(len(sources) == 1 and len(inputs) == 8 and
+                {lane for _, lane, _ in inputs.values()} == set(range(8)),
+                "expected all eight matrix input lanes")
+        paths = next(iter(origins.values()))
+        require(any(origin.startswith("digest=") for _, origin in paths) and
+                any(origin.startswith("ek=") for _, origin in paths), "missing matrix seed origin")
+    constants = {}
+    for pc in releases:
+        literal = rodata.constant(code[pc])
+        if literal:
+            constants[pc] = literal
+            code[pc].load = False
+    remaining = dict(infer(code))
+    require(remaining == {p: mask for p, mask in releases.items() if p not in constants},
+            "unexpected change to public results after binding constants")
+    releases = remaining
     prefix = entry_prefix(code, entries)
     ids = {pc: i+1 for i, pc in enumerate(sorted(code))}
     args = (DI, SI, DX, CX, REGS["r8"], REGS["r9"])
@@ -461,12 +517,27 @@ def certificate(path, spans, fenced, report):
         r = code[pc]
         desc = policy(r, mask, code)
         lines.append(f"{pc:x} {r.owner} {names(mask)} [{desc}] {r.text}")
+    for pc, (addr, data) in constants.items():
+        lines.append(f"constant {pc:x} {code[pc].owner} address={addr:x} bytes={data.hex()} {code[pc].text}")
+    for pc, (suffix, table) in sources.items():
+        lines.append(f"matrix-source {pc:x} seed=rdi+0..31 suffix={suffix:x} rounds={table:x} {code[pc].text}")
+        for site, origin in origins[pc]:
+            lines.append(f"seed-origin {site:x} producer={pc:x} {origin} {code[site].owner}")
+    for pc, (src, lane, reads) in inputs.items():
+        sites = ",".join(f"{s:x}" for s in sorted(reads))
+        lines.append(f"matrix-input {pc:x} producer={src:x} lane={lane} length=504 reads={sites}")
+    for pc in sorted(code):
+        r = code[pc]
+        if r.returns and not r.edges:
+            lines.append(f"return {pc:x} {r.owner} {names(r.returns)}")
+        if r.result:
+            lines.append(f"leaf-call {pc:x} {r.owner} {names(r.result)} {r.text}")
     for pc, (stores, calls) in derived.items():
         writers = ",".join(f"{s:x}" for s in sorted(stores))
         crossed = ",".join(f"{s:x}" for s in sorted(calls)) or "-"
         lines.append(f"derived {pc:x} {code[pc].owner} stores={writers} calls={crossed} {code[pc].text}")
     for pc in sorted({pc for _, calls in derived.values() for pc in calls}):
-        lines.append(f"frame-contract {pc:x} {code[pc].owner} {code[pc].text}")
+        lines.append(f"bounded-call {pc:x} {code[pc].owner} {code[pc].text}")
     rows = []
     # Zero denotes no edge. A transfer has two potential prediction sites,
     # its linear continuation and its direct internal target, when present.
@@ -475,8 +546,8 @@ def certificate(path, spans, fenced, report):
         if fenced and r.transfer:
             for t in [r.end] + ([r.target] if r.target else []):
                 require(t in code and code[t].op == "lfence", f"missing edge fence at {pc:x}")
-        row = ["v2", r.before, r.observe, r.writes, r.inputs, releases.get(pc, 0),
-               r.external, int(r.op == "lfence"), int(r.transfer),
+        row = ["v3", r.before, r.observe, r.writes, r.inputs, releases.get(pc, 0),
+               r.external, r.result, r.returns, int(r.op == "lfence"), int(r.transfer),
                int(pc in prefix),
                ids.get(r.end, 0) if r.transfer else 0, ids.get(r.target, 0),
                ids.get(r.target, 0) if r.summary else 0,
@@ -484,6 +555,8 @@ def certificate(path, spans, fenced, report):
         rows.append(" ".join(map(str, row)))
     report.write_text("\n".join(lines) + "\n")
     print(f"functions=8 instructions={len(rows)} public_postconditions={len(releases)} "
+          f"constant_loads={len(constants)} matrix_sources={len(sources)} matrix_inputs={len(inputs)} "
+          f"leaf_calls={sum(bool(r.result) for r in code.values())} "
           f"derived_stack_words={len(derived)} transfers={sum(r.transfer for r in code.values())} "
           f"fences={sum(r.op == 'lfence' for r in code.values())} prefix_sites={len(prefix)}", flush=True)
     return "\n".join(rows) + "\n"

@@ -153,7 +153,7 @@ across all four files for a given assembler.
 | GCC 13.3.0 | `6750ae1ecf7d1f539521c7f3f3c26c07fadfc99b6bd6f019a7a0fda4cb51caf3` |
 
 Rebuilding the same four files for both compilers on v3 and v4 gave
-unchanged file digests relative to `241cfac` in all 16 comparisons.
+unchanged file digests relative to `5e78589` in all 16 comparisons.
 The Clang v4 benchmark checked by Lean matches the measured
 [`after-v4` executable](decision.sha256). This proof update adds no
 instructions to the benchmark or product.
@@ -164,14 +164,14 @@ The [whole-product checker](../../proof/x86/Trace.md) checked the
 eight-function object in both linked executables. GCC 13.3.0 and Clang
 18.1.3 passed the v3 and v4 [rejection hash checks](../../proof/x86/README.md#compiled-shake256-caller)
 for all four regular artifacts per build. The regular object and
-executable digests remain unchanged from `241cfac`. The separately
+executable digests remain unchanged from `5e78589`. The separately
 fenced products passed the API tests and matched the 381,228-byte corpus.
 
 Each pair of counts lists the regular and fenced values in that order.
 Instruction counts exclude padding inserted between product sections
 by the final linker. A public postcondition is an assumption about the
 indicated register result of a load or call. This table records the
-original checker at `da2f641`, including frame restores.
+original checker at `d7b2a50`, including frame restores.
 Each build produced the same counts in the API test and benchmark links.
 
 | Build | Product instructions | Public postconditions | Transfers | LFENCE instructions |
@@ -204,7 +204,7 @@ timing independence and comparative rankings require separate evidence.
 
 ### Stack tracking in the x86 trace checker
 
-The [v2 checker](../../proof/x86/Trace.md#local-stack-words) distinguishes
+The [v2 checker](../../proof/x86/Trace.md#local-stack-words) at `da2b06d` distinguishes
 the stack pointer computed by `leave` from the saved frame pointer and
 tracks selected local words through the linked code. Each pair below gives
 the regular and fenced counts per executable. The old and new checks used
@@ -226,3 +226,52 @@ frames of two matrix helpers at eight call sites per link. Each
 The remaining public result counts exclude those bounds assumptions.
 All ten [benchmark hashes](fenced.sha256) matched. This update changed
 the verification tools only and uses the original timing measurements.
+
+### Matrix parser returns and output bounds
+
+The [v3 certificate](../../proof/x86/Trace.md#matrix-parser-results) derives
+the matrix parser results from its completed executions. The counts below
+are per executable and match across the API test, benchmark, regular and
+fenced links. A parser call can have a checked result even if its caller
+does not use that result for a modeled observation.
+
+| Build | v2 public results | v3 public results | Checked parser calls | Removed call assumptions | Calls checked for output bounds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clang v3 | 46 | 37 | 9 | 9 | 0 |
+| Clang v4 | 61 | 50 | 13 | 11 | 0 |
+| GCC v3 | 120 | 113 | 9 | 7 | 0 |
+| GCC v4 | 92 | 85 | 8 | 7 | 0 |
+| Clang native | 68 | 55 | 13 | 11 | 9 |
+
+Clang native also discharged two comparisons of counters saved on the
+stack. Its `bounded-call` records cover one stream producer and eight
+parser calls. The other builds had no stack words whose derivation used
+these checks. The output checks run in the Python translator. Lean
+checks return agreement and register and stack dependencies.
+
+All 20 links passed with unchanged entry requirements. Every remaining
+public result matched a v2 obligation at the same instruction. The ten
+[benchmark digests](fenced.sha256) matched the original measurements.
+
+### Linked constants and matrix inputs
+
+On January 1, 2027 the [matrix input checks](../../proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
+passed for the same 20 linked executables. Their SHA-256 digests and
+public entry requirements were unchanged. Each removed public result
+corresponded to a recorded read-only operand. Counts are per executable
+and match in the regular and fenced test and benchmark links.
+
+| Build | Before binding | Remaining public results | Read-only operands | Seed addresses traced | Eight-lane producers | Initial parser calls traced |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clang v3 | 37 | 29 | 8 | 0 | 0 | 0 |
+| Clang v4 | 50 | 39 | 11 | 2 | 1 | 0 |
+| GCC v3 | 113 | 110 | 3 | 0 | 0 | 0 |
+| GCC v4 | 85 | 83 | 2 | 2 | 1 | 0 |
+| Clang native | 55 | 42 | 13 | 2 | 1 | 8 |
+
+The Clang znver4 verification build reproduced the native links on this
+host. The producer writes 4,032 bytes of stream data. Each of the
+eight initial parser calls receives a 504-byte buffer. The same
+parser has additional callers, so the global trace policy still lists
+its public input loads. The v3 schedules use different matrix kernels.
+This verification update adds no new timing measurements.
