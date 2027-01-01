@@ -66,10 +66,13 @@ buffers remain assumptions. The trace theorem covers PCs, modeled
 address operands and selected timing inputs including division operands.
 The [matrix input checks](proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
 bind the read-only AVX2 table to the executable and check the input
-windows at all direct parser calls. The Clang v4 and znver4 checks
+windows at all direct parser calls. The Clang and GCC v4 checks
 connect the AVX-512 producer to all eight initial lanes and their
-refills. GCC v4 refill checks start at the dispatcher arguments.
-[Coverage by build](benchmarks/2027-01-01-matrix/README.md) lists
+refills. On v3, a symbolic translation checks all 252 words produced
+by the four-lane sampler and their initial parser calls. The Clang
+eight-lane dispatcher now carries the caller's 16 array words across
+entry. Lean derives equality at the 23 reads under the linked memory
+contracts. [Coverage by build](benchmarks/2027-01-01-product-assurance/README.md) lists
 the remaining caller and public-memory assumptions.
 The entry check covers the path to the first API fence. The optional
 `make test-x86-fenced` profile adds and verifies barriers on direct edges
@@ -161,7 +164,11 @@ without a concatenation buffer. The test build checks bytes immediately
 after each instrumented clear and requires specific counts and lengths
 for named buffers, including both uses of the polynomial scratch during
 decapsulation. The direct and incremental rejection hash workspaces have
-separate cleanup tests. A separate test checks the wipe boundaries. These tests leave compiler-created copies, assembly scratch,
+separate cleanup tests. The
+[linked cleanup harness](proof/x86/Audit.md#erasure-checks) checks
+the regular and fenced objects on nine operations, including the two
+API error exits, range boundaries, the order of clear lengths and the
+two hash subranges. These tests leave compiler-created copies, assembly scratch,
 registers, spills, abnormal exits, swap and crash dumps outside their scope.
 
 The existing [nightly workflow](.github/workflows/nightly.yml) also records

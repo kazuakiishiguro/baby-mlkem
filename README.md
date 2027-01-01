@@ -28,7 +28,7 @@ extension. There is no runtime CPU dispatch. RISC-V uses the scalar path.
 
 ### Checked and fixed-size APIs on x86-64 (2027-01-01)
 
-On one AMD Ryzen Threadripper 7980X, the product at `fe34a62` completed
+On one AMD Ryzen Threadripper 7980X, the product at `dbf597d` completed
 ML-KEM-768 roundtrips faster than all eleven configurations from ten
 projects, including when validating keys on each call. Each comparison
 uses 20 alternating pairs of 1,200 iterations. The table shows the range
@@ -36,14 +36,14 @@ of paired geometric mean speedups across configurations.
 
 | Input policy | Native (AVX-512) | AVX2 | Roundtrip pairs won |
 | --- | ---: | ---: | ---: |
-| Prevalidated keys | 1.31–3.89× | 1.26–2.84× | 440/440 |
-| Checked on every call | 1.16–3.50× | 1.10–2.57× | 437/440 |
+| Prevalidated keys | 1.30–3.94× | 1.25–2.84× | 440/440 |
+| Checked on every call | 1.20–3.53× | 1.13–2.54× | 440/440 |
 
-The smallest advantage was **1.0952×** against libjade with AVX2 and
-per-call validation (95% interval 1.0232–1.1395). Eleven individual
-operation checks missed their thresholds, including AVX2 encapsulation
-against a loaded OpenSSL key. See the [full results, raw pairs and
-defensive review](benchmarks/2027-01-01-checked-api/README.md).
+The smallest paired geometric mean speedup was **1.1252×** against
+libjade with AVX2 and per-call validation (95% interval 1.1191–1.1305).
+Nine individual operation checks missed their thresholds. See the
+[raw pairs, all nine misses and linked proof coverage](benchmarks/2027-01-01-product-assurance/README.md)
+and the [prior measurement](benchmarks/2027-01-01-checked-api/README.md).
 These measurements establish throughput on the recorded host. They
 cannot rank the security of the implementations.
 

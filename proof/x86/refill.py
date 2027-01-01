@@ -144,7 +144,7 @@ def transfer(r, values, stack, lane):
             assign(values[src])
 
 
-def trace(code, entry, windows, lane=None):
+def trace(code, entry, windows, lane=None, accesses=None):
     """Follow both the unrolled Clang dispatcher and the GCC lane loop."""
     if lane is None:
         args = dict(rdi=Ptr("stream"), rsi=Ptr("capacity", -21*64),
@@ -165,6 +165,10 @@ def trace(code, entry, windows, lane=None):
         require(r.owner == code[entry].owner and (r.edges or r.op == "ret"), "refill transfer")
         values, stack = values.copy(), list(cells)
         edges, op, a = r.edges, r.op, r.args
+        if accesses is not None and op == "mov" and "[" in r.text:
+            operand = a[0] if store(r) else a[1]
+            location = address(operand.split(" PTR ")[1], values)
+            accesses.setdefault(pc, set()).add((location, store(r)))
         if op in ("lfence", "endbr64", "nop", "jmp") or (op == "xchg" and a == ["ax", "ax"]):
             pass
         elif op == "je":
@@ -238,14 +242,14 @@ def trace(code, entry, windows, lane=None):
     return pairs
 
 
-def refill_inputs(frames, sources, windows):
+def refill_inputs(frames, sources, windows, accesses=None):
     results = {}
     for pc in sorted(frames.reachable):
         r = frames.code[pc]
         if not r.summary or not r.target or frames.code[r.target].owner.split(".")[0] != DISPATCH:
             continue
         require(r.args[0].endswith(f" <{frames.code[r.target].owner}>"), "unexpected refill entry")
-        pairs = trace(frames.code, r.target, windows)
+        pairs = trace(frames.code, r.target, windows, accesses=accesses)
         origin = None
         for src in sources:
             if src not in frames.stream_bases:
@@ -293,3 +297,75 @@ def rate_origin(frames, call):
                 return None
             reg = r.args[1]
     return None
+
+
+def initial_reads(code, accesses):
+    """Only borrow a word whose reads all precede updates on every path."""
+    reads, updates = {}, []
+    for pc, events in accesses.items():
+        require(len(events) == 1, "ambiguous dispatcher access")
+        (ptr, write), = events
+        if ptr.region not in ("count", "outputs"):
+            continue
+        if write:
+            updates.append((pc, ptr))
+        else:
+            reads[pc] = ptr
+    for at, ptr in updates:
+        todo, seen = list(code[at].edges), set()
+        while todo:
+            pc = todo.pop()
+            if pc not in seen:
+                seen.add(pc)
+                require(reads.get(pc) != ptr, "dispatcher reread an updated word")
+                todo.extend(code[pc].edges)
+    return reads
+
+
+def borrow_words(frames, inputs, refills, accesses):
+    """Link the unrolled Clang dispatcher to 16 verified caller stores."""
+    code = frames.code
+    if len(refills) != 1:
+        return {}
+    call, (origin, _) = next(iter(refills.items()))
+    target = code[call].target
+    if origin is None or code[target].owner != DISPATCH:
+        return {}
+    require(not frames.preds[target] and not any(
+        pc != call and r.summary and r.target and code[r.target].owner == DISPATCH
+        for pc, r in code.items()), "ambiguous dispatcher entry")
+    require(not any(code[p].owner != DISPATCH for pc in frames.reachable
+                    if code[pc].owner == DISPATCH for p in frames.preds[pc]),
+            "branch into the dispatcher")
+    count = frames.stack_offset(call, "rcx")
+    outputs = frames.stack_offset(call, "rdx")
+    require(count is not None and outputs is not None and
+            0 <= count and count + 32 <= outputs and outputs + 64 <= frames.call_limits[origin],
+            "overlapping dispatcher arguments")
+    facts = {}
+    for i in range(8):
+        for region, base, size, slot in (("count", count, 4, i), ("outputs", outputs, 8, i+8)):
+            word = Word(base + i*size, size)
+            fact = frames.lifetime(call, word)
+            require(fact and len(fact[0]) == 1, "incomplete dispatcher argument")
+            writer, = fact[0]
+            src = code[writer].args[1]
+            if region == "count":
+                parser = frames.definition(writer, src)
+                require(src == "eax" and parser in inputs and inputs[parser][:2] == (origin, i)
+                        and code[parser].result & frames.registers[src], "unexpected cursor source")
+            else:
+                require(frames.bss_pointer(writer, src, 512), "unknown dispatcher destination")
+            facts[Ptr(region, i*size)] = (writer, 1 << (64+slot))
+    reads = initial_reads(code, accesses)
+    require(set(reads.values()) == set(facts), "incomplete dispatcher word coverage")
+    evidence = {}
+    for pc, ptr in reads.items():
+        writer, bit = facts[ptr]
+        require(code[pc].load and code[pc].op == "mov", "unsupported dispatcher read")
+        code[writer].writes |= bit
+        code[call].borrow |= bit
+        code[pc].inputs |= bit
+        code[pc].load = False
+        evidence[pc] = (call, writer, ptr)
+    return evidence

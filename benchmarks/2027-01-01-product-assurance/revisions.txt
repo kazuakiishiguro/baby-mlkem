@@ -1,0 +1,8 @@
+kyber 3edd5af5991927164edd4aacebfcbee00b8064e7 https://github.com/pq-crystals/kyber.git
+mlkem-native 5bf5679d87f0e884f45cf499226107bb2a75f11f https://github.com/pq-code-package/mlkem-native.git
+PQClean 0586a824fc0d49df0b6b6e9179d8d15d06d0974f https://github.com/PQClean/PQClean.git
+liboqs 8ab1d28d4f537608be9d348d9eda98b172d88019 https://github.com/open-quantum-safe/liboqs.git
+boringssl 698c3e8957d90731def1633e5ffe3445385e04d4 https://boringssl.googlesource.com/boringssl
+libjade-src 6446919bd12b2c280ff3c0ec7cb5ca8f219ed1e8 https://github.com/formosa-crypto/formosa-libjade.git
+botan-mlkem 1d7dc2e2e029a144c28eba0206cd468e677db2e9 https://github.com/randombit/botan.git
+openssl f70aa665263435770b0ca55afc6bd80f6d547372 https://github.com/openssl/openssl.git

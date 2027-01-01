@@ -453,14 +453,14 @@ class Packed(Machine):
                 b"".join(emit(x) + b"\xff" for x in self.outputs))
 
 
-def check_clear(path):
+def check_clear(path, *, require_memset=False):
     """Specialize the local clear to the aligned 200-byte state argument."""
     rows = instructions(path, "mlkem_cleanse")
 
     def text(r):
         return r.op + (" " + ",".join(r.args) if r.args else "")
 
-    code = list(rows.values())
+    code = [r for r in rows.values() if r.op != "lfence"]
     if code[0].op in ("push", "sub"):
         # Keep the platform memset contract explicit.
         ops = [text(r) for r in code]
@@ -476,6 +476,7 @@ def check_clear(path):
                         ["sub rsp,0x8", "mov rdx,rsi", "xor esi,esi",
                          "memset", "add rsp,0x8", "ret"]), "unexpected memset arguments")
         return
+    require(not require_memset, "expected an out-of-line memset for product cleanup")
     # GCC's size object inlines memset. RSI=200 takes the >=8 arm.
     # The first and last qwords are stored explicitly. With a 16-byte
     # aligned base, REP STOS writes (200-8)/8 qwords starting at base+8.

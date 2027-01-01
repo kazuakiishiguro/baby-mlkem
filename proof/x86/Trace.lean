@@ -3,9 +3,10 @@ import Std
 
 /-! Backwards public-register certificates for the linked x86 product.
 Each bit denotes a full GP, vector or mask register, or a flag group.
-Bits 64 and up denote local stack words used between a checked store
-and reload. A load or summarized call can have a public result contract
-for a subset of its outputs.
+Bits 64..79 denote borrowed matrix words, and bits 80 and up
+denote local spill words used between a checked store and reload.
+A load or summarized call can have a public result contract for a
+subset of its outputs.
 Instruction decoding and the contracts are outside this theorem. -/
 namespace X86Trace
 
@@ -18,6 +19,7 @@ structure Row where
   externalWrites : Nat
   result : Nat
   returns : Nat
+  borrow : Nat
   fence : Bool
   transfer : Bool
   guarded : Bool
@@ -57,10 +59,27 @@ def closed (g : Graph) (r : Row) : Bool :=
 
 -- The caller's spill words do not become inputs in a new frame.
 def registers := 2^58 - 1
-def callArgs (r : Row) := r.before &&& registers
+def matrixWords := (2^16 - 1) * 2^64
+def callArgs (r : Row) := r.before &&& (registers ||| r.borrow)
+
+-- Each execution preserves the borrowed words separately across entry.
+-- Their agreement follows from the stores in the caller.
+def Passed (r : Row) (a b x y : Regs) : Prop :=
+  Agree (r.before &&& registers) x y ∧
+  Agree r.borrow a x ∧ Agree r.borrow b y
+
+theorem passed_words {r : Row} {a b x y : Regs}
+    (low : Agree r.before a b) (p : Passed r a b x y) : Agree (callArgs r) x y := by
+  intro i hi
+  simp only [callArgs, Nat.testBit_and, Nat.testBit_or, Bool.and_eq_true, Bool.or_eq_true] at hi
+  rcases hi with ⟨before, reg | word⟩
+  · exact p.1 i (by simp [Nat.testBit_and, before, reg])
+  · exact (p.2.1 i word).symm.trans ((low i before).trans (p.2.2 i word))
 
 -- Only machine-register results can be granted by the public policy.
 def licensed (r : Row) : Bool :=
+  subset r.borrow matrixWords && subset r.borrow r.before &&
+  (r.borrow == 0 || (r.callee != 0 && r.result == 0)) &&
   subset r.externalWrites (r.writes &&& registers) && subset r.release r.externalWrites &&
   (r.callee == 0 || r.writes == (r.externalWrites ||| r.result))
 
@@ -220,7 +239,7 @@ def Compatible (g : Graph) (r : Row) (a b x y : State) : Prop :=
   event g a = event g b →
     x.pc = y.pc ∧ ((x.pc ∈ r.successors ∧ Effects r (g[x.pc]?.getD default).before
       a.regs b.regs x.regs y.regs ∧ Completed g r x.regs y.regs) ∨
-     (x.pc = r.callee ∧ r.callee ≠ 0 ∧ Agree (callArgs r) x.regs y.regs))
+     (x.pc = r.callee ∧ r.callee ≠ 0 ∧ Passed r a.regs b.regs x.regs y.regs))
 
 theorem step {g : Graph} {strong : Bool} (h : accepted g strong)
     {a b x y : State} (same : Related g a b)
@@ -256,7 +275,7 @@ theorem step {g : Graph} {strong : Bool} (h : accepted g strong)
     | none => simp [found] at guard
     | some dest =>
       simp [found] at guard
-      exact ⟨dest, rfl, mono guard args⟩
+      exact ⟨dest, rfl, mono guard (passed_words low args)⟩
 
 theorem traces {g : Graph} {strong : Bool} (h : accepted g strong) (a b : Nat → State)
     (entry : Related g (a 0) (b 0)) (n : Nat)
@@ -274,11 +293,11 @@ theorem traces {g : Graph} {strong : Bool} (h : accepted g strong) (a b : Nat �
     · exact prev k (by omega)
 
 def parse (line : String) : Option Row := do
-  let "v3" :: fields := line.splitOn " " | none
-  let before :: obs :: writes :: inputs :: rel :: ext :: result :: returns :: bar :: ctrl :: pre :: lin :: target ::
+  let "v4" :: fields := line.splitOn " " | none
+  let before :: obs :: writes :: inputs :: rel :: ext :: result :: returns :: borrow :: bar :: ctrl :: pre :: lin :: target ::
       callee :: rest ← fields.mapM String.toNat? | none
   guard (bar ≤ 1 ∧ ctrl ≤ 1 ∧ pre ≤ 1)
-  return ⟨before, obs, writes, inputs, rel, ext, result, returns, bar == 1, ctrl == 1, pre == 1,
+  return ⟨before, obs, writes, inputs, rel, ext, result, returns, borrow, bar == 1, ctrl == 1, pre == 1,
           lin, target, callee, rest⟩
 
 -- Small failures at the trust boundary, independent of any artifact.
@@ -292,7 +311,7 @@ def parse (line : String) : Option Row := do
 #guard !rowOK #[default] false { (default : Row) with writes := 2^64, externalWrites := 2^64 }
 #guard (parse "2 0 0 0 0 0 0 0 0 0 0 0 0").isNone
 #guard (parse "v2 0 0 0 0 0 0 2 0 0 0 0 0").isNone
-#guard (parse "v3 0 0 0 0 0 0 0 0 2 0 0 0 0 0").isNone
+#guard (parse "v4 0 0 0 0 0 0 0 0 0 2 0 0 0 0 0").isNone
 
 -- A return requirement must reach all exits, and cannot be a release.
 #guard !leafOK #[default] { (default : Row) with returns := 1 }
@@ -301,6 +320,12 @@ def parse (line : String) : Option Row := do
   (default : Row) with returns := 1, successors := [1, 0] }
 #guard !leafOK #[default, { (default : Row) with returns := 1 }] {
   (default : Row) with result := 1, writes := 1, externalWrites := 1, callee := 1 }
+
+#guard !licensed { (default : Row) with callee := 1, before := 2^80, borrow := 2^80 }
+#guard !licensed { (default : Row) with callee := 1, borrow := 2^64 }
+#guard licensed { (default : Row) with callee := 1, before := 2^64, borrow := 2^64 }
+#guard callArgs { (default : Row) with before := 2^80 + 2^64, borrow := 2^64 } == 2^64
+#print axioms passed_words
 
 -- A local spill may flow through an edge, but cannot enter a callee.
 #guard edgeOK { (default : Row) with before := 2^64 } (2^64)

@@ -1,15 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """Small independent instruction fixtures for the trusted x86 translators."""
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from audit import compatible, manifest
 
 from fence import instrument
 from frame import Frames
+from initial import Initial, Terms, byte_shuffle
 from lift import Ptr, Machine, merge, vector_op
 from matrix import bounded_outputs
 from path_model import (AX, BP, DX, DI, FLAGS, SP, REGS, Row, classify, derive_frames,
                         entry_prefix, infer, policy)
 from readonly import ReadOnly
-from refill import KECCAK, rate_origin, trace
+from refill import Ptr as RefillPtr, initial_reads, KECCAK, rate_origin, trace
 from streams import Producer, digest_origin, lane_suffixes, round_table
 from windows import PARSER, TABLE, parser_window, parser_windows
 
@@ -109,8 +114,8 @@ class FrameTests(unittest.TestCase):
         code = graph("je 4 <second>", self.store, "jmp 5 <join>", self.store,
                      "jne 5 <join>", *self.read)
         self.assertEqual(frame_policy(code, {"api": 1}, ()), ({}, {6: ({2, 4}, set())}))
-        self.assertTrue(code[5].before & (1 << 64))
-        self.assertFalse(code[1].before & (1 << 64))
+        self.assertTrue(code[5].before & (1 << 80))
+        self.assertFalse(code[1].before & (1 << 80))
         code = graph("je 3 <join>", self.store, *self.read)
         self.assertEqual(frame_policy(code, {"api": 1}, ()), ({3: AX}, {}))
 
@@ -406,6 +411,116 @@ class MatrixTests(unittest.TestCase):
         for source in ("mov rax,QWORD PTR [rdi]", "call 9 <nested>", "int3"):
             with self.assertRaises(SystemExit):
                 frame_policy(fixture(source), {"api": 1}, ())
+
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_cpu_scope(self):
+        cpu = {"supported_levels": ["x86-64-v3"], "vendor_id": ["AuthenticAMD"],
+               "cpu family": ["25"], "model": ["24"], "stepping": ["1"], "shared_flags": []}
+        self.assertTrue(compatible(cpu, "x86-64-v3"))
+        self.assertFalse(compatible(cpu, "x86-64-v4"))
+        self.assertFalse(compatible(cpu, "znver4"))
+        cpu["supported_levels"].append("x86-64-v4")
+        self.assertFalse(compatible(cpu, "znver4"))
+        cpu["shared_flags"] = ["avx512_vbmi2", "avx512vbmi", "avx512_vnni"]
+        self.assertTrue(compatible(cpu, "znver4"))
+        cpu["model"].append("other")
+        self.assertFalse(compatible(cpu, "native"))
+        self.assertFalse(compatible(cpu, "znver4"))
+
+    def test_manifest_inventory(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p = root/"proof.cert"
+            p.write_bytes(b"one")
+            expected = manifest(root)
+            (root/"SHA256SUMS").write_text(expected)
+            self.assertEqual(expected, manifest(root))
+            p.write_bytes(b"two")
+            self.assertNotEqual(expected, manifest(root))
+            p.write_bytes(b"one")
+            (root/"extra").touch()
+            self.assertNotEqual(expected, manifest(root))
+
+
+class InitialTests(unittest.TestCase):
+    def test_private_stack_words(self):
+        m = Initial(None, None, None, 8)
+        m.size = 32
+        p = Ptr("stack", 8)
+        m.save(p, 8, 7)
+        self.assertEqual(m.load(p, 8), 7)
+        m.save(p+4, 4, 1)
+        with self.assertRaises(SystemExit):
+            m.load(p, 8)
+        with self.assertRaises(SystemExit):
+            m.save(p+24, 4, 0)
+        m.state = Ptr("stack", 16)
+        with self.assertRaises(SystemExit):
+            m.save(p+8, 4, 0)
+
+    def test_permutation_word_order(self):
+        m = Initial(None, None, None, 4)
+        m.vector("vmovq", ["xmm0", "0x11"])
+        m.vector("vpinsrq", ["xmm1", "xmm0", "0x22", "0x1"])
+        m.vec["2"] = [3, 4]
+        m.vector("vinserti128", ["ymm3", "ymm1", "xmm2", "0x1"])
+        m.vec["4"] = [5, 6, 7, 8]
+        m.vector("vpunpckhqdq", ["ymm5", "ymm3", "ymm4"])
+        self.assertEqual(m.vec["5"], [34, 6, 4, 8])
+        m.vector("vperm2i128", ["ymm5", "ymm3", "ymm4", "0x31"])
+        self.assertEqual(m.vec["5"], [3, 4, 7, 8])
+        with self.assertRaises(SystemExit):
+            m.vector("vperm2i128", ["ymm5", "ymm3", "ymm4", "0x30"])
+
+    def test_rotate_mask(self):
+        t = Terms()
+        x = t.atom("seed", 0)
+        m = int.from_bytes(bytes([7, 0, 1, 2, 3, 4, 5, 6]), "little")
+        self.assertEqual(byte_shuffle(t, [x], [m]), [t.rotate(x, 8)])
+        for bad in (m ^ 1, m | 128, m | 8):
+            with self.assertRaises(SystemExit):
+                byte_shuffle(t, [x], [bad])
+
+    def test_complete_stream(self):
+        m = Initial(Frames({}, {}, REGS, ((0, 2016),)), None, None, 4)
+        m.wipes = 3
+        for i in range(4):
+            for j, word in enumerate(m.terms.expected(i)):
+                m.stream[i*504+j*8] = word
+        m.check_stream()
+        m.stream[8], m.stream[512] = m.stream[512], m.stream[8]
+        with self.assertRaises(SystemExit):
+            m.check_stream()
+        del m.stream[8]
+        with self.assertRaises(SystemExit):
+            m.check_stream()
+
+    def test_gcc_vector_limits(self):
+        def fixture(guard, mask):
+            return graph("mov r13,rdx", "movsxd rdi,ecx", "cmp rdi,"+guard, "ja a <stop>",
+                         "lea r9,[r13+rdi*2+0x0]", "and edx,"+mask, "popcnt edx,edx",
+                         "vextracti64x2 XMMWORD PTR [r9+rdx*2],ymm1,0x1", "nop", "ret")
+        self.assertTrue(bounded_outputs(fixture("0xe0", "0xffffff"), 1, REGS, True))
+        self.assertFalse(bounded_outputs(fixture("0xf8", "0xffffff"), 1, REGS, True))
+        self.assertFalse(bounded_outputs(fixture("0xe0", "0xffffffff"), 1, REGS, True))
+
+    def test_gcc_scalar_room(self):
+        for branch in ("jae 8 <stop>", "jb 8 <stop>"):
+            code = graph("mov r10,rdx", "movsxd rdi,ecx", "lea rsi,[r10+rdi*2]",
+                         "lea r11,[r10+0x200]", "cmp rsi,r11", branch, "mov WORD PTR [rsi],bx", "ret")
+            self.assertEqual(bounded_outputs(code, 1, REGS, True), branch.startswith("jae"))
+
+    def test_no_borrow_after_store(self):
+        p, q = RefillPtr("count", 0), RefillPtr("count", 4)
+        code = graph("mov DWORD PTR [rbx],eax", "jne 4 <end>",
+                     "mov r8d,DWORD PTR [rbx+0x4]", "ret")
+        events = {1: {(p, True)}, 3: {(q, False)}}
+        self.assertEqual(initial_reads(code, events), {3: q})
+        for reads in ({(p, False)}, {(p, False), (q, False)}):
+            with self.assertRaises(SystemExit):
+                initial_reads(code, {1: {(p, True)}, 3: reads})
 
 
 if __name__ == "__main__":

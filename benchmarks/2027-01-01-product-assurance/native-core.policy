@@ -1,0 +1,106 @@
+entry 7b10 baby_mlkem768_clear rsi,rdi,rsp
+entry 7fc0 baby_mlkem768_decaps rdx,rsi,rsp
+entry 7f00 baby_mlkem768_decaps_checked rcx,rdx,rsi,rdi,rsp,r8
+entry 7e50 baby_mlkem768_encaps_derand rcx,rdx,rsi,rdi,rsp
+entry 7d30 baby_mlkem768_encaps_derand_checked rcx,rdx,rsi,rdi,rsp,r8,r9
+entry 9920 baby_mlkem768_keypair_derand rdx,rsi,rdi,rsp
+entry 7c70 baby_mlkem768_validate_dk rsi,rdi,rsp
+entry 7b40 baby_mlkem768_validate_ek rsi,rdi,rsp
+7d78 baby_mlkem768_encaps_derand_checked rax [key validation result] call   7b40 <baby_mlkem768_validate_ek>
+7f5c baby_mlkem768_decaps_checked rax [key validation result] call   7ce0 <mlkem_ct_diff>
+98cc baby_mlkem768_decaps r8 [frame pointer or public counter reload] mov    r8,QWORD PTR [rsp+0x28]
+ad02 sample_ntt_parse_stream_avx2_ready v4 [public matrix words, pointers and counters] vmovdqu8 zmm4{k1}{z},ZMMWORD PTR [rdi+r8*1]
+ad87 sample_ntt_parse_stream_avx2_ready v4 [public matrix words, pointers and counters] vmovdqu xmm4,XMMWORD PTR [rdi+rax*1]
+adf6 sample_ntt_parse_stream_avx2_ready rcx [public matrix words, pointers and counters] movzx  ecx,BYTE PTR [rdi+0x1]
+adfa sample_ntt_parse_stream_avx2_ready r10 [public matrix words, pointers and counters] movzx  r10d,BYTE PTR [rdi]
+adfe sample_ntt_parse_stream_avx2_ready r8 [public matrix words, pointers and counters] movzx  r8d,BYTE PTR [rdi+0x2]
+matrix-word aec0 call=a42a store=a2f3 array=count offset=0 mov    r8d,DWORD PTR [rcx]
+matrix-word aed0 call=a42a store=a312 array=count offset=4 mov    r8d,DWORD PTR [rbx+0x4]
+matrix-word aee1 call=a42a store=a32f array=count offset=8 mov    r8d,DWORD PTR [rbx+0x8]
+matrix-word aef2 call=a42a store=a356 array=count offset=12 mov    r8d,DWORD PTR [rbx+0xc]
+matrix-word af03 call=a42a store=a378 array=count offset=16 mov    r8d,DWORD PTR [rbx+0x10]
+matrix-word af14 call=a42a store=a39a array=count offset=20 mov    r8d,DWORD PTR [rbx+0x14]
+matrix-word af25 call=a42a store=a3bc array=count offset=24 mov    r8d,DWORD PTR [rbx+0x18]
+matrix-word af36 call=a42a store=a3cd array=count offset=28 mov    r8d,DWORD PTR [rbx+0x1c]
+matrix-word af43 call=a42a store=a2c6 array=outputs offset=56 mov    rcx,QWORD PTR [r15+0x38]
+matrix-word af74 call=a42a store=a299 array=outputs offset=0 mov    rcx,QWORD PTR [r15]
+matrix-word af89 call=a42a store=a312 array=count offset=4 mov    r8d,DWORD PTR [rbx+0x4]
+matrix-word af9a call=a42a store=a29e array=outputs offset=8 mov    rcx,QWORD PTR [r15+0x8]
+matrix-word afb8 call=a42a store=a32f array=count offset=8 mov    r8d,DWORD PTR [rbx+0x8]
+matrix-word afc9 call=a42a store=a2a3 array=outputs offset=16 mov    rcx,QWORD PTR [r15+0x10]
+matrix-word afe7 call=a42a store=a356 array=count offset=12 mov    r8d,DWORD PTR [rbx+0xc]
+matrix-word aff8 call=a42a store=a2a8 array=outputs offset=24 mov    rcx,QWORD PTR [r15+0x18]
+matrix-word b016 call=a42a store=a378 array=count offset=16 mov    r8d,DWORD PTR [rbx+0x10]
+matrix-word b027 call=a42a store=a2ad array=outputs offset=32 mov    rcx,QWORD PTR [r15+0x20]
+matrix-word b045 call=a42a store=a39a array=count offset=20 mov    r8d,DWORD PTR [rbx+0x14]
+matrix-word b056 call=a42a store=a2b2 array=outputs offset=40 mov    rcx,QWORD PTR [r15+0x28]
+matrix-word b074 call=a42a store=a3bc array=count offset=24 mov    r8d,DWORD PTR [rbx+0x18]
+matrix-word b085 call=a42a store=a2be array=outputs offset=48 mov    rcx,QWORD PTR [r15+0x30]
+matrix-word b0a3 call=a42a store=a3cd array=count offset=28 mov    r8d,DWORD PTR [rbx+0x1c]
+constant ab7b mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512 address=117c0 bytes=00000000000000000100000000000000020000000000000003000000000000000400000000000000050000000000000006000000000000000700000000000000 vmovdqa64 zmm0,ZMMWORD PTR [rip+0x6c3b]
+constant ab85 mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512 address=11048 bytes=1900000000000000 vpbroadcastq zmm1,QWORD PTR [rip+0x64b9]
+constant ab8f mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512 address=11050 bytes=0800000000000000 vpbroadcastq zmm2,QWORD PTR [rip+0x64b7]
+constant acc8 sample_ntt_parse_stream_avx2_ready address=11800 bytes=000101020304040506070708090a0a0b0c0d0d0e0f10101112131314151616171819191a1b1c1c1d1e1f1f202122222324252526272828292a2b2b2c2d2e2e2f vmovdqa64 zmm0,ZMMWORD PTR [rip+0x6b2e]
+constant acd2 sample_ntt_parse_stream_avx2_ready address=1100c bytes=00000400 vpbroadcastd zmm1,DWORD PTR [rip+0x6330]
+constant acdc sample_ntt_parse_stream_avx2_ready address=11880 bytes=ff0f vpbroadcastw zmm2,WORD PTR [rip+0x6b9a]
+constant ace6 sample_ntt_parse_stream_avx2_ready address=11882 bytes=010d vpbroadcastw zmm3,WORD PTR [rip+0x6b92]
+constant ad64 sample_ntt_parse_stream_avx2_ready address=12660 bytes=000101020304040506070708090a0a0b vmovdqa xmm0,XMMWORD PTR [rip+0x78f4]
+constant ad6c sample_ntt_parse_stream_avx2_ready address=1100c bytes=00000400 vpbroadcastd xmm1,DWORD PTR [rip+0x6297]
+constant ad75 sample_ntt_parse_stream_avx2_ready address=11880 bytes=ff0f vpbroadcastw xmm2,WORD PTR [rip+0x6b02]
+constant ad7e sample_ntt_parse_stream_avx2_ready address=11882 bytes=010d vpbroadcastw xmm3,WORD PTR [rip+0x6afb]
+constant d57e sha3_sample_ntt_tail_shared_clang_avx512 address=11e40 bytes=2800000000000000480000000000000068000000000000008800000000000000a800000000000000c800000000000000e8000000000000000801000000000000 vpaddq zmm1,zmm0,ZMMWORD PTR [rip+0x48b8]
+constant d590 sha3_sample_ntt_tail_shared_clang_avx512 address=11e80 bytes=2801000000000000480100000000000068010000000000008801000000000000a801000000000000c801000000000000e8010000000000000802000000000000 vpaddq zmm0,zmm0,ZMMWORD PTR [rip+0x48e6]
+parser-window acb0 length=504 reads=ad02,ad87,adf6,adfa,adfe calls=a2dd,a2fc,a31b,a338,a35a,a37c,a39e,a3c0,d23f
+parser-window acb0 length=168 reads=ad02,ad87,adf6,adfa,adfe calls=abf2,ac24,b178,d65e
+matrix-source a2cb seed=rdi+0..31 suffix=12500 rounds=12540 call   65b0 <mlkem_keccakf8_sparse_matrix_3_store_blocks_avx512>
+seed-origin 9977 producer=a2cb digest=995d bytes=0..31 baby_mlkem768_keypair_derand
+seed-origin c27a producer=a2cb ek=1152..1183 kpke_prepare_public_hash_no_cache_shared_clang_avx512
+parser-rate ac24 permutation=ac12 length=168 mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512
+parser-rate b178 permutation=b166 length=168 sample_ntt8_refill_lane_clang
+parser-rate d65e permutation=d647 length=168 sha3_sample_ntt_tail_shared_clang_avx512
+matrix-refill a42a producer=a2cb lane=0 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=1 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=2 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=3 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=4 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=5 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=6 permutation=b166 parser=b178 length=168
+matrix-refill a42a producer=a2cb lane=7 permutation=b166 parser=b178 length=168
+matrix-input a2dd producer=a2cb lane=0 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a2fc producer=a2cb lane=1 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a31b producer=a2cb lane=2 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a338 producer=a2cb lane=3 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a35a producer=a2cb lane=4 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a37c producer=a2cb lane=5 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a39e producer=a2cb lane=6 length=504 reads=ad02,ad87,adf6,adfa,adfe
+matrix-input a3c0 producer=a2cb lane=7 length=504 reads=ad02,ad87,adf6,adfa,adfe
+leaf-call a2dd sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a2fc sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a31b sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a338 sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a35a sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a37c sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a39e sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call a3c0 sample_ntt8_matrix rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call abf2 mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512 rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call ac24 mlkem_keygen_prf_cbd_eta2_32_sample_tail_avx512 rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+return ae61 sample_ntt_parse_stream_avx2_ready rax
+leaf-call b178 sample_ntt8_refill_lane_clang rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call d23f sha3_sample_ntt_tail_shared_clang_avx512 rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+leaf-call d65e sha3_sample_ntt_tail_shared_clang_avx512 rax call   acb0 <sample_ntt_parse_stream_avx2_ready>
+derived a3c5 sample_ntt8_matrix stores=a2ef calls=a2fc,a31b,a338,a35a,a37c,a39e,a3c0 cmp    DWORD PTR [rsp+0x1c],0x100
+derived a3d3 sample_ntt8_matrix stores=a30e calls=a31b,a338,a35a,a37c,a39e,a3c0 cmp    DWORD PTR [rsp+0x18],0x100
+derived b5f2 ntt_tail_mont_lazy_raw_avx512_pair stores=b5f0 calls=- pop    rax
+derived e6af compress_encode_poly_d10x3_shared_clang_avx512 stores=e6ad calls=- pop    rdx
+derived 100d2 shake256_mlkem768_rejection stores=100d0 calls=- pop    rbp
+derived c27f kpke_prepare_public_hash_no_cache_shared_clang_avx512 stores=c23a calls=c254,c27a mov    rcx,QWORD PTR [rsp+0x10]
+derived c284 kpke_prepare_public_hash_no_cache_shared_clang_avx512 stores=c235 calls=c254,c27a mov    r8d,DWORD PTR [rsp+0xc]
+bounded-call a2fc sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call a31b sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call a338 sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call a35a sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call a37c sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call a39e sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call a3c0 sample_ntt8_matrix call   acb0 <sample_ntt_parse_stream_avx2_ready>
+bounded-call c254 kpke_prepare_public_hash_no_cache_shared_clang_avx512 call   c2b0 <byte_decode_d12_avx2>
+bounded-call c27a kpke_prepare_public_hash_no_cache_shared_clang_avx512 call   a240 <sample_ntt8_matrix>

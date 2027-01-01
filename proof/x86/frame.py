@@ -285,3 +285,79 @@ class Frames:
             if word and word.width in (4, 8):
                 return self.lifetime(pc, word)
         return None
+
+    def private_preparation(self, dispatch, derived, releases):
+        """The Clang preparation wrapper passes no address of its frame.
+
+        Check the only two calls before the reloads. The register-only
+        decoder writes to RSI. The matrix wrapper's declared outputs are
+        in BSS and its frame has been checked at the dispatcher.
+        """
+        owner = "kpke_prepare_public_hash_no_cache_shared_clang_avx512"
+        pcs = sorted(pc for pc in self.reachable if self.code[pc].owner == owner)
+        if not pcs:
+            return
+        calls = [p for p in pcs if self.code[p].summary]
+        if len(calls) != 2 or any(not self.code[p].target for p in calls):
+            return
+        decoder, matrix = [self.code[p].target for p in calls]
+        if (self.code[decoder].owner != "byte_decode_d12_avx2" or
+                self.code[matrix].owner != self.code[dispatch].owner or
+                any(not self.code[p].args[0].endswith(f" <{self.code[self.code[p].target].owner}>")
+                    for p in calls)):
+            return
+        # Stack isolation applies to the two register-only calls only if
+        # the caller has not made any address in this frame available.
+        allocated = False
+        for pc in pcs:
+            r = self.code[pc]
+            if ((pc in self.roots and pc != pcs[0]) or
+                    any(self.code[p].owner != owner for p in self.preds[pc])):
+                return
+            if pc > calls[1]:
+                if any(edge <= calls[1] for edge in r.edges):
+                    return
+                continue
+            if not allocated and r.op == "push" and r.args[0] != "rsp":
+                continue
+            if not allocated and r.op == "sub" and r.args == ["rsp", "0x18"]:
+                allocated = True
+                continue
+            if (r.summary and not allocated) or r.op in ("push", "pop", "leave", "rep"):
+                return
+            if re.search(r"\b(?:r|e)?sp[l]?\b", r.text) and not (
+                    allocated and r.op == "mov" and stack_word(r.args[0]) and
+                    stack_word(r.args[0]).end <= 24 and r.args[1] in ("rcx", "r8d")):
+                return
+        at, offsets = decoder, set()
+        while self.code[at].op != "ret":
+            r = self.code[at]
+            if (r.owner != self.code[decoder].owner or r.summary or r.edges != (r.end,) or
+                    r.op in ("push", "pop", "leave", "rep") or r.writes & self.registers["rsi"]):
+                return
+            if store(r):
+                m = re.fullmatch(r"YMMWORD PTR \[rsi(?:\+(0x[0-9a-f]+))?\]", r.args[0])
+                if not m or r.op != "vmovdqu":
+                    return
+                offsets.add(int(m[1] or "0", 0))
+            at = r.end
+        if offsets != set(range(0, 512, 32)):
+            return
+        for pc in calls:
+            self.call_limits[pc] = 24
+        for pc in pcs:
+            r = self.code[pc]
+            if pc not in releases or pc <= calls[1] or r.op != "mov":
+                continue
+            word = stack_word(r.args[1])
+            if word not in (Word(12, 4), Word(16, 8)):
+                continue
+            fact = self.lifetime(pc, word)
+            if fact and fact[1] == set(calls):
+                # infer() will now require these arguments at every caller.
+                bit = 1 << (80+len(derived))
+                for writer in fact[0]:
+                    self.code[writer].writes |= bit
+                r.inputs |= bit
+                r.load = False
+                derived[pc] = fact

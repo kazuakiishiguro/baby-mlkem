@@ -4177,3 +4177,20 @@
   initialization calls disappear.
 - The [linked checks and measurements](benchmarks/2027-01-01-matrix/README.md)
   include the remaining origin assumptions and the two-stage speed gate.
+
+## 2027-01-01 product assurance at dbf597d
+
+- Connected the GCC eight-lane initial loop to its refill dispatcher and
+  checked 252 AVX2 stream words per four-lane schedule against symbolic
+  round equations. The Python translation is part of the trusted base.
+- Tracked 16 caller words through the Clang dispatcher and two private
+  spills in public-key preparation. The native policy lists eight
+  remaining public results, down from 33 on the same executable.
+- Checked the sequence and ranges of normal cleanup calls using a separate
+  test link for each regular and fenced product. The [offline review
+  procedure](proof/x86/Audit.md) identifies deployment assumptions and
+  preserves the distinction between local tests and independent review.
+- The [host results](benchmarks/2027-01-01-product-assurance/README.md)
+  cover 42 links and 176 performance checks. All 44 roundtrip comparisons
+  passed. Seven individual median ratios were below 1 and two additional
+  confidence intervals missed the threshold.

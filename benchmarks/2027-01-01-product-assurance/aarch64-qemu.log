@@ -1,0 +1,18 @@
+baby_mlkem768_aarch64_checked.o text_sha256=017ff6c1526595c4166091d343926b22f0767ab8bcc149c7aceec728b491f331
+'Profile.entry_agreement' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Profile.fenced_predictions' depends on axioms: [propext, Classical.choice, Quot.sound]
+clear words=21 sample_sites=0 validation_sites=0
+validate_ek words=143 sample_sites=0 validation_sites=1
+validate_dk words=3253 sample_sites=0 validation_sites=1
+keypair_derand words=12012 sample_sites=18 validation_sites=0
+encaps_derand words=13352 sample_sites=18 validation_sites=0
+decaps words=15154 sample_sites=18 validation_sites=0
+encaps_derand_checked words=13438 sample_sites=18 validation_sites=1
+decaps_checked words=18332 sample_sites=18 validation_sites=1
+aarch64_trace_check=PASS
+test_product text_sha256=017ff6c1526595c4166091d343926b22f0767ab8bcc149c7aceec728b491f331
+product API: ACVP KEM vectors, 20 key checks, 768 coefficient positions and checked KEM passed
+test_threads text_sha256=017ff6c1526595c4166091d343926b22f0767ab8bcc149c7aceec728b491f331
+OK: 4 threads x 100 roundtrips
+bench text_sha256=017ff6c1526595c4166091d343926b22f0767ab8bcc149c7aceec728b491f331
+corpus_bytes=381228 sha256=e4d8f908f9a3c59171deeed712925760b194d692b0c571861f204eabef976b67

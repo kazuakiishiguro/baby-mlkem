@@ -1,0 +1,1405 @@
+goal_profile=avx2
+compiler_version=Ubuntu clang version 18.1.3 (1ubuntu1)
+cxx_compiler_version=Ubuntu clang version 18.1.3 (1ubuntu1)
+local_avx512_instruction_audit=pass
+host_cpu=AMD Ryzen Threadripper 7980X 64-Cores
+host_kernel=Linux 6.8.0-163-generic
+goal_report_utc=2027-01-01T06:17:07Z
+iters=1200 runs=20
+warmup_runs=4
+bootstrap_samples=20000
+bench_suites=kyber_upstream_avx2,kyber_upstream_avx2_fair,mlkem_native,pqclean_avx2,liboqs,boringssl,libcrux_rust,libjade_mlkem768_avx2,botan_mlkem,openssl_mlkem,wolfssl_mlkem
+local_AVX2_BACKEND=core (Makefile default)
+PIN_CPU=0
+C_COMPILER=clang
+CXX_COMPILER=/usr/bin/clang++
+gcc_install_dir=/usr/lib/gcc/x86_64-linux-gnu/13
+UPDATE_REPOS=0
+git_repos_preupdated=0
+allow_cached_comparator=0
+stats_mode=median
+trim_count=1
+local_bench_reuse=1
+skip_local_build=1
+local_bench_bin=./bench_productc
+local_roundtrip_metric=mlkem_roundtrip_core_ns_per_op
+bench_isa_profile=avx2
+bench_profile_tag=goal-avx2
+local_OPT_CFLAGS=-O3 -fno-semantic-interposition -fvisibility=hidden
+local_EXTRA_CFLAGS=-fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing
+local_ARCH_CFLAGS=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+local_ASFLAGS=-Wa,--noexecstack
+mlkem_native_auto=1
+mlkem_native_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -maes
+mlkem_native_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -maes -fomit-frame-pointer -std=c99
+upstream_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -std=c99
+pqclean_clean_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -std=c99
+pqclean_avx2_cflags=-march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -O3 -Wall -Wextra -Wpedantic -Werror -Wmissing-prototypes -Wredundant-decls -Wpointer-arith -Wshadow -std=c99 -I../../../common
+pqclean_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -std=c99
+liboqs_dist_build=OFF
+liboqs_opt_target=x86-64-v3
+liboqs_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+liboqs_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+boringssl_c_flags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+boringssl_cxx_flags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+boringssl_harness_flags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+libcrux_rustflags=-C target-cpu=x86-64-v3 -C codegen-units=1
+libcrux_crate_version=0.0.13
+libcrux_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+libjade_harness_cflags=-D_GNU_SOURCE -O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -std=c99
+botan_adapter_mode=internal-core-direct
+botan_cache_policy=wire-key-parse-and-operation-rebuild-per-call
+botan_modules=ml_kem,keccak_perm_bmi2
+botan_cxx=/usr/bin/clang++
+botan_cc_family=clang
+botan_compiler_pairing=required
+botan_allow_compiler_fallback=0
+botan_cxxflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -fno-semantic-interposition --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+botan_disabled_modules=keccak_perm_avx512
+botan_harness_cflags=-O3 <profile ARCH_CFLAGS> -fomit-frame-pointer -fno-stack-protector -std=c11
+botan_harness_cxxflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f --gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13
+openssl_cflags=-O3 -fno-semantic-interposition -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+openssl_harness_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f
+openssl_ia32cap=:~0x10000
+effective_local_OPT_CFLAGS=-O3 -fno-semantic-interposition -fvisibility=hidden
+effective_local_EXTRA_CFLAGS=-fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing
+fair_upstream_cflags=-O3 -fno-semantic-interposition -fvisibility=hidden -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -fno-stack-protector -falign-loops=32 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-strict-aliasing -std=c99
+
+[kyber_upstream_avx2] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] kyber_product_kyber_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[kyber_upstream_avx2] competitor_binary_sha256=b30922519ce7f3aeb4a76e73048eb900979ac3c4cee297c6be897c6f618145ad
+[kyber_upstream_avx2] warmup=1/4 order=local-first
+[kyber_upstream_avx2] warmup=2/4 order=competitor-first
+[kyber_upstream_avx2] warmup=3/4 order=local-first
+[kyber_upstream_avx2] warmup=4/4 order=competitor-first
+[kyber_upstream_avx2] run=1/20 order=local-first
+[kyber_upstream_avx2] run=1 keygen=5592.31/6512.38 encaps=4190.04/6558.45 decaps=5753.05/7140.84 roundtrip=15788.07/20210.12
+[kyber_upstream_avx2] run=2/20 order=competitor-first
+[kyber_upstream_avx2] run=2 keygen=5490.92/6924.31 encaps=4288.35/6249.17 decaps=5869.14/7194.07 roundtrip=15908.00/21223.77
+[kyber_upstream_avx2] run=3/20 order=local-first
+[kyber_upstream_avx2] run=3 keygen=5503.87/6400.12 encaps=4184.85/6323.53 decaps=5950.32/6902.85 roundtrip=15979.88/19861.73
+[kyber_upstream_avx2] run=4/20 order=competitor-first
+[kyber_upstream_avx2] run=4 keygen=5614.94/6597.03 encaps=4156.57/6227.12 decaps=5763.81/7341.89 roundtrip=15784.50/20339.40
+[kyber_upstream_avx2] run=5/20 order=local-first
+[kyber_upstream_avx2] run=5 keygen=5487.61/6413.36 encaps=4172.02/6596.58 decaps=5771.95/6922.04 roundtrip=15785.51/20028.81
+[kyber_upstream_avx2] run=6/20 order=competitor-first
+[kyber_upstream_avx2] run=6 keygen=5608.83/6400.93 encaps=4143.79/6734.08 decaps=5775.18/6916.91 roundtrip=15798.94/20428.13
+[kyber_upstream_avx2] run=7/20 order=local-first
+[kyber_upstream_avx2] run=7 keygen=5520.41/6503.73 encaps=4157.28/6518.31 decaps=5876.03/6998.65 roundtrip=15773.54/20158.06
+[kyber_upstream_avx2] run=8/20 order=competitor-first
+[kyber_upstream_avx2] run=8 keygen=5490.50/6393.53 encaps=4151.08/6270.78 decaps=5805.03/6900.83 roundtrip=15825.96/19897.28
+[kyber_upstream_avx2] run=9/20 order=local-first
+[kyber_upstream_avx2] run=9 keygen=5495.80/6522.47 encaps=4196.33/6258.69 decaps=5771.62/6905.74 roundtrip=15835.02/20283.32
+[kyber_upstream_avx2] run=10/20 order=competitor-first
+[kyber_upstream_avx2] run=10 keygen=5487.74/6464.85 encaps=4162.51/6257.28 decaps=6274.41/6923.40 roundtrip=16117.39/20105.99
+[kyber_upstream_avx2] run=11/20 order=local-first
+[kyber_upstream_avx2] run=11 keygen=5529.62/6452.62 encaps=4168.68/6779.58 decaps=5782.13/6901.98 roundtrip=15945.93/20361.77
+[kyber_upstream_avx2] run=12/20 order=competitor-first
+[kyber_upstream_avx2] run=12 keygen=5486.20/6396.48 encaps=4146.63/6271.68 decaps=5764.63/6912.15 roundtrip=15789.05/19893.38
+[kyber_upstream_avx2] run=13/20 order=local-first
+[kyber_upstream_avx2] run=13 keygen=5604.26/6418.04 encaps=4153.79/6358.24 decaps=5766.38/6897.71 roundtrip=15898.49/19906.31
+[kyber_upstream_avx2] run=14/20 order=competitor-first
+[kyber_upstream_avx2] run=14 keygen=5696.67/6381.87 encaps=4251.10/6597.34 decaps=5811.21/7125.90 roundtrip=16137.36/20221.61
+[kyber_upstream_avx2] run=15/20 order=local-first
+[kyber_upstream_avx2] run=15 keygen=6031.00/6489.64 encaps=4166.90/6390.69 decaps=5917.15/6975.54 roundtrip=16577.84/19982.37
+[kyber_upstream_avx2] run=16/20 order=competitor-first
+[kyber_upstream_avx2] run=16 keygen=5498.45/6435.16 encaps=4167.06/6251.14 decaps=5766.05/6948.65 roundtrip=15911.24/19911.72
+[kyber_upstream_avx2] run=17/20 order=local-first
+[kyber_upstream_avx2] run=17 keygen=5503.59/6717.67 encaps=4159.39/6271.66 decaps=5755.06/7163.42 roundtrip=15792.80/20399.25
+[kyber_upstream_avx2] run=18/20 order=competitor-first
+[kyber_upstream_avx2] run=18 keygen=5575.16/6383.93 encaps=4167.43/6303.38 decaps=6275.47/6908.67 roundtrip=16155.51/19855.65
+[kyber_upstream_avx2] run=19/20 order=local-first
+[kyber_upstream_avx2] run=19 keygen=5519.75/6531.24 encaps=4264.93/6543.99 decaps=5838.98/7115.16 roundtrip=15853.39/20210.35
+[kyber_upstream_avx2] run=20/20 order=competitor-first
+[kyber_upstream_avx2] run=20 keygen=5700.81/6476.26 encaps=4157.02/6356.15 decaps=5773.56/6912.77 roundtrip=16030.11/19823.04
+[kyber_upstream_avx2]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15934.43
+local_roundtrip_sd_ns=196.16
+local_roundtrip_median_ns=15875.94
+local_roundtrip_trimmed_ns=15907.62
+competitor_roundtrip_mean_ns=20155.10
+competitor_roundtrip_sd_ns=322.01
+competitor_roundtrip_median_ns=20132.03
+competitor_roundtrip_trimmed_ns=20114.18
+selected_local_roundtrip_ns=15875.94
+selected_competitor_roundtrip_ns=20132.03
+local_ns_div_competitor_ns=0.789x
+local_speedup_unrounded=1.26808396857131
+local_speedup_vs_competitor=1.268x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5571.92
+keygen_local_median_ns=5520.08
+keygen_competitor_mean_ns=6490.78
+keygen_competitor_median_ns=6458.74
+keygen_speedup_ratio_of_medians=1.1700x
+keygen_speedup_gmean=1.1650x
+keygen_speedup_ci95_low=1.1494x
+keygen_speedup_ci95_high=1.1807x
+keygen_speedup_median=1.1664x
+keygen_wins=20/20
+keygen_local_first_median=1.1678x
+keygen_competitor_first_median=1.1652x
+encaps_runs=20
+encaps_local_mean_ns=4180.29
+encaps_local_median_ns=4166.98
+encaps_competitor_mean_ns=6405.89
+encaps_competitor_median_ns=6339.84
+encaps_speedup_ratio_of_medians=1.5214x
+encaps_speedup_gmean=1.5319x
+encaps_speedup_ci95_low=1.5147x
+encaps_speedup_ci95_high=1.5510x
+encaps_speedup_median=1.5208x
+encaps_wins=20/20
+encaps_local_first_median=1.5340x
+encaps_competitor_first_median=1.5116x
+decaps_runs=20
+decaps_local_mean_ns=5853.06
+decaps_local_median_ns=5778.66
+decaps_competitor_mean_ns=7000.46
+decaps_competitor_median_ns=6922.72
+decaps_speedup_ratio_of_medians=1.1980x
+decaps_speedup_gmean=1.1962x
+decaps_speedup_ci95_low=1.1778x
+decaps_speedup_ci95_high=1.2133x
+decaps_speedup_median=1.1975x
+decaps_wins=20/20
+decaps_local_first_median=1.1963x
+decaps_competitor_first_median=1.1984x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15934.43
+roundtrip_local_median_ns=15875.94
+roundtrip_competitor_mean_ns=20155.10
+roundtrip_competitor_median_ns=20132.03
+roundtrip_speedup_ratio_of_medians=1.2681x
+roundtrip_speedup_gmean=1.2648x
+roundtrip_speedup_ci95_low=1.2532x
+roundtrip_speedup_ci95_high=1.2768x
+roundtrip_speedup_median=1.2644x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.2759x
+roundtrip_competitor_first_median=1.2552x
+
+[kyber_upstream_avx2_fair] source_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] kyber_product_kyber_commit=3edd5af5991927164edd4aacebfcbee00b8064e7
+[kyber_upstream_avx2_fair] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[kyber_upstream_avx2_fair] competitor_binary_sha256=0c97c79793a3b31f970cd2b8e61de3f7c8f0c2a338530ebf5c48c53f266d3b93
+[kyber_upstream_avx2_fair] warmup=1/4 order=local-first
+[kyber_upstream_avx2_fair] warmup=2/4 order=competitor-first
+[kyber_upstream_avx2_fair] warmup=3/4 order=local-first
+[kyber_upstream_avx2_fair] warmup=4/4 order=competitor-first
+[kyber_upstream_avx2_fair] run=1/20 order=local-first
+[kyber_upstream_avx2_fair] run=1 keygen=5512.70/6483.35 encaps=4187.45/6525.50 decaps=6211.12/6984.17 roundtrip=16218.70/20118.39
+[kyber_upstream_avx2_fair] run=2/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=2 keygen=5507.17/6526.15 encaps=4148.78/6704.25 decaps=5806.20/6979.32 roundtrip=15830.99/20465.46
+[kyber_upstream_avx2_fair] run=3/20 order=local-first
+[kyber_upstream_avx2_fair] run=3 keygen=5504.94/6586.29 encaps=4175.76/6409.01 decaps=5807.99/6981.72 roundtrip=15819.39/20078.34
+[kyber_upstream_avx2_fair] run=4/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=4 keygen=5561.52/6691.99 encaps=4154.28/6444.33 decaps=5786.00/7140.79 roundtrip=15812.46/20583.03
+[kyber_upstream_avx2_fair] run=5/20 order=local-first
+[kyber_upstream_avx2_fair] run=5 keygen=5555.66/6481.05 encaps=4355.33/6453.63 decaps=5764.98/6976.95 roundtrip=15927.16/20070.67
+[kyber_upstream_avx2_fair] run=6/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=6 keygen=5483.14/6529.82 encaps=4171.72/6640.57 decaps=5777.53/6980.28 roundtrip=15814.39/20389.22
+[kyber_upstream_avx2_fair] run=7/20 order=local-first
+[kyber_upstream_avx2_fair] run=7 keygen=5507.24/6753.25 encaps=4178.60/6338.73 decaps=5810.10/7413.27 roundtrip=15835.62/20463.40
+[kyber_upstream_avx2_fair] run=8/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=8 keygen=5506.13/6690.07 encaps=4150.27/6595.96 decaps=5769.74/7203.26 roundtrip=15821.69/20427.53
+[kyber_upstream_avx2_fair] run=9/20 order=local-first
+[kyber_upstream_avx2_fair] run=9 keygen=5522.56/6869.45 encaps=4168.61/6378.70 decaps=5784.06/7223.65 roundtrip=15811.30/20805.51
+[kyber_upstream_avx2_fair] run=10/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=10 keygen=5509.58/6667.79 encaps=4169.37/6306.94 decaps=5784.14/7037.35 roundtrip=15925.89/20224.38
+[kyber_upstream_avx2_fair] run=11/20 order=local-first
+[kyber_upstream_avx2_fair] run=11 keygen=5541.87/6529.82 encaps=4156.94/6617.95 decaps=5914.05/6978.88 roundtrip=15908.58/20441.67
+[kyber_upstream_avx2_fair] run=12/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=12 keygen=5562.15/6556.62 encaps=4150.68/6319.77 decaps=5950.30/6982.23 roundtrip=15910.75/19987.93
+[kyber_upstream_avx2_fair] run=13/20 order=local-first
+[kyber_upstream_avx2_fair] run=13 keygen=5536.36/6530.40 encaps=4192.19/6400.71 decaps=5920.83/7014.56 roundtrip=16012.18/20109.56
+[kyber_upstream_avx2_fair] run=14/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=14 keygen=5499.06/6579.93 encaps=4154.19/6313.12 decaps=5788.35/7079.62 roundtrip=15789.66/20188.23
+[kyber_upstream_avx2_fair] run=15/20 order=local-first
+[kyber_upstream_avx2_fair] run=15 keygen=5514.74/6459.55 encaps=4159.85/6421.69 decaps=5791.65/6986.55 roundtrip=15809.92/20057.88
+[kyber_upstream_avx2_fair] run=16/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=16 keygen=5541.73/6930.10 encaps=4323.98/6314.81 decaps=5742.36/7467.10 roundtrip=15926.37/21046.94
+[kyber_upstream_avx2_fair] run=17/20 order=local-first
+[kyber_upstream_avx2_fair] run=17 keygen=5540.67/6476.85 encaps=4183.57/6669.89 decaps=5764.53/6981.44 roundtrip=15896.60/21466.76
+[kyber_upstream_avx2_fair] run=18/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=18 keygen=6129.16/7617.60 encaps=4565.54/6955.25 decaps=6044.68/8019.32 roundtrip=15882.25/22765.64
+[kyber_upstream_avx2_fair] run=19/20 order=local-first
+[kyber_upstream_avx2_fair] run=19 keygen=5817.83/6547.41 encaps=4153.19/6592.27 decaps=5740.62/6987.74 roundtrip=15777.43/20367.20
+[kyber_upstream_avx2_fair] run=20/20 order=competitor-first
+[kyber_upstream_avx2_fair] run=20 keygen=5491.04/6819.94 encaps=4185.84/6449.38 decaps=5802.69/7294.58 roundtrip=15926.27/20806.35
+[kyber_upstream_avx2_fair]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15882.88
+local_roundtrip_sd_ns=100.34
+local_roundtrip_median_ns=15858.94
+local_roundtrip_trimmed_ns=15870.08
+competitor_roundtrip_mean_ns=20543.20
+competitor_roundtrip_sd_ns=643.01
+competitor_roundtrip_median_ns=20408.38
+competitor_roundtrip_trimmed_ns=20450.58
+selected_local_roundtrip_ns=15858.94
+selected_competitor_roundtrip_ns=20408.38
+local_ns_div_competitor_ns=0.777x
+local_speedup_unrounded=1.28686920023318
+local_speedup_vs_competitor=1.287x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5567.26
+keygen_local_median_ns=5518.65
+keygen_competitor_mean_ns=6666.37
+keygen_competitor_median_ns=6568.27
+keygen_speedup_ratio_of_medians=1.1902x
+keygen_speedup_gmean=1.1970x
+keygen_speedup_ci95_low=1.1832x
+keygen_speedup_ci95_high=1.2108x
+keygen_speedup_median=1.1937x
+keygen_wins=20/20
+keygen_local_first_median=1.1772x
+keygen_competitor_first_median=1.2067x
+encaps_runs=20
+encaps_local_mean_ns=4204.31
+encaps_local_median_ns=4170.55
+encaps_competitor_mean_ns=6492.62
+encaps_competitor_median_ns=6446.85
+encaps_speedup_ratio_of_medians=1.5458x
+encaps_speedup_gmean=1.5442x
+encaps_speedup_ci95_low=1.5270x
+encaps_speedup_ci95_high=1.5617x
+encaps_speedup_median=1.5378x
+encaps_wins=20/20
+encaps_local_first_median=1.5393x
+encaps_competitor_first_median=1.5321x
+decaps_runs=20
+decaps_local_mean_ns=5838.10
+decaps_local_median_ns=5790.00
+decaps_competitor_mean_ns=7135.64
+decaps_competitor_median_ns=7001.15
+decaps_speedup_ratio_of_medians=1.2092x
+decaps_speedup_gmean=1.2218x
+decaps_speedup_ci95_low=1.2026x
+decaps_speedup_ci95_high=1.2415x
+decaps_speedup_median=1.2139x
+decaps_wins=20/20
+decaps_local_first_median=1.2083x
+decaps_competitor_first_median=1.2286x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15882.88
+roundtrip_local_median_ns=15858.94
+roundtrip_competitor_mean_ns=20543.20
+roundtrip_competitor_median_ns=20408.38
+roundtrip_speedup_ratio_of_medians=1.2869x
+roundtrip_speedup_gmean=1.2929x
+roundtrip_speedup_ci95_low=1.2775x
+roundtrip_speedup_ci95_high=1.3120x
+roundtrip_speedup_median=1.2901x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.2771x
+roundtrip_competitor_first_median=1.2919x
+
+[mlkem_native] source_commit=5bf5679d87f0e884f45cf499226107bb2a75f11f
+[mlkem_native] mlkem_native_product_mlkem_native_commit=5bf5679d87f0e884f45cf499226107bb2a75f11f
+[mlkem_native] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[mlkem_native] competitor_binary_sha256=14ada4a45e21bc47a803c3edd2aa66dcb1228b9d9bf7597965733ac7da806903
+[mlkem_native] warmup=1/4 order=local-first
+[mlkem_native] warmup=2/4 order=competitor-first
+[mlkem_native] warmup=3/4 order=local-first
+[mlkem_native] warmup=4/4 order=competitor-first
+[mlkem_native] run=1/20 order=local-first
+[mlkem_native] run=1 keygen=5513.57/6032.34 encaps=4163.94/6456.57 decaps=5785.30/8322.97 roundtrip=15776.37/20783.78
+[mlkem_native] run=2/20 order=competitor-first
+[mlkem_native] run=2 keygen=6085.28/5933.71 encaps=4558.89/6457.57 decaps=6455.95/8329.95 roundtrip=17333.13/21102.34
+[mlkem_native] run=3/20 order=local-first
+[mlkem_native] run=3 keygen=6123.98/6476.90 encaps=4768.34/6753.37 decaps=6440.75/8523.88 roundtrip=17725.93/20765.12
+[mlkem_native] run=4/20 order=competitor-first
+[mlkem_native] run=4 keygen=5700.48/6009.27 encaps=4248.15/6379.63 decaps=5805.21/8284.11 roundtrip=15856.08/20904.95
+[mlkem_native] run=5/20 order=local-first
+[mlkem_native] run=5 keygen=5508.62/5964.93 encaps=4189.02/6360.04 decaps=5797.36/8410.42 roundtrip=15858.61/20790.88
+[mlkem_native] run=6/20 order=competitor-first
+[mlkem_native] run=6 keygen=5532.74/5951.57 encaps=4146.84/6354.50 decaps=5771.49/8628.87 roundtrip=15790.44/20807.50
+[mlkem_native] run=7/20 order=local-first
+[mlkem_native] run=7 keygen=5521.76/6143.09 encaps=4157.09/6468.88 decaps=5879.01/8322.15 roundtrip=15820.41/20948.78
+[mlkem_native] run=8/20 order=competitor-first
+[mlkem_native] run=8 keygen=5507.91/5970.88 encaps=4156.72/6436.04 decaps=5870.63/8332.13 roundtrip=15860.16/21039.13
+[mlkem_native] run=9/20 order=local-first
+[mlkem_native] run=9 keygen=5607.25/5968.10 encaps=4167.55/6382.29 decaps=5771.66/8346.01 roundtrip=15943.17/20833.58
+[mlkem_native] run=10/20 order=competitor-first
+[mlkem_native] run=10 keygen=5555.13/5931.26 encaps=4172.01/6399.15 decaps=5769.35/8332.70 roundtrip=15813.88/20882.35
+[mlkem_native] run=11/20 order=local-first
+[mlkem_native] run=11 keygen=6052.69/5947.66 encaps=4309.85/6375.98 decaps=5791.34/8313.59 roundtrip=16385.25/20792.68
+[mlkem_native] run=12/20 order=competitor-first
+[mlkem_native] run=12 keygen=5580.81/5960.73 encaps=4165.40/6392.97 decaps=5769.26/8515.16 roundtrip=15915.17/20728.54
+[mlkem_native] run=13/20 order=local-first
+[mlkem_native] run=13 keygen=5521.99/5981.09 encaps=4189.24/6368.31 decaps=5989.15/8342.04 roundtrip=15862.02/20799.40
+[mlkem_native] run=14/20 order=competitor-first
+[mlkem_native] run=14 keygen=5500.08/5925.86 encaps=4164.01/6487.12 decaps=5842.27/8341.48 roundtrip=15863.79/20812.46
+[mlkem_native] run=15/20 order=local-first
+[mlkem_native] run=15 keygen=5598.45/5938.52 encaps=4388.11/6398.66 decaps=5771.22/8438.36 roundtrip=15802.73/21017.79
+[mlkem_native] run=16/20 order=competitor-first
+[mlkem_native] run=16 keygen=5587.76/6045.57 encaps=4154.07/6420.07 decaps=5772.17/8317.10 roundtrip=15863.64/20817.93
+[mlkem_native] run=17/20 order=local-first
+[mlkem_native] run=17 keygen=5534.57/5947.42 encaps=4168.13/6401.83 decaps=5789.69/8377.87 roundtrip=15854.37/20826.35
+[mlkem_native] run=18/20 order=competitor-first
+[mlkem_native] run=18 keygen=5764.14/5904.18 encaps=4669.59/6402.39 decaps=5978.01/8338.61 roundtrip=15750.29/20717.40
+[mlkem_native] run=19/20 order=local-first
+[mlkem_native] run=19 keygen=5529.21/5967.57 encaps=4254.42/6373.89 decaps=5768.95/8287.88 roundtrip=15865.63/21036.21
+[mlkem_native] run=20/20 order=competitor-first
+[mlkem_native] run=20 keygen=5496.40/5957.68 encaps=4196.67/6358.14 decaps=5766.62/8291.10 roundtrip=15863.70/20772.74
+[mlkem_native]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=16040.24
+local_roundtrip_sd_ns=529.10
+local_roundtrip_median_ns=15861.09
+local_roundtrip_trimmed_ns=15962.70
+competitor_roundtrip_mean_ns=20859.00
+competitor_roundtrip_sd_ns=112.11
+competitor_roundtrip_median_ns=20815.19
+competitor_roundtrip_trimmed_ns=20853.34
+selected_local_roundtrip_ns=15861.09
+selected_competitor_roundtrip_ns=20815.19
+local_ns_div_competitor_ns=0.762x
+local_speedup_unrounded=1.31234328788248
+local_speedup_vs_competitor=1.312x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5641.14
+keygen_local_median_ns=5544.85
+keygen_competitor_mean_ns=5997.92
+keygen_competitor_median_ns=5962.83
+keygen_speedup_ratio_of_medians=1.0754x
+keygen_speedup_gmean=1.0637x
+keygen_speedup_ci95_low=1.0479x
+keygen_speedup_ci95_high=1.0774x
+keygen_speedup_median=1.0751x
+keygen_wins=18/20
+keygen_local_first_median=1.0769x
+keygen_competitor_first_median=1.0719x
+encaps_runs=20
+encaps_local_mean_ns=4269.40
+encaps_local_median_ns=4180.52
+encaps_competitor_mean_ns=6421.37
+encaps_competitor_median_ns=6398.90
+encaps_speedup_ratio_of_medians=1.5306x
+encaps_speedup_gmean=1.5052x
+encaps_speedup_ci95_low=1.4810x
+encaps_speedup_ci95_high=1.5267x
+encaps_speedup_median=1.5258x
+encaps_wins=20/20
+encaps_local_first_median=1.5192x
+encaps_competitor_first_median=1.5331x
+decaps_runs=20
+decaps_local_mean_ns=5879.27
+decaps_local_median_ns=5790.51
+decaps_competitor_mean_ns=8369.82
+decaps_competitor_median_ns=8335.66
+decaps_speedup_ratio_of_medians=1.4395x
+decaps_speedup_gmean=1.4243x
+decaps_speedup_ci95_low=1.4024x
+decaps_speedup_ci95_high=1.4434x
+decaps_speedup_median=1.4372x
+decaps_wins=20/20
+decaps_local_first_median=1.4376x
+decaps_competitor_first_median=1.4328x
+roundtrip_runs=20
+roundtrip_local_mean_ns=16040.24
+roundtrip_local_median_ns=15861.09
+roundtrip_competitor_mean_ns=20859.00
+roundtrip_competitor_median_ns=20815.19
+roundtrip_speedup_ratio_of_medians=1.3123x
+roundtrip_speedup_gmean=1.3010x
+roundtrip_speedup_ci95_low=1.2817x
+roundtrip_speedup_ci95_high=1.3159x
+roundtrip_speedup_median=1.3130x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.3124x
+roundtrip_competitor_first_median=1.3138x
+
+[pqclean_avx2] source_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] pqclean_product_pqclean_commit=0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+[pqclean_avx2] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[pqclean_avx2] competitor_binary_sha256=aff5358a5269f655dddb7fa222b8410516403958c356bf8d39546881e53c7e95
+[pqclean_avx2] warmup=1/4 order=local-first
+[pqclean_avx2] warmup=2/4 order=competitor-first
+[pqclean_avx2] warmup=3/4 order=local-first
+[pqclean_avx2] warmup=4/4 order=competitor-first
+[pqclean_avx2] run=1/20 order=local-first
+[pqclean_avx2] run=1 keygen=5594.72/6762.82 encaps=4156.72/6403.36 decaps=5796.46/7583.38 roundtrip=15818.10/21825.11
+[pqclean_avx2] run=2/20 order=competitor-first
+[pqclean_avx2] run=2 keygen=5537.89/6592.95 encaps=4193.77/6362.12 decaps=5790.80/7420.07 roundtrip=15999.81/20526.46
+[pqclean_avx2] run=3/20 order=local-first
+[pqclean_avx2] run=3 keygen=5597.19/6665.97 encaps=4169.14/6546.15 decaps=5773.14/7322.40 roundtrip=15963.05/20793.59
+[pqclean_avx2] run=4/20 order=competitor-first
+[pqclean_avx2] run=4 keygen=5491.22/6907.71 encaps=4164.18/6363.02 decaps=5760.70/7554.53 roundtrip=15894.54/21211.56
+[pqclean_avx2] run=5/20 order=local-first
+[pqclean_avx2] run=5 keygen=5495.34/6939.85 encaps=4162.70/6430.73 decaps=5772.22/7452.40 roundtrip=15824.72/21106.43
+[pqclean_avx2] run=6/20 order=competitor-first
+[pqclean_avx2] run=6 keygen=5493.90/6815.21 encaps=4153.73/6435.65 decaps=5864.13/7556.26 roundtrip=15814.41/21289.17
+[pqclean_avx2] run=7/20 order=local-first
+[pqclean_avx2] run=7 keygen=5512.96/6757.23 encaps=4277.50/6401.18 decaps=5791.20/7440.09 roundtrip=15879.55/20653.93
+[pqclean_avx2] run=8/20 order=competitor-first
+[pqclean_avx2] run=8 keygen=5478.50/6732.82 encaps=4189.12/6433.59 decaps=5787.50/7264.87 roundtrip=15771.69/20476.33
+[pqclean_avx2] run=9/20 order=local-first
+[pqclean_avx2] run=9 keygen=5541.76/6838.72 encaps=4159.83/6396.70 decaps=5782.72/7428.35 roundtrip=15944.18/20927.83
+[pqclean_avx2] run=10/20 order=competitor-first
+[pqclean_avx2] run=10 keygen=5557.31/6581.65 encaps=4148.85/6628.61 decaps=5760.04/7578.11 roundtrip=15852.05/20827.90
+[pqclean_avx2] run=11/20 order=local-first
+[pqclean_avx2] run=11 keygen=5504.17/6768.55 encaps=4219.60/6403.71 decaps=5812.32/7450.06 roundtrip=15866.26/20837.78
+[pqclean_avx2] run=12/20 order=competitor-first
+[pqclean_avx2] run=12 keygen=5494.42/6509.10 encaps=4161.21/6393.97 decaps=5799.28/7285.08 roundtrip=15894.93/20591.35
+[pqclean_avx2] run=13/20 order=local-first
+[pqclean_avx2] run=13 keygen=5510.52/6785.19 encaps=4199.52/6773.12 decaps=5779.02/7346.95 roundtrip=15790.71/21048.85
+[pqclean_avx2] run=14/20 order=competitor-first
+[pqclean_avx2] run=14 keygen=5484.73/6619.80 encaps=4160.96/6457.51 decaps=5790.26/7260.64 roundtrip=15777.89/20453.77
+[pqclean_avx2] run=15/20 order=local-first
+[pqclean_avx2] run=15 keygen=5502.43/6631.22 encaps=4177.06/6590.55 decaps=5768.01/7511.24 roundtrip=15932.28/20756.97
+[pqclean_avx2] run=16/20 order=competitor-first
+[pqclean_avx2] run=16 keygen=5564.24/6688.60 encaps=4206.56/6772.76 decaps=5772.12/7498.14 roundtrip=15890.59/21089.35
+[pqclean_avx2] run=17/20 order=local-first
+[pqclean_avx2] run=17 keygen=5505.39/6536.51 encaps=4175.58/6420.19 decaps=5778.17/7676.98 roundtrip=15942.82/21044.76
+[pqclean_avx2] run=18/20 order=competitor-first
+[pqclean_avx2] run=18 keygen=5493.62/6531.48 encaps=4157.53/6409.22 decaps=6150.25/7296.89 roundtrip=16129.27/20560.81
+[pqclean_avx2] run=19/20 order=local-first
+[pqclean_avx2] run=19 keygen=5505.65/6677.03 encaps=4173.26/6531.18 decaps=5878.27/7301.02 roundtrip=15814.40/20553.73
+[pqclean_avx2] run=20/20 order=competitor-first
+[pqclean_avx2] run=20 keygen=5505.63/6495.37 encaps=4182.51/6525.63 decaps=5855.18/7313.69 roundtrip=15883.98/20569.02
+[pqclean_avx2]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15884.26
+local_roundtrip_sd_ns=86.14
+local_roundtrip_median_ns=15881.76
+local_roundtrip_trimmed_ns=15876.90
+competitor_roundtrip_mean_ns=20857.24
+competitor_roundtrip_sd_ns=344.08
+competitor_roundtrip_median_ns=20810.75
+competitor_roundtrip_trimmed_ns=20825.88
+selected_local_roundtrip_ns=15881.76
+selected_competitor_roundtrip_ns=20810.75
+local_ns_div_competitor_ns=0.763x
+local_speedup_unrounded=1.31035467405543
+local_speedup_vs_competitor=1.310x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5518.58
+keygen_local_median_ns=5505.51
+keygen_competitor_mean_ns=6691.89
+keygen_competitor_median_ns=6682.82
+keygen_speedup_ratio_of_medians=1.2138x
+keygen_speedup_gmean=1.2124x
+keygen_speedup_ci95_low=1.2021x
+keygen_speedup_ci95_high=1.2234x
+keygen_speedup_median=1.2079x
+keygen_wins=20/20
+keygen_local_first_median=1.2192x
+keygen_competitor_first_median=1.1963x
+encaps_runs=20
+encaps_local_mean_ns=4179.47
+encaps_local_median_ns=4171.20
+encaps_competitor_mean_ns=6483.95
+encaps_competitor_median_ns=6432.16
+encaps_speedup_ratio_of_medians=1.5420x
+encaps_speedup_gmean=1.5512x
+encaps_speedup_ci95_low=1.5386x
+encaps_speedup_ci95_high=1.5645x
+encaps_speedup_median=1.5432x
+encaps_wins=20/20
+encaps_local_first_median=1.5427x
+encaps_competitor_first_median=1.5455x
+decaps_runs=20
+decaps_local_mean_ns=5813.09
+decaps_local_median_ns=5788.88
+decaps_competitor_mean_ns=7427.06
+decaps_competitor_median_ns=7434.22
+decaps_speedup_ratio_of_medians=1.2842x
+decaps_speedup_gmean=1.2776x
+decaps_speedup_ci95_low=1.2632x
+decaps_speedup_ci95_high=1.2908x
+decaps_speedup_median=1.2832x
+decaps_wins=20/20
+decaps_local_first_median=1.2847x
+decaps_competitor_first_median=1.2688x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15884.26
+roundtrip_local_median_ns=15881.76
+roundtrip_competitor_mean_ns=20857.24
+roundtrip_competitor_median_ns=20810.75
+roundtrip_speedup_ratio_of_medians=1.3104x
+roundtrip_speedup_gmean=1.3129x
+roundtrip_speedup_ci95_low=1.3032x
+roundtrip_speedup_ci95_high=1.3238x
+roundtrip_speedup_median=1.3077x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.3130x
+roundtrip_competitor_first_median=1.2973x
+
+[liboqs] source_commit=8ab1d28d4f537608be9d348d9eda98b172d88019
+[liboqs] liboqs_product_liboqs_commit=8ab1d28d4f537608be9d348d9eda98b172d88019
+[liboqs] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[liboqs] competitor_binary_sha256=f68e14993eaa0ac55b4508bcefe225d9e669ad1550ab7ea466087084d1957628
+[liboqs] warmup=1/4 order=local-first
+[liboqs] warmup=2/4 order=competitor-first
+[liboqs] warmup=3/4 order=local-first
+[liboqs] warmup=4/4 order=competitor-first
+[liboqs] run=1/20 order=local-first
+[liboqs] run=1 keygen=5475.93/6963.29 encaps=4168.94/7588.94 decaps=5854.38/9384.62 roundtrip=15822.36/24037.81
+[liboqs] run=2/20 order=competitor-first
+[liboqs] run=2 keygen=5584.66/6948.10 encaps=4159.01/8184.32 decaps=5838.89/9714.07 roundtrip=15785.76/24239.22
+[liboqs] run=3/20 order=local-first
+[liboqs] run=3 keygen=5587.85/7222.70 encaps=4172.40/7394.59 decaps=5793.49/9407.85 roundtrip=15834.16/24209.33
+[liboqs] run=4/20 order=competitor-first
+[liboqs] run=4 keygen=5530.37/6971.29 encaps=4192.35/7754.16 decaps=5789.32/9337.66 roundtrip=15874.52/24241.58
+[liboqs] run=5/20 order=local-first
+[liboqs] run=5 keygen=5616.99/6952.27 encaps=4169.99/7601.68 decaps=5781.31/9633.40 roundtrip=15790.39/24333.34
+[liboqs] run=6/20 order=competitor-first
+[liboqs] run=6 keygen=5489.16/7135.07 encaps=4171.66/7358.80 decaps=6316.20/9412.63 roundtrip=16294.51/24225.38
+[liboqs] run=7/20 order=local-first
+[liboqs] run=7 keygen=5642.73/6951.76 encaps=4153.26/7415.51 decaps=5772.42/9412.70 roundtrip=15806.93/23921.46
+[liboqs] run=8/20 order=competitor-first
+[liboqs] run=8 keygen=5683.63/6949.90 encaps=4267.55/7418.03 decaps=5773.00/9416.95 roundtrip=15795.07/23900.24
+[liboqs] run=9/20 order=local-first
+[liboqs] run=9 keygen=5552.10/7075.75 encaps=4156.31/7597.46 decaps=5760.99/9426.52 roundtrip=15804.99/24147.72
+[liboqs] run=10/20 order=competitor-first
+[liboqs] run=10 keygen=5511.16/7211.22 encaps=4162.73/7494.70 decaps=5802.15/9514.34 roundtrip=15933.94/24140.12
+[liboqs] run=11/20 order=local-first
+[liboqs] run=11 keygen=5568.44/6956.50 encaps=4154.46/7458.26 decaps=5772.69/9464.28 roundtrip=15802.49/23994.33
+[liboqs] run=12/20 order=competitor-first
+[liboqs] run=12 keygen=5518.46/7131.62 encaps=4248.14/7404.62 decaps=5779.08/9587.57 roundtrip=15876.59/24097.76
+[liboqs] run=13/20 order=local-first
+[liboqs] run=13 keygen=5620.21/6967.06 encaps=4158.74/7414.94 decaps=5785.55/9402.77 roundtrip=15808.72/23938.39
+[liboqs] run=14/20 order=competitor-first
+[liboqs] run=14 keygen=5488.77/6973.66 encaps=4190.22/7408.77 decaps=5802.69/9667.29 roundtrip=15848.30/24168.70
+[liboqs] run=15/20 order=local-first
+[liboqs] run=15 keygen=5502.89/6975.47 encaps=4162.16/7434.98 decaps=5791.50/9404.86 roundtrip=15818.53/23938.65
+[liboqs] run=16/20 order=competitor-first
+[liboqs] run=16 keygen=5503.05/7203.25 encaps=4186.00/7420.47 decaps=5800.64/9558.61 roundtrip=15818.38/24393.04
+[liboqs] run=17/20 order=local-first
+[liboqs] run=17 keygen=5505.76/6978.56 encaps=4163.51/7443.11 decaps=6174.41/9431.58 roundtrip=16209.30/23950.84
+[liboqs] run=18/20 order=competitor-first
+[liboqs] run=18 keygen=5493.86/6981.10 encaps=4185.99/7450.57 decaps=5791.76/9453.30 roundtrip=15803.73/23987.81
+[liboqs] run=19/20 order=local-first
+[liboqs] run=19 keygen=5566.34/6965.82 encaps=4201.40/7418.87 decaps=5795.42/9407.29 roundtrip=15856.90/23958.84
+[liboqs] run=20/20 order=competitor-first
+[liboqs] run=20 keygen=5514.47/6968.07 encaps=4180.09/7439.41 decaps=5791.04/9835.60 roundtrip=15827.51/24196.43
+[liboqs]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15870.65
+local_roundtrip_sd_ns=135.87
+local_roundtrip_median_ns=15820.44
+local_roundtrip_trimmed_ns=15851.82
+competitor_roundtrip_mean_ns=24101.05
+competitor_roundtrip_sd_ns=148.51
+competitor_roundtrip_median_ns=24118.94
+competitor_roundtrip_trimmed_ns=24095.98
+selected_local_roundtrip_ns=15820.44
+selected_competitor_roundtrip_ns=24118.94
+local_ns_div_competitor_ns=0.656x
+local_speedup_unrounded=1.52454245123952
+local_speedup_vs_competitor=1.525x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5547.84
+keygen_local_median_ns=5524.41
+keygen_competitor_mean_ns=7024.12
+keygen_competitor_median_ns=6972.48
+keygen_speedup_ratio_of_medians=1.2621x
+keygen_speedup_gmean=1.2661x
+keygen_speedup_ci95_low=1.2554x
+keygen_speedup_ci95_high=1.2767x
+keygen_speedup_median=1.2676x
+keygen_wins=20/20
+keygen_local_first_median=1.2595x
+keygen_competitor_first_median=1.2706x
+encaps_runs=20
+encaps_local_mean_ns=4180.25
+encaps_local_median_ns=4170.82
+encaps_competitor_mean_ns=7505.11
+encaps_competitor_median_ns=7437.19
+encaps_speedup_ratio_of_medians=1.7831x
+encaps_speedup_gmean=1.7949x
+encaps_speedup_ci95_low=1.7775x
+encaps_speedup_ci95_high=1.8178x
+encaps_speedup_median=1.7842x
+encaps_wins=20/20
+encaps_local_first_median=1.7870x
+encaps_competitor_first_median=1.7762x
+decaps_runs=20
+decaps_local_mean_ns=5838.35
+decaps_local_median_ns=5791.63
+decaps_competitor_mean_ns=9493.69
+decaps_competitor_median_ns=9429.05
+decaps_speedup_ratio_of_medians=1.6280x
+decaps_speedup_gmean=1.6264x
+decaps_speedup_ci95_low=1.6042x
+decaps_speedup_ci95_high=1.6448x
+decaps_speedup_median=1.6317x
+decaps_wins=20/20
+decaps_local_first_median=1.6246x
+decaps_competitor_first_median=1.6438x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15870.65
+roundtrip_local_median_ns=15820.44
+roundtrip_competitor_mean_ns=24101.05
+roundtrip_competitor_median_ns=24118.94
+roundtrip_speedup_ratio_of_medians=1.5245x
+roundtrip_speedup_gmean=1.5186x
+roundtrip_speedup_ci95_low=1.5116x
+roundtrip_speedup_ci95_high=1.5250x
+roundtrip_speedup_median=1.5181x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.5163x
+roundtrip_competitor_first_median=1.5214x
+
+[boringssl] source_commit=698c3e8957d90731def1633e5ffe3445385e04d4
+[boringssl] boringssl_product_boringssl_commit=698c3e8957d90731def1633e5ffe3445385e04d4
+[boringssl] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[boringssl] competitor_binary_sha256=d923495ae499a942d3fc44916394363290ae7ae238f7edd7e7ca1acac677d4a3
+[boringssl] warmup=1/4 order=local-first
+[boringssl] warmup=2/4 order=competitor-first
+[boringssl] warmup=3/4 order=local-first
+[boringssl] warmup=4/4 order=competitor-first
+[boringssl] run=1/20 order=local-first
+[boringssl] run=1 keygen=5475.56/9837.58 encaps=4172.52/10756.18 decaps=5881.33/14185.03 roundtrip=15849.27/35162.34
+[boringssl] run=2/20 order=competitor-first
+[boringssl] run=2 keygen=5471.07/9686.04 encaps=4266.56/10593.67 decaps=5754.84/14169.73 roundtrip=15789.88/34714.03
+[boringssl] run=3/20 order=local-first
+[boringssl] run=3 keygen=5548.43/9739.20 encaps=4159.98/10608.70 decaps=5772.73/14327.32 roundtrip=15852.09/34924.81
+[boringssl] run=4/20 order=competitor-first
+[boringssl] run=4 keygen=6003.59/9685.85 encaps=4245.54/10741.65 decaps=5729.04/14152.31 roundtrip=15720.23/34758.65
+[boringssl] run=5/20 order=local-first
+[boringssl] run=5 keygen=5532.69/9816.47 encaps=4412.74/10635.10 decaps=5744.55/14207.76 roundtrip=15757.68/34678.18
+[boringssl] run=6/20 order=competitor-first
+[boringssl] run=6 keygen=5821.29/9790.30 encaps=4297.38/10572.51 decaps=6088.37/14364.97 roundtrip=15687.63/35058.14
+[boringssl] run=7/20 order=local-first
+[boringssl] run=7 keygen=5507.20/9733.70 encaps=4165.45/10830.56 decaps=5767.10/14187.37 roundtrip=15862.74/34672.22
+[boringssl] run=8/20 order=competitor-first
+[boringssl] run=8 keygen=5479.12/9998.82 encaps=4164.80/10694.73 decaps=5764.92/14202.93 roundtrip=15767.57/34821.18
+[boringssl] run=9/20 order=local-first
+[boringssl] run=9 keygen=5501.28/9733.83 encaps=4165.40/10592.66 decaps=5758.72/15054.62 roundtrip=15859.29/34728.25
+[boringssl] run=10/20 order=competitor-first
+[boringssl] run=10 keygen=5474.30/9789.40 encaps=4151.87/10673.02 decaps=5985.97/14199.28 roundtrip=16010.69/34646.13
+[boringssl] run=11/20 order=local-first
+[boringssl] run=11 keygen=5492.54/9745.45 encaps=4178.07/10624.80 decaps=5782.71/14145.96 roundtrip=15877.75/34640.53
+[boringssl] run=12/20 order=competitor-first
+[boringssl] run=12 keygen=5489.13/9772.15 encaps=4180.17/10750.86 decaps=5776.01/14189.61 roundtrip=15893.60/34797.25
+[boringssl] run=13/20 order=local-first
+[boringssl] run=13 keygen=5500.88/9755.91 encaps=4169.80/10632.30 decaps=5797.01/14236.27 roundtrip=15781.53/34783.16
+[boringssl] run=14/20 order=competitor-first
+[boringssl] run=14 keygen=5465.71/9674.88 encaps=4174.20/10731.36 decaps=5754.86/14284.92 roundtrip=15768.02/34769.45
+[boringssl] run=15/20 order=local-first
+[boringssl] run=15 keygen=5670.96/9750.67 encaps=4233.33/10613.12 decaps=5769.54/14337.20 roundtrip=15763.05/34860.03
+[boringssl] run=16/20 order=competitor-first
+[boringssl] run=16 keygen=5474.64/9724.51 encaps=4158.82/10676.05 decaps=6138.56/14227.21 roundtrip=16233.49/34848.23
+[boringssl] run=17/20 order=local-first
+[boringssl] run=17 keygen=5515.98/9723.45 encaps=4143.70/10825.54 decaps=5742.12/14203.78 roundtrip=15772.64/34913.39
+[boringssl] run=18/20 order=competitor-first
+[boringssl] run=18 keygen=5478.69/9688.48 encaps=4156.70/10608.89 decaps=5763.18/14195.82 roundtrip=15794.28/34686.16
+[boringssl] run=19/20 order=local-first
+[boringssl] run=19 keygen=5532.13/9841.32 encaps=4180.77/10639.71 decaps=5781.63/14279.74 roundtrip=15914.58/34736.74
+[boringssl] run=20/20 order=competitor-first
+[boringssl] run=20 keygen=5478.36/9714.18 encaps=4148.56/10703.79 decaps=5763.80/14279.70 roundtrip=15762.84/34693.08
+[boringssl]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15835.94
+local_roundtrip_sd_ns=120.05
+local_roundtrip_median_ns=15792.08
+local_roundtrip_trimmed_ns=15822.10
+competitor_roundtrip_mean_ns=34794.60
+competitor_roundtrip_sd_ns=136.94
+competitor_roundtrip_median_ns=34764.05
+competitor_roundtrip_trimmed_ns=34782.73
+selected_local_roundtrip_ns=15792.08
+selected_competitor_roundtrip_ns=34764.05
+local_ns_div_competitor_ns=0.454x
+local_speedup_unrounded=2.20135979554308
+local_speedup_vs_competitor=2.201x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5545.68
+keygen_local_median_ns=5496.71
+keygen_competitor_mean_ns=9760.11
+keygen_competitor_median_ns=9742.33
+keygen_speedup_ratio_of_medians=1.7724x
+keygen_speedup_gmean=1.7604x
+keygen_speedup_ci95_low=1.7387x
+keygen_speedup_ci95_high=1.7775x
+keygen_speedup_median=1.7718x
+keygen_wins=20/20
+keygen_local_first_median=1.7714x
+keygen_competitor_first_median=1.7718x
+encaps_runs=20
+encaps_local_mean_ns=4196.32
+encaps_local_median_ns=4171.16
+encaps_competitor_mean_ns=10675.26
+encaps_competitor_median_ns=10656.36
+encaps_speedup_ratio_of_medians=2.5548x
+encaps_speedup_gmean=2.5442x
+encaps_speedup_ci95_low=2.5218x
+encaps_speedup_ci95_high=2.5633x
+encaps_speedup_median=2.5512x
+encaps_wins=20/20
+encaps_local_first_median=2.5474x
+encaps_competitor_first_median=2.5675x
+decaps_runs=20
+decaps_local_mean_ns=5815.85
+decaps_local_median_ns=5768.32
+decaps_competitor_mean_ns=14271.58
+decaps_competitor_median_ns=14205.77
+decaps_speedup_ratio_of_medians=2.4627x
+decaps_speedup_gmean=2.4542x
+decaps_speedup_ci95_low=2.4287x
+decaps_speedup_ci95_high=2.4799x
+decaps_speedup_median=2.4634x
+decaps_wins=20/20
+decaps_local_first_median=2.4716x
+decaps_competitor_first_median=2.4627x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15835.94
+roundtrip_local_median_ns=15792.08
+roundtrip_competitor_mean_ns=34794.60
+roundtrip_competitor_median_ns=34764.05
+roundtrip_speedup_ratio_of_medians=2.2014x
+roundtrip_speedup_gmean=2.1972x
+roundtrip_speedup_ci95_low=2.1886x
+roundtrip_speedup_ci95_high=2.2052x
+roundtrip_speedup_median=2.2008x
+roundtrip_wins=20/20
+roundtrip_local_first_median=2.2019x
+roundtrip_competitor_first_median=2.1997x
+
+[libcrux_rust] libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_crate_version=0.0.13
+[libcrux_rust] libcrux_product_libcrux_lock_sha256=cf4040b593599a27ec542eb0add077ce4dd792062227f5feec73a3e9d2732500
+[libcrux_rust] libcrux_product_latest_crate_version=unchecked
+[libcrux_rust] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[libcrux_rust] competitor_binary_sha256=6baa4762d6fa6d7db82a4c94d584c89dfac72576378b5c5ea94ce33ab9d389ac
+[libcrux_rust] warmup=1/4 order=local-first
+[libcrux_rust] warmup=2/4 order=competitor-first
+[libcrux_rust] warmup=3/4 order=local-first
+[libcrux_rust] warmup=4/4 order=competitor-first
+[libcrux_rust] run=1/20 order=local-first
+[libcrux_rust] run=1 keygen=5513.85/8200.90 encaps=4155.68/8567.35 decaps=5762.28/9451.91 roundtrip=15902.21/26510.38
+[libcrux_rust] run=2/20 order=competitor-first
+[libcrux_rust] run=2 keygen=5497.21/8242.37 encaps=4258.81/8697.56 decaps=5733.56/9407.65 roundtrip=15784.51/26474.47
+[libcrux_rust] run=3/20 order=local-first
+[libcrux_rust] run=3 keygen=5494.23/8217.37 encaps=4185.35/8674.99 decaps=5766.88/9466.21 roundtrip=15811.08/26475.57
+[libcrux_rust] run=4/20 order=competitor-first
+[libcrux_rust] run=4 keygen=5484.95/8212.04 encaps=4173.27/8663.71 decaps=5764.10/9385.60 roundtrip=15779.81/26425.68
+[libcrux_rust] run=5/20 order=local-first
+[libcrux_rust] run=5 keygen=5495.18/8215.05 encaps=4157.59/8637.89 decaps=5773.03/9531.07 roundtrip=15784.21/26545.37
+[libcrux_rust] run=6/20 order=competitor-first
+[libcrux_rust] run=6 keygen=5462.45/8213.69 encaps=4155.20/8556.59 decaps=5763.25/9428.45 roundtrip=15872.77/26549.67
+[libcrux_rust] run=7/20 order=local-first
+[libcrux_rust] run=7 keygen=5666.84/8695.99 encaps=4189.17/9174.48 decaps=5758.49/9429.73 roundtrip=15864.24/26569.36
+[libcrux_rust] run=8/20 order=competitor-first
+[libcrux_rust] run=8 keygen=5508.20/8226.96 encaps=4169.06/8554.77 decaps=5765.15/9393.31 roundtrip=15767.41/26475.69
+[libcrux_rust] run=9/20 order=local-first
+[libcrux_rust] run=9 keygen=5544.51/8216.00 encaps=4148.98/8576.53 decaps=5763.80/9470.83 roundtrip=15906.37/26600.24
+[libcrux_rust] run=10/20 order=competitor-first
+[libcrux_rust] run=10 keygen=5496.28/8206.86 encaps=4253.18/8614.22 decaps=5807.74/9450.89 roundtrip=15852.02/26526.31
+[libcrux_rust] run=11/20 order=local-first
+[libcrux_rust] run=11 keygen=5495.44/8206.99 encaps=4153.79/8615.08 decaps=5761.75/9500.15 roundtrip=15783.62/26549.18
+[libcrux_rust] run=12/20 order=competitor-first
+[libcrux_rust] run=12 keygen=5737.35/8294.96 encaps=4291.55/8606.00 decaps=6094.07/9460.61 roundtrip=16467.99/26610.18
+[libcrux_rust] run=13/20 order=local-first
+[libcrux_rust] run=13 keygen=5494.42/8476.74 encaps=4171.36/8698.93 decaps=5769.40/9523.94 roundtrip=15874.02/26617.83
+[libcrux_rust] run=14/20 order=competitor-first
+[libcrux_rust] run=14 keygen=5515.31/8185.27 encaps=4177.85/8624.21 decaps=5853.58/9548.72 roundtrip=15910.26/26672.38
+[libcrux_rust] run=15/20 order=local-first
+[libcrux_rust] run=15 keygen=5501.44/8221.52 encaps=4146.28/8681.09 decaps=5761.81/9493.92 roundtrip=15789.64/26540.86
+[libcrux_rust] run=16/20 order=competitor-first
+[libcrux_rust] run=16 keygen=5504.91/8192.52 encaps=4170.80/8611.58 decaps=5750.80/9421.75 roundtrip=15800.95/26449.49
+[libcrux_rust] run=17/20 order=local-first
+[libcrux_rust] run=17 keygen=5646.71/8226.06 encaps=4176.78/8585.45 decaps=5780.40/9513.65 roundtrip=15917.74/26524.01
+[libcrux_rust] run=18/20 order=competitor-first
+[libcrux_rust] run=18 keygen=5992.81/8212.56 encaps=4167.26/8609.53 decaps=5789.41/9564.91 roundtrip=16277.59/26526.97
+[libcrux_rust] run=19/20 order=local-first
+[libcrux_rust] run=19 keygen=5562.57/8245.77 encaps=4261.44/8568.75 decaps=5776.97/9497.85 roundtrip=15817.59/26618.15
+[libcrux_rust] run=20/20 order=competitor-first
+[libcrux_rust] run=20 keygen=5495.53/8315.59 encaps=4156.46/8557.49 decaps=5874.52/9448.85 roundtrip=15763.31/26538.90
+[libcrux_rust]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15886.37
+local_roundtrip_sd_ns=176.91
+local_roundtrip_median_ns=15834.81
+local_roundtrip_trimmed_ns=15860.89
+competitor_roundtrip_mean_ns=26540.03
+competitor_roundtrip_sd_ns=62.68
+competitor_roundtrip_median_ns=26539.88
+competitor_roundtrip_trimmed_ns=26539.03
+selected_local_roundtrip_ns=15834.81
+selected_competitor_roundtrip_ns=26539.88
+local_ns_div_competitor_ns=0.597x
+local_speedup_unrounded=1.67604716319525
+local_speedup_vs_competitor=1.676x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5555.51
+keygen_local_median_ns=5503.17
+keygen_competitor_mean_ns=8261.26
+keygen_competitor_median_ns=8216.69
+keygen_speedup_ratio_of_medians=1.4931x
+keygen_speedup_gmean=1.4872x
+keygen_speedup_ci95_low=1.4705x
+keygen_speedup_ci95_high=1.5007x
+keygen_speedup_median=1.4935x
+keygen_wins=20/20
+keygen_local_first_median=1.4939x
+keygen_competitor_first_median=1.4934x
+encaps_runs=20
+encaps_local_mean_ns=4185.99
+encaps_local_median_ns=4171.08
+encaps_competitor_mean_ns=8643.81
+encaps_competitor_median_ns=8612.90
+encaps_speedup_ratio_of_medians=2.0649x
+encaps_speedup_gmean=2.0648x
+encaps_speedup_ci95_low=2.0507x
+encaps_speedup_ci95_high=2.0816x
+encaps_speedup_median=2.0645x
+encaps_wins=20/20
+encaps_local_first_median=2.0734x
+encaps_competitor_first_median=2.0590x
+decaps_runs=20
+decaps_local_mean_ns=5793.55
+decaps_local_median_ns=5766.01
+decaps_competitor_mean_ns=9469.50
+decaps_competitor_median_ns=9463.41
+decaps_speedup_ratio_of_medians=1.6412x
+decaps_speedup_gmean=1.6346x
+decaps_speedup_ci95_low=1.6236x
+decaps_speedup_ci95_high=1.6425x
+decaps_speedup_median=1.6406x
+decaps_wins=20/20
+decaps_local_first_median=1.6450x
+decaps_competitor_first_median=1.6303x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15886.37
+roundtrip_local_median_ns=15834.81
+roundtrip_competitor_mean_ns=26540.03
+roundtrip_competitor_median_ns=26539.88
+roundtrip_speedup_ratio_of_medians=1.6760x
+roundtrip_speedup_gmean=1.6707x
+roundtrip_speedup_ci95_low=1.6621x
+roundtrip_speedup_ci95_high=1.6770x
+roundtrip_speedup_median=1.6747x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.6758x
+roundtrip_competitor_first_median=1.6743x
+
+[libjade_mlkem768_avx2] libjade_release_tag=6446919bd12b2c280ff3c0ec7cb5ca8f219ed1e8
+[libjade_mlkem768_avx2] libjade_product_libjade_release_tag=6446919bd12b2c280ff3c0ec7cb5ca8f219ed1e8
+[libjade_mlkem768_avx2] libjade_product_libjade_source_commit=unchecked
+[libjade_mlkem768_avx2] libjade_product_libjade_assembly_sha256=96555b008b199904bda2fbb94e7a0adebf41b03ec579a3d8a54335ee441cd4ff
+[libjade_mlkem768_avx2] libjade_product_latest_release_tag=unchecked
+[libjade_mlkem768_avx2] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[libjade_mlkem768_avx2] competitor_binary_sha256=8e1566ebf3328cc961d5d99c6783169350d46a0eaaa93e3566c0c50ac5732e2f
+[libjade_mlkem768_avx2] warmup=1/4 order=local-first
+[libjade_mlkem768_avx2] warmup=2/4 order=competitor-first
+[libjade_mlkem768_avx2] warmup=3/4 order=local-first
+[libjade_mlkem768_avx2] warmup=4/4 order=competitor-first
+[libjade_mlkem768_avx2] run=1/20 order=local-first
+[libjade_mlkem768_avx2] run=1 keygen=5517.40/5905.09 encaps=4135.82/6024.06 decaps=5751.11/7930.79 roundtrip=15787.47/19845.90
+[libjade_mlkem768_avx2] run=2/20 order=competitor-first
+[libjade_mlkem768_avx2] run=2 keygen=5647.45/5859.39 encaps=4150.46/5972.99 decaps=5757.70/7932.45 roundtrip=15754.61/19862.40
+[libjade_mlkem768_avx2] run=3/20 order=local-first
+[libjade_mlkem768_avx2] run=3 keygen=5487.15/5893.46 encaps=4152.74/6128.76 decaps=6146.76/7936.38 roundtrip=16129.68/19852.66
+[libjade_mlkem768_avx2] run=4/20 order=competitor-first
+[libjade_mlkem768_avx2] run=4 keygen=5533.57/5806.50 encaps=4140.99/6006.66 decaps=5738.94/7962.03 roundtrip=15740.54/19829.64
+[libjade_mlkem768_avx2] run=5/20 order=local-first
+[libjade_mlkem768_avx2] run=5 keygen=5639.20/5832.14 encaps=4161.36/6037.65 decaps=6151.06/7924.84 roundtrip=16272.51/19816.88
+[libjade_mlkem768_avx2] run=6/20 order=competitor-first
+[libjade_mlkem768_avx2] run=6 keygen=5466.77/5820.35 encaps=4158.28/5989.32 decaps=5748.85/7904.91 roundtrip=15754.05/19776.15
+[libjade_mlkem768_avx2] run=7/20 order=local-first
+[libjade_mlkem768_avx2] run=7 keygen=5553.59/6001.47 encaps=4162.88/6059.96 decaps=5788.83/7916.75 roundtrip=15878.83/19801.24
+[libjade_mlkem768_avx2] run=8/20 order=competitor-first
+[libjade_mlkem768_avx2] run=8 keygen=5469.56/5854.48 encaps=4140.23/6051.74 decaps=5756.49/7937.55 roundtrip=15738.27/19945.42
+[libjade_mlkem768_avx2] run=9/20 order=local-first
+[libjade_mlkem768_avx2] run=9 keygen=5486.81/5852.28 encaps=4163.01/5977.27 decaps=5771.91/7929.82 roundtrip=15748.01/19788.19
+[libjade_mlkem768_avx2] run=10/20 order=competitor-first
+[libjade_mlkem768_avx2] run=10 keygen=5545.08/5798.76 encaps=4158.51/6005.72 decaps=5750.31/7922.66 roundtrip=15767.61/19812.20
+[libjade_mlkem768_avx2] run=11/20 order=local-first
+[libjade_mlkem768_avx2] run=11 keygen=5515.11/5950.81 encaps=4160.77/6029.00 decaps=5772.72/7931.94 roundtrip=15765.19/19816.47
+[libjade_mlkem768_avx2] run=12/20 order=competitor-first
+[libjade_mlkem768_avx2] run=12 keygen=5484.60/5826.50 encaps=4145.39/6010.83 decaps=5769.50/7927.06 roundtrip=15747.99/19819.49
+[libjade_mlkem768_avx2] run=13/20 order=local-first
+[libjade_mlkem768_avx2] run=13 keygen=5993.21/5937.91 encaps=4171.52/6007.30 decaps=5796.70/7951.03 roundtrip=16422.74/19901.42
+[libjade_mlkem768_avx2] run=14/20 order=competitor-first
+[libjade_mlkem768_avx2] run=14 keygen=5469.00/5872.42 encaps=4156.52/5984.94 decaps=5755.01/7959.39 roundtrip=15745.80/19762.35
+[libjade_mlkem768_avx2] run=15/20 order=local-first
+[libjade_mlkem768_avx2] run=15 keygen=5490.95/5833.25 encaps=4148.77/6039.89 decaps=5762.35/7924.47 roundtrip=15768.66/19805.69
+[libjade_mlkem768_avx2] run=16/20 order=competitor-first
+[libjade_mlkem768_avx2] run=16 keygen=5495.91/5821.40 encaps=4133.68/6063.65 decaps=5766.73/7942.07 roundtrip=15753.71/19855.49
+[libjade_mlkem768_avx2] run=17/20 order=local-first
+[libjade_mlkem768_avx2] run=17 keygen=5563.72/5850.37 encaps=4163.94/6103.46 decaps=5771.64/7925.50 roundtrip=15794.59/19904.71
+[libjade_mlkem768_avx2] run=18/20 order=competitor-first
+[libjade_mlkem768_avx2] run=18 keygen=5562.40/5812.34 encaps=4230.81/6003.90 decaps=5808.56/7920.60 roundtrip=15945.18/19804.61
+[libjade_mlkem768_avx2] run=19/20 order=local-first
+[libjade_mlkem768_avx2] run=19 keygen=5535.44/5818.85 encaps=4170.32/5997.26 decaps=5785.29/7931.60 roundtrip=15980.04/19798.90
+[libjade_mlkem768_avx2] run=20/20 order=competitor-first
+[libjade_mlkem768_avx2] run=20 keygen=5505.04/5805.01 encaps=4167.60/6000.27 decaps=5753.00/8029.80 roundtrip=15781.25/19818.66
+[libjade_mlkem768_avx2]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15863.84
+local_roundtrip_sd_ns=195.17
+local_roundtrip_median_ns=15768.14
+local_roundtrip_trimmed_ns=15839.76
+competitor_roundtrip_mean_ns=19830.92
+competitor_roundtrip_sd_ns=45.66
+competitor_roundtrip_median_ns=19817.77
+competitor_roundtrip_trimmed_ns=19828.37
+selected_local_roundtrip_ns=15768.14
+selected_competitor_roundtrip_ns=19817.77
+local_ns_div_competitor_ns=0.796x
+local_speedup_unrounded=1.256823968085
+local_speedup_vs_competitor=1.257x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5548.10
+keygen_local_median_ns=5516.25
+keygen_competitor_mean_ns=5857.64
+keygen_competitor_median_ns=5841.81
+keygen_speedup_ratio_of_medians=1.0590x
+keygen_speedup_gmean=1.0560x
+keygen_speedup_ci95_low=1.0464x
+keygen_speedup_ci95_high=1.0640x
+keygen_speedup_median=1.0608x
+keygen_wins=19/20
+keygen_local_first_median=1.0645x
+keygen_competitor_first_median=1.0569x
+encaps_runs=20
+encaps_local_mean_ns=4158.68
+encaps_local_median_ns=4158.40
+encaps_competitor_mean_ns=6024.73
+encaps_competitor_median_ns=6009.07
+encaps_speedup_ratio_of_medians=1.4450x
+encaps_speedup_gmean=1.4487x
+encaps_speedup_ci95_low=1.4432x
+encaps_speedup_ci95_high=1.4543x
+encaps_speedup_median=1.4495x
+encaps_wins=20/20
+encaps_local_first_median=1.4533x
+encaps_competitor_first_median=1.4423x
+decaps_runs=20
+decaps_local_mean_ns=5805.17
+decaps_local_median_ns=5768.11
+decaps_competitor_mean_ns=7937.08
+decaps_competitor_median_ns=7931.19
+decaps_speedup_ratio_of_medians=1.3750x
+decaps_speedup_gmean=1.3675x
+decaps_speedup_ci95_low=1.3541x
+decaps_speedup_ci95_high=1.3776x
+decaps_speedup_median=1.3745x
+decaps_wins=20/20
+decaps_local_first_median=1.3724x
+decaps_competitor_first_median=1.3777x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15863.84
+roundtrip_local_median_ns=15768.14
+roundtrip_competitor_mean_ns=19830.92
+roundtrip_competitor_median_ns=19817.77
+roundtrip_speedup_ratio_of_medians=1.2568x
+roundtrip_speedup_gmean=1.2502x
+roundtrip_speedup_ci95_low=1.2432x
+roundtrip_speedup_ci95_high=1.2560x
+roundtrip_speedup_median=1.2563x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.2515x
+roundtrip_competitor_first_median=1.2575x
+
+[botan_mlkem] botan_product_botan_commit=1d7dc2e2e029a144c28eba0206cd468e677db2e9
+[botan_mlkem] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[botan_mlkem] competitor_binary_sha256=eb0b7b7ff0d9bee75ce0a9fe3841573e5156cc72ae4431f2f5a6948f4e05749b
+[botan_mlkem] warmup=1/4 order=local-first
+[botan_mlkem] warmup=2/4 order=competitor-first
+[botan_mlkem] warmup=3/4 order=local-first
+[botan_mlkem] warmup=4/4 order=competitor-first
+[botan_mlkem] run=1/20 order=local-first
+[botan_mlkem] run=1 keygen=5487.27/11077.33 encaps=4168.28/11980.88 decaps=5796.94/20905.38 roundtrip=15812.68/44639.47
+[botan_mlkem] run=2/20 order=competitor-first
+[botan_mlkem] run=2 keygen=5491.04/11058.94 encaps=4166.76/12016.58 decaps=5768.74/21088.36 roundtrip=15820.02/45063.49
+[botan_mlkem] run=3/20 order=local-first
+[botan_mlkem] run=3 keygen=5528.20/11113.88 encaps=4162.10/12024.89 decaps=5892.07/20993.25 roundtrip=15807.58/44873.97
+[botan_mlkem] run=4/20 order=competitor-first
+[botan_mlkem] run=4 keygen=5471.47/11156.20 encaps=4367.53/12750.77 decaps=5764.25/21623.60 roundtrip=15840.35/46256.18
+[botan_mlkem] run=5/20 order=local-first
+[botan_mlkem] run=5 keygen=5517.10/11198.60 encaps=4154.50/12257.26 decaps=5777.48/21046.26 roundtrip=15836.19/45214.32
+[botan_mlkem] run=6/20 order=competitor-first
+[botan_mlkem] run=6 keygen=5644.95/11144.38 encaps=4161.11/12733.72 decaps=5762.82/21157.12 roundtrip=15802.10/45664.55
+[botan_mlkem] run=7/20 order=local-first
+[botan_mlkem] run=7 keygen=5587.86/11166.10 encaps=4164.90/12767.23 decaps=5907.73/21605.34 roundtrip=15797.01/46095.66
+[botan_mlkem] run=8/20 order=competitor-first
+[botan_mlkem] run=8 keygen=5486.52/10976.60 encaps=4169.58/12003.89 decaps=5774.08/20927.90 roundtrip=15822.57/44813.06
+[botan_mlkem] run=9/20 order=local-first
+[botan_mlkem] run=9 keygen=5505.75/11776.98 encaps=4181.02/11975.44 decaps=5781.57/21539.95 roundtrip=15823.62/45830.79
+[botan_mlkem] run=10/20 order=competitor-first
+[botan_mlkem] run=10 keygen=5502.06/11306.54 encaps=4170.63/11907.79 decaps=5912.28/20990.90 roundtrip=15956.90/44712.15
+[botan_mlkem] run=11/20 order=local-first
+[botan_mlkem] run=11 keygen=5524.00/11112.31 encaps=4159.51/11992.67 decaps=5789.89/21020.38 roundtrip=15814.12/44615.44
+[botan_mlkem] run=12/20 order=competitor-first
+[botan_mlkem] run=12 keygen=6043.91/11091.05 encaps=4158.27/11898.73 decaps=5789.19/20928.80 roundtrip=16304.72/44419.96
+[botan_mlkem] run=13/20 order=local-first
+[botan_mlkem] run=13 keygen=5546.04/11020.73 encaps=4265.03/12046.87 decaps=5764.10/20942.39 roundtrip=15801.71/44579.13
+[botan_mlkem] run=14/20 order=competitor-first
+[botan_mlkem] run=14 keygen=5570.30/10968.54 encaps=4152.77/11930.80 decaps=5769.80/20936.17 roundtrip=15780.23/44478.24
+[botan_mlkem] run=15/20 order=local-first
+[botan_mlkem] run=15 keygen=5508.40/11979.84 encaps=4248.64/11989.01 decaps=5746.18/20938.16 roundtrip=15787.32/45441.69
+[botan_mlkem] run=16/20 order=competitor-first
+[botan_mlkem] run=16 keygen=5497.86/10968.80 encaps=4149.67/11867.03 decaps=5996.15/20845.47 roundtrip=15808.10/44412.13
+[botan_mlkem] run=17/20 order=local-first
+[botan_mlkem] run=17 keygen=5507.00/11051.67 encaps=4171.86/11961.92 decaps=5774.50/20897.01 roundtrip=15823.37/44451.72
+[botan_mlkem] run=18/20 order=competitor-first
+[botan_mlkem] run=18 keygen=5494.04/11091.03 encaps=4189.44/11912.00 decaps=5780.90/20894.11 roundtrip=15824.94/44519.30
+[botan_mlkem] run=19/20 order=local-first
+[botan_mlkem] run=19 keygen=5527.55/11064.35 encaps=4148.91/11962.22 decaps=5824.74/20960.13 roundtrip=15874.73/44526.41
+[botan_mlkem] run=20/20 order=competitor-first
+[botan_mlkem] run=20 keygen=5474.65/11046.12 encaps=4158.90/11926.71 decaps=5759.00/20934.01 roundtrip=15790.94/44597.62
+[botan_mlkem]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15846.46
+local_roundtrip_sd_ns=114.36
+local_roundtrip_median_ns=15817.07
+local_roundtrip_trimmed_ns=15824.68
+competitor_roundtrip_mean_ns=44960.26
+competitor_roundtrip_sd_ns=588.69
+competitor_roundtrip_median_ns=44675.81
+competitor_roundtrip_trimmed_ns=44918.72
+selected_local_roundtrip_ns=15817.07
+selected_competitor_roundtrip_ns=44675.81
+local_ns_div_competitor_ns=0.354x
+local_speedup_unrounded=2.82453134493304
+local_speedup_vs_competitor=2.825x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5545.80
+keygen_local_median_ns=5507.70
+keygen_competitor_mean_ns=11168.50
+keygen_competitor_median_ns=11091.04
+keygen_speedup_ratio_of_medians=2.0137x
+keygen_speedup_gmean=2.0138x
+keygen_speedup_ci95_low=1.9855x
+keygen_speedup_ci95_high=2.0418x
+keygen_speedup_median=2.0110x
+keygen_wins=20/20
+keygen_local_first_median=2.0110x
+keygen_competitor_first_median=2.0073x
+encaps_runs=20
+encaps_local_mean_ns=4183.47
+encaps_local_median_ns=4165.83
+encaps_competitor_mean_ns=12095.32
+encaps_competitor_median_ns=11984.94
+encaps_speedup_ratio_of_medians=2.8770x
+encaps_speedup_gmean=2.8906x
+encaps_speedup_ci95_low=2.8667x
+encaps_speedup_ci95_high=2.9201x
+encaps_speedup_median=2.8736x
+encaps_wins=20/20
+encaps_local_first_median=2.8787x
+encaps_competitor_first_median=2.8704x
+decaps_runs=20
+decaps_local_mean_ns=5806.62
+decaps_local_median_ns=5779.19
+decaps_competitor_mean_ns=21058.73
+decaps_competitor_median_ns=20951.26
+decaps_speedup_ratio_of_medians=3.6253x
+decaps_speedup_gmean=3.6267x
+decaps_speedup_ci95_low=3.6012x
+decaps_speedup_ci95_high=3.6511x
+decaps_speedup_median=3.6296x
+decaps_wins=20/20
+decaps_local_first_median=3.6319x
+decaps_competitor_first_median=3.6265x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15846.46
+roundtrip_local_median_ns=15817.07
+roundtrip_competitor_mean_ns=44960.26
+roundtrip_competitor_median_ns=44675.81
+roundtrip_speedup_ratio_of_medians=2.8245x
+roundtrip_speedup_gmean=2.8371x
+roundtrip_speedup_ci95_low=2.8170x
+roundtrip_speedup_ci95_high=2.8570x
+roundtrip_speedup_median=2.8236x
+roundtrip_wins=20/20
+roundtrip_local_first_median=2.8309x
+roundtrip_competitor_first_median=2.8214x
+
+[openssl_mlkem] source_commit=f70aa665263435770b0ca55afc6bd80f6d547372
+[openssl_mlkem] openssl_key_policy=evp
+[openssl_mlkem] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[openssl_mlkem] competitor_binary_sha256=e94b5063e8ca13a3959717ca42d32b288c895bc24190a995b4ef1f03320805c0
+[openssl_mlkem] warmup=1/4 order=local-first
+[openssl_mlkem] warmup=2/4 order=competitor-first
+[openssl_mlkem] warmup=3/4 order=local-first
+[openssl_mlkem] warmup=4/4 order=competitor-first
+[openssl_mlkem] run=1/20 order=local-first
+[openssl_mlkem] run=1 keygen=5632.63/15146.65 encaps=4200.94/3910.39 decaps=5823.51/7406.88 roundtrip=15911.59/26608.84
+[openssl_mlkem] run=2/20 order=competitor-first
+[openssl_mlkem] run=2 keygen=5524.72/15149.12 encaps=4172.47/3918.04 decaps=5789.99/7352.27 roundtrip=15900.12/26565.12
+[openssl_mlkem] run=3/20 order=local-first
+[openssl_mlkem] run=3 keygen=5624.93/15172.33 encaps=4188.38/3887.49 decaps=5823.00/7395.91 roundtrip=15961.32/26616.05
+[openssl_mlkem] run=4/20 order=competitor-first
+[openssl_mlkem] run=4 keygen=5979.68/15191.42 encaps=4189.06/3974.46 decaps=6210.11/7344.03 roundtrip=16697.95/26662.64
+[openssl_mlkem] run=5/20 order=local-first
+[openssl_mlkem] run=5 keygen=5605.79/15139.23 encaps=4223.61/4009.12 decaps=5790.27/7372.53 roundtrip=15867.35/26686.73
+[openssl_mlkem] run=6/20 order=competitor-first
+[openssl_mlkem] run=6 keygen=5506.86/15071.03 encaps=4186.35/3988.71 decaps=5799.00/7389.47 roundtrip=15880.21/26731.68
+[openssl_mlkem] run=7/20 order=local-first
+[openssl_mlkem] run=7 keygen=5521.23/15154.67 encaps=4177.68/4085.60 decaps=5805.18/7350.05 roundtrip=15907.49/26625.35
+[openssl_mlkem] run=8/20 order=competitor-first
+[openssl_mlkem] run=8 keygen=5512.22/15146.00 encaps=4163.05/3876.51 decaps=5801.10/7382.33 roundtrip=15880.39/26644.76
+[openssl_mlkem] run=9/20 order=local-first
+[openssl_mlkem] run=9 keygen=5671.20/15129.66 encaps=4373.81/3961.60 decaps=5809.52/7386.22 roundtrip=16145.38/26765.44
+[openssl_mlkem] run=10/20 order=competitor-first
+[openssl_mlkem] run=10 keygen=5506.65/15191.84 encaps=4179.00/4023.07 decaps=5818.00/7385.16 roundtrip=15866.28/26708.93
+[openssl_mlkem] run=11/20 order=local-first
+[openssl_mlkem] run=11 keygen=5504.72/15167.04 encaps=4188.74/3991.40 decaps=5805.98/7453.95 roundtrip=15987.33/26673.26
+[openssl_mlkem] run=12/20 order=competitor-first
+[openssl_mlkem] run=12 keygen=5491.22/15051.86 encaps=4152.43/3965.30 decaps=5878.15/7383.49 roundtrip=15823.62/26658.52
+[openssl_mlkem] run=13/20 order=local-first
+[openssl_mlkem] run=13 keygen=5592.38/15175.40 encaps=4165.96/3953.98 decaps=5818.28/7402.77 roundtrip=15981.99/26704.85
+[openssl_mlkem] run=14/20 order=competitor-first
+[openssl_mlkem] run=14 keygen=5506.90/15199.48 encaps=4174.68/3875.62 decaps=5781.93/7441.99 roundtrip=15842.21/26672.31
+[openssl_mlkem] run=15/20 order=local-first
+[openssl_mlkem] run=15 keygen=5533.68/15169.44 encaps=4172.36/3973.37 decaps=5804.01/7344.94 roundtrip=15879.96/26844.71
+[openssl_mlkem] run=16/20 order=competitor-first
+[openssl_mlkem] run=16 keygen=5488.27/15053.28 encaps=4188.98/3893.15 decaps=5790.92/7445.50 roundtrip=15870.85/26665.39
+[openssl_mlkem] run=17/20 order=local-first
+[openssl_mlkem] run=17 keygen=5541.24/15110.86 encaps=4176.70/4071.02 decaps=5804.93/7384.41 roundtrip=15896.84/26842.41
+[openssl_mlkem] run=18/20 order=competitor-first
+[openssl_mlkem] run=18 keygen=5501.86/15094.51 encaps=4163.78/3880.87 decaps=5810.17/7454.63 roundtrip=17003.03/26650.97
+[openssl_mlkem] run=19/20 order=local-first
+[openssl_mlkem] run=19 keygen=6125.67/16253.79 encaps=4789.38/4153.19 decaps=6338.15/7747.46 roundtrip=17554.31/28071.06
+[openssl_mlkem] run=20/20 order=competitor-first
+[openssl_mlkem] run=20 keygen=5492.65/16263.93 encaps=4161.04/4307.00 decaps=5777.70/7935.24 roundtrip=15826.38/26674.64
+[openssl_mlkem]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=16084.23
+local_roundtrip_sd_ns=459.33
+local_roundtrip_median_ns=15898.48
+local_roundtrip_trimmed_ns=16017.04
+competitor_roundtrip_mean_ns=26753.68
+competitor_roundtrip_sd_ns=317.89
+competitor_roundtrip_median_ns=26672.78
+competitor_roundtrip_trimmed_ns=26690.97
+selected_local_roundtrip_ns=15898.48
+selected_competitor_roundtrip_ns=26672.78
+local_ns_div_competitor_ns=0.596x
+local_speedup_unrounded=1.6776940311275
+local_speedup_vs_competitor=1.678x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5593.23
+keygen_local_median_ns=5522.98
+keygen_competitor_mean_ns=15251.58
+keygen_competitor_median_ns=15151.90
+keygen_speedup_ratio_of_medians=2.7434x
+keygen_speedup_gmean=2.7273x
+keygen_speedup_ci95_low=2.6962x
+keygen_speedup_ci95_high=2.7605x
+keygen_speedup_median=2.7412x
+keygen_wins=20/20
+keygen_local_first_median=2.7071x
+keygen_competitor_first_median=2.7432x
+encaps_runs=20
+encaps_local_mean_ns=4219.42
+encaps_local_median_ns=4178.34
+encaps_competitor_mean_ns=3984.99
+encaps_competitor_median_ns=3969.34
+encaps_speedup_ratio_of_medians=0.9500x
+encaps_speedup_gmean=0.9446x
+encaps_speedup_ci95_low=0.9309x
+encaps_speedup_ci95_high=0.9585x
+encaps_speedup_median=0.9489x
+encaps_wins=1/20
+encaps_local_first_median=0.9492x
+encaps_competitor_first_median=0.9439x
+decaps_runs=20
+decaps_local_mean_ns=5853.99
+decaps_local_median_ns=5805.58
+decaps_competitor_mean_ns=7437.96
+decaps_competitor_median_ns=7387.85
+decaps_speedup_ratio_of_medians=1.2725x
+decaps_speedup_gmean=1.2707x
+decaps_speedup_ci95_low=1.2564x
+decaps_speedup_ci95_high=1.2852x
+decaps_speedup_median=1.2720x
+decaps_wins=20/20
+decaps_local_first_median=1.2716x
+decaps_competitor_first_median=1.2734x
+roundtrip_runs=20
+roundtrip_local_mean_ns=16084.23
+roundtrip_local_median_ns=15898.48
+roundtrip_competitor_mean_ns=26753.68
+roundtrip_competitor_median_ns=26672.78
+roundtrip_speedup_ratio_of_medians=1.6777x
+roundtrip_speedup_gmean=1.6639x
+roundtrip_speedup_ci95_low=1.6478x
+roundtrip_speedup_ci95_high=1.6773x
+roundtrip_speedup_median=1.6758x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.6716x
+roundtrip_competitor_first_median=1.6817x
+
+[wolfssl_mlkem] wolfssl_source_sha256=e22c032dd03c637f27907b56284d5f17cd3d811ec149fe25cefc6909179a56a2
+[wolfssl_mlkem] wolfssl_release_tag=v5.9.6-stable
+[wolfssl_mlkem] wolfssl_compiler=gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+[wolfssl_mlkem] wolfssl_cflags=-O3 -march=x86-64-v3 -mavx2 -mbmi2 -mpopcnt -mno-avx512f -fomit-frame-pointer -DNO_AVX512_SUPPORT
+[wolfssl_mlkem] wolfssl_assembly_dispatch=avx2
+[wolfssl_mlkem] wolfssl_avx512_audit=pass
+[wolfssl_mlkem] local_binary_sha256=49cd7b4537acdeacc9ee02ca69e7b2c606d5408e6d2f725d7d9226bf74222868
+[wolfssl_mlkem] competitor_binary_sha256=738f7aaa57bc07cbfbf6fc24e6b67ef31a3ecd02384745354ffae9140293a7d1
+[wolfssl_mlkem] warmup=1/4 order=local-first
+[wolfssl_mlkem] warmup=2/4 order=competitor-first
+[wolfssl_mlkem] warmup=3/4 order=local-first
+[wolfssl_mlkem] warmup=4/4 order=competitor-first
+[wolfssl_mlkem] run=1/20 order=local-first
+[wolfssl_mlkem] run=1 keygen=5612.95/7100.28 encaps=4144.82/7236.66 decaps=5873.15/7537.56 roundtrip=15822.34/22363.86
+[wolfssl_mlkem] run=2/20 order=competitor-first
+[wolfssl_mlkem] run=2 keygen=5491.24/6723.67 encaps=4138.50/6897.50 decaps=5751.84/7536.80 roundtrip=15772.45/21298.61
+[wolfssl_mlkem] run=3/20 order=local-first
+[wolfssl_mlkem] run=3 keygen=5587.35/6471.94 encaps=4291.94/6612.38 decaps=6023.84/7669.21 roundtrip=16255.04/21174.68
+[wolfssl_mlkem] run=4/20 order=competitor-first
+[wolfssl_mlkem] run=4 keygen=5542.98/6573.09 encaps=4191.97/6669.49 decaps=5777.15/7674.70 roundtrip=15911.59/21269.81
+[wolfssl_mlkem] run=5/20 order=local-first
+[wolfssl_mlkem] run=5 keygen=5507.57/7177.03 encaps=4203.60/6659.80 decaps=5767.58/7594.75 roundtrip=15924.62/21629.22
+[wolfssl_mlkem] run=6/20 order=competitor-first
+[wolfssl_mlkem] run=6 keygen=5496.05/6964.80 encaps=4162.77/7124.65 decaps=5790.85/7531.27 roundtrip=15741.14/22258.36
+[wolfssl_mlkem] run=7/20 order=local-first
+[wolfssl_mlkem] run=7 keygen=5501.07/6505.62 encaps=4200.32/6667.34 decaps=5767.99/7551.67 roundtrip=15785.06/21105.20
+[wolfssl_mlkem] run=8/20 order=competitor-first
+[wolfssl_mlkem] run=8 keygen=5469.24/7013.42 encaps=4393.88/7372.62 decaps=5753.85/7511.64 roundtrip=15805.97/22308.85
+[wolfssl_mlkem] run=9/20 order=local-first
+[wolfssl_mlkem] run=9 keygen=5493.95/7014.06 encaps=4166.84/7175.70 decaps=5762.06/7624.39 roundtrip=15818.72/22172.60
+[wolfssl_mlkem] run=10/20 order=competitor-first
+[wolfssl_mlkem] run=10 keygen=5516.47/7154.65 encaps=4165.91/6696.54 decaps=5769.80/7635.86 roundtrip=15918.04/21924.96
+[wolfssl_mlkem] run=11/20 order=local-first
+[wolfssl_mlkem] run=11 keygen=5525.92/6547.60 encaps=4166.26/6688.58 decaps=5778.67/7555.84 roundtrip=15816.84/21267.61
+[wolfssl_mlkem] run=12/20 order=competitor-first
+[wolfssl_mlkem] run=12 keygen=5484.55/6535.64 encaps=4151.20/6693.56 decaps=5847.56/7620.32 roundtrip=15788.51/21349.51
+[wolfssl_mlkem] run=13/20 order=local-first
+[wolfssl_mlkem] run=13 keygen=5502.63/6563.90 encaps=4194.08/6595.08 decaps=5822.33/7565.51 roundtrip=15945.06/21137.89
+[wolfssl_mlkem] run=14/20 order=competitor-first
+[wolfssl_mlkem] run=14 keygen=5574.72/6664.40 encaps=4299.55/6593.33 decaps=5780.03/7647.27 roundtrip=16031.04/21190.67
+[wolfssl_mlkem] run=15/20 order=local-first
+[wolfssl_mlkem] run=15 keygen=5493.68/6510.25 encaps=4173.80/6784.40 decaps=5779.97/7568.63 roundtrip=15799.18/21405.98
+[wolfssl_mlkem] run=16/20 order=competitor-first
+[wolfssl_mlkem] run=16 keygen=5500.29/6473.93 encaps=4364.96/6611.19 decaps=5767.71/7526.32 roundtrip=16090.91/21212.04
+[wolfssl_mlkem] run=17/20 order=local-first
+[wolfssl_mlkem] run=17 keygen=5513.68/6659.55 encaps=4186.36/6656.37 decaps=6159.03/7569.17 roundtrip=16170.80/21341.86
+[wolfssl_mlkem] run=18/20 order=competitor-first
+[wolfssl_mlkem] run=18 keygen=5494.20/6557.85 encaps=4155.07/6714.82 decaps=5769.57/7544.04 roundtrip=15815.51/21153.89
+[wolfssl_mlkem] run=19/20 order=local-first
+[wolfssl_mlkem] run=19 keygen=5509.84/6581.20 encaps=4169.19/6720.69 decaps=5779.49/7573.36 roundtrip=15817.07/21245.73
+[wolfssl_mlkem] run=20/20 order=competitor-first
+[wolfssl_mlkem] run=20 keygen=5711.08/6976.91 encaps=4166.15/7129.04 decaps=6155.19/7691.77 roundtrip=16378.50/22126.02
+[wolfssl_mlkem]
+runs=20
+stats_mode_requested=median
+stats_mode_effective=median
+trim_count_requested=1
+trim_count_effective=1
+local_roundtrip_mean_ns=15920.42
+local_roundtrip_sd_ns=177.18
+local_roundtrip_median_ns=15820.53
+local_roundtrip_trimmed_ns=15904.93
+competitor_roundtrip_mean_ns=21546.87
+competitor_roundtrip_sd_ns=454.98
+competitor_roundtrip_median_ns=21320.24
+competitor_roundtrip_trimmed_ns=21526.02
+selected_local_roundtrip_ns=15820.53
+selected_competitor_roundtrip_ns=21320.24
+local_ns_div_competitor_ns=0.742x
+local_speedup_unrounded=1.34763089479303
+local_speedup_vs_competitor=1.348x
+paired_bootstrap_samples=20000
+keygen_runs=20
+keygen_local_mean_ns=5526.47
+keygen_local_median_ns=5505.10
+keygen_competitor_mean_ns=6738.49
+keygen_competitor_median_ns=6620.38
+keygen_speedup_ratio_of_medians=1.2026x
+keygen_speedup_gmean=1.2186x
+keygen_speedup_ci95_low=1.2004x
+keygen_speedup_ci95_high=1.2382x
+keygen_speedup_median=1.1950x
+keygen_wins=20/20
+keygen_local_first_median=1.1937x
+keygen_competitor_first_median=1.2086x
+encaps_runs=20
+encaps_local_mean_ns=4204.36
+encaps_local_median_ns=4171.49
+encaps_competitor_mean_ns=6814.99
+encaps_competitor_median_ns=6695.05
+encaps_speedup_ratio_of_medians=1.6050x
+encaps_speedup_gmean=1.6202x
+encaps_speedup_ci95_low=1.5937x
+encaps_speedup_ci95_high=1.6481x
+encaps_speedup_median=1.6097x
+encaps_wins=20/20
+encaps_local_first_median=1.5977x
+encaps_competitor_first_median=1.6142x
+decaps_runs=20
+decaps_local_mean_ns=5833.88
+decaps_local_median_ns=5779.08
+decaps_competitor_mean_ns=7586.50
+decaps_competitor_median_ns=7568.90
+decaps_speedup_ratio_of_medians=1.3097x
+decaps_speedup_gmean=1.3007x
+decaps_speedup_ci95_low=1.2888x
+decaps_speedup_ci95_high=1.3104x
+decaps_speedup_median=1.3075x
+decaps_wins=20/20
+decaps_local_first_median=1.3084x
+decaps_competitor_first_median=1.3065x
+roundtrip_runs=20
+roundtrip_local_mean_ns=15920.42
+roundtrip_local_median_ns=15820.53
+roundtrip_competitor_mean_ns=21546.87
+roundtrip_competitor_median_ns=21320.24
+roundtrip_speedup_ratio_of_medians=1.3476x
+roundtrip_speedup_gmean=1.3532x
+roundtrip_speedup_ci95_low=1.3398x
+roundtrip_speedup_ci95_high=1.3679x
+roundtrip_speedup_median=1.3475x
+roundtrip_wins=20/20
+roundtrip_local_first_median=1.3439x
+roundtrip_competitor_first_median=1.3506x

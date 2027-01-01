@@ -23,21 +23,24 @@ crossed by these words. Lean derives [parser result agreement](proof/x86/Trace.m
 for completed executions under the listed input assumptions.
 The [matrix input checks](proof/x86/Trace.md#read-only-constants-and-matrix-inputs)
 bind the immutable AVX2 selection table, check the 168-byte and
-504-byte windows at all direct parser calls, and follow the eight
-initial lanes and refills in Clang v4 and znver4. The optional fenced
-build checks direct successors and continuations. The
-[January 1 matrix results](benchmarks/2027-01-01-matrix/README.md)
-record linked coverage and native speed gates. Remaining origin work
-includes GCC's loop over eight initial outputs and the four-lane AVX2
-producers. Track the other memory and call results in each policy report.
-Instruction latency still needs validation on deployment CPUs.
+504-byte windows at all direct parser calls, and follow all eight initial
+lanes and refills on GCC and Clang v4. On v3 the translator checks the
+four-lane AVX2 stream against symbolic round equations. The optional
+fenced build checks direct successors and continuations. The
+[January 1 product results](benchmarks/2027-01-01-product-assurance/README.md)
+record 42 links and the 176 comparisons at `dbf597d`. Clang native now
+has eight public result assumptions. These concern two validation
+results, a pointer reload and five shared parser reads. Other mixed
+producers and the four-lane scalar refill still need origin checks.
+The [evidence bundle](proof/x86/Audit.md) supports independent review.
+Review and instruction latency validation on deployment CPUs remain open.
 Derivation of the other candidate and end-to-end KEM functional
 correctness remain open.
 The separate [Linux AArch64
 profile](proof/aarch64/README.md) checks all eight functions against a
 restricted trace model and verifies barrier placement on direct edges.
 Full target-level timing assurance and broader speculation guarantees
-remain open. The [January 1 comparison](benchmarks/2027-01-01-checked-api/README.md)
+remain open. The [January 1 comparison](benchmarks/2027-01-01-product-assurance/README.md)
 covers both API policies on one x86-64 host. Repeat on other CPUs and
 refresh comparative object sizes before making broader claims.
 

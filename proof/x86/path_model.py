@@ -5,8 +5,9 @@ import re
 
 from check import output, require
 from frame import Frames
+from initial import initial_loops
 from readonly import ReadOnly
-from refill import rate_origin, refill_inputs
+from refill import borrow_words, rate_origin, refill_inputs
 from streams import matrix_sources, seed_origins
 from windows import PARSER, parser_windows
 
@@ -87,6 +88,7 @@ class Row:
     target: int = 0
     load: bool = False
     summary: bool = False
+    borrow: int = 0   # caller words passed to a verified dispatcher
     result: int = 0   # outputs derived from a completed leaf execution
     returns: int = 0  # outputs required at every exit of this leaf
 
@@ -467,7 +469,7 @@ def derive_frames(frames):
         fact = frames.sources(pc)
         if not fact or not all(frames.public_store(store) for store in fact[0]):
             continue
-        bit = 1 << (64 + len(derived))
+        bit = 1 << (80 + len(derived))
         for store in fact[0]:
             code[store].writes |= bit
         code[pc].inputs |= bit
@@ -493,18 +495,41 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
         require(any(code[pc].op == "vpcompressw" and code[pc].owner == PARSER
                     for pc in frames.reachable), "missing matrix selection path")
     sources, inputs = matrix_sources(frames, windows, rodata)
-    refills = refill_inputs(frames, sources, windows)
+    accesses = {}
+    refills = refill_inputs(frames, sources, windows, accesses)
+    borrowed = borrow_words(frames, inputs, refills, accesses)
+    if borrowed:
+        frames.private_preparation(next(iter(refills)), derived, releases)
+    # One parser PC may execute once per lane. Keep dynamic iterations
+    # separate from the static call sites used by the frame analysis.
+    lanes = [(pc, *data) for pc, data in inputs.items()]
+    four = {}
+    for entry, machine, calls in initial_loops(frames, rodata, windows):
+        if machine.lanes == 4:
+            four[entry] = machine.base.off
+            src = entry
+        else:
+            src, dispatch = machine.producer, machine.dispatch
+            require(src in sources and dispatch in refills, "unknown GCC matrix loop")
+            refills[dispatch] = src, refills[dispatch][1]
+        lanes.extend((pc, src, lane, reads) for pc, lane, reads in calls)
     require(not sources or refills, "no refill dispatcher for the eight-lane producer")
     rates = {pc: src for pc, (_, length) in sites.items() if length == 168
              and (src := rate_origin(frames, pc)) is not None}
     require(rates, "no single-state refill path")
     origins = {pc: list(seed_origins(frames, pc)) for pc in sources}
-    if require_matrix:
-        require(len(sources) == 1 and len(inputs) == 8 and
-                {lane for _, lane, _ in inputs.values()} == set(range(8)),
+    if require_matrix and not sources:
+        require(len(four) == 1 and len(lanes) == 4 and
+                {lane for _, _, lane, _ in lanes} == set(range(4)),
+                "expected all four AVX2 matrix inputs")
+    if require_matrix and sources:
+        require(len(sources) == 1 and len(lanes) == 8 and
+                {lane for _, _, lane, _ in lanes} == set(range(8)),
                 "expected all eight matrix input lanes")
         require(len(refills) == 1 and next(iter(refills.values()))[0] in sources,
                 "expected producer-backed refill lanes")
+        if inputs:
+            require(len(borrowed) == 23, "missing Clang dispatcher word evidence")
         paths = next(iter(origins.values()))
         require(any(origin.startswith("digest=") for _, origin in paths) and
                 any(origin.startswith("ek=") for _, origin in paths), "missing matrix seed origin")
@@ -515,7 +540,7 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
             constants[pc] = literal
             code[pc].load = False
     remaining = dict(infer(code))
-    require(remaining == {p: mask for p, mask in releases.items() if p not in constants},
+    require(remaining == {p: mask for p, mask in releases.items() if p not in constants and p not in borrowed and p not in derived},
             "unexpected change to public results after binding constants")
     releases = remaining
     prefix = entry_prefix(code, entries)
@@ -533,6 +558,9 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
         r = code[pc]
         desc = policy(r, mask, code)
         lines.append(f"{pc:x} {r.owner} {names(mask)} [{desc}] {r.text}")
+    for pc, (call, writer, ptr) in sorted(borrowed.items()):
+        lines.append(f"matrix-word {pc:x} call={call:x} store={writer:x} "
+                     f"array={ptr.region} offset={ptr.offset} {code[pc].text}")
     for pc, (addr, data) in constants.items():
         lines.append(f"constant {pc:x} {code[pc].owner} address={addr:x} bytes={data.hex()} {code[pc].text}")
     for (entry, length), reads in windows.items():
@@ -552,7 +580,10 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
         for lane, perm, call in pairs:
             lines.append(f"matrix-refill {pc:x} producer={producer} lane={lane} "
                          f"permutation={perm:x} parser={call:x} length=168")
-    for pc, (src, lane, reads) in inputs.items():
+    for entry, base in four.items():
+        lines.append(f"matrix-four {entry:x} stream={base:x} seed=rdi+0..31 "
+                     "row=rsi+0..3 column=rdx+0..3 rounds=72 words=252")
+    for pc, src, lane, reads in lanes:
         loads = ",".join(f"{s:x}" for s in sorted(reads))
         lines.append(f"matrix-input {pc:x} producer={src:x} lane={lane} length=504 reads={loads}")
     for pc in sorted(code):
@@ -575,8 +606,8 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
         if fenced and r.transfer:
             for t in [r.end] + ([r.target] if r.target else []):
                 require(t in code and code[t].op == "lfence", f"missing edge fence at {pc:x}")
-        row = ["v3", r.before, r.observe, r.writes, r.inputs, releases.get(pc, 0),
-               r.external, r.result, r.returns, int(r.op == "lfence"), int(r.transfer),
+        row = ["v4", r.before, r.observe, r.writes, r.inputs, releases.get(pc, 0),
+               r.external, r.result, r.returns, r.borrow, int(r.op == "lfence"), int(r.transfer),
                int(pc in prefix),
                ids.get(r.end, 0) if r.transfer else 0, ids.get(r.target, 0),
                ids.get(r.target, 0) if r.summary else 0,
@@ -584,7 +615,8 @@ def certificate(path, spans, fenced, report, *, require_matrix=False):
         rows.append(" ".join(map(str, row)))
     report.write_text("\n".join(lines) + "\n")
     print(f"functions=8 instructions={len(rows)} public_postconditions={len(releases)} "
-          f"constant_loads={len(constants)} matrix_sources={len(sources)} matrix_inputs={len(inputs)} "
+          f"borrowed_loads={len(borrowed)} constant_loads={len(constants)} matrix_sources={len(sources)+len(four)} "
+          f"matrix_inputs={len(lanes)} "
           f"parser_rates={len(rates)} refill_lanes={sum(len(pairs) for _, pairs in refills.values())} "
           f"parser_windows={len(windows)} lookup_loads={len(tables)} "
           f"leaf_calls={sum(bool(r.result) for r in code.values())} "

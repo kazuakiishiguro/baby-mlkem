@@ -398,6 +398,7 @@ verify-x86-keccak: $(X86_PROOF_ARTIFACTS)
 verify-x86-path: $(PRODUCT_TEST_TARGET) $(BENCH_PRODUCT_TARGET) bench_checkedc
 	python3 -B proof/x86/check_path.py regular $(CC) $(CFLAGS) $(ARCH_CFLAGS)
 
+test-x86-fenced: $(PRODUCT_TARGET)
 verify-x86-fenced test-x86-fenced: test_product.o $(BENCH_PRODUCT_OBJ) bench_checked.o
 	ARCH_CFLAGS="$(ARCH_CFLAGS)" python3 -B proof/x86/check_path.py \
 	    $(if $(filter test-x86-fenced,$@),test,fenced) $(CC) $(CFLAGS) $(ARCH_CFLAGS)

@@ -10,9 +10,10 @@ time or resistance to arbitrary speculation.
 ## Reproduction
 
 Use the [pinned Lean toolchain](../../benchmarks/2026-12-13-simd-proof-pilot/lean-toolchain),
-Python 3.9+, GNU binutils and Clang or GCC. Start with a clean build when
-changing compiler or flags. CI tests x86-64-v3, x86-64-v4 and the
-eight-lane input paths in the Clang v4 and znver4 schedules.
+Python 3.10+, GNU binutils and Clang or GCC. Start with a clean build when
+changing compiler or flags. CI requires the four initial lanes on
+x86-64-v3 and all eight initial and refill lanes on x86-64-v4 and
+Clang znver4. See [replay and review](Audit.md) for the offline bundle.
 
 ```sh
 make clean
@@ -153,21 +154,43 @@ convention and the separate permutation and parser contracts.
 A numeric `producer` in a refill record also binds the stream and
 capacity buffers to the producer across intervening calls. With
 `producer=argument` the evidence starts at the dispatcher arguments.
-GCC v4 uses this latter form. Its initial output loop and the
-four-lane AVX2 stream producers remain outside the origin check.
+[initial.py](initial.py) follows the GCC v4 counter loop from the
+wrapper's entry. It checks the vector construction of the eight
+consecutive 512-byte output pointers in BSS, the disjoint stack
+allocations, the stride of 504, the zero initial cursors, the eight
+returned counts and their use by the refill call. A single static
+parser PC appears eight times with distinct lane numbers. The
+non-refill branch has already consumed all eight initial lanes.
+
+For the Clang and GCC v3 builds, `matrix-four` records the four-lane
+AVX2 producer. The translator symbolically evaluates the linked vector
+instructions on independent seed and index symbols. It checks the
+three output blocks per lane against separately written round equations
+using the fixed rotation offsets and LFSR constants. Each of 252
+64-bit words must occur at the required destination. The comparison
+uses interned expressions with cancellation of XOR terms. It checks
+the argument order, index bytes, suffix, padding, rotations, state
+updates and transposes together. The first four 504-byte parser calls
+must consume these buffers with the supplied output arguments and zero
+cursors. The ABI supplies four disjoint writable 512-byte destinations.
+The analysis begins at `sample_ntt4`'s arguments and stops at its
+fourth initial parser call. Additional mixed noise and tail producers
+and the four-lane scalar refill are outside this origin proof.
 
 The Python translator performs the range and origin checks. Lean
 checks dependency propagation under the remaining assumptions. Shared
 parser loads keep their public-result obligations. The verifier
 requires both window lengths and at least one single-state handoff.
-With `REQUIRE_X86_MATRIX_INPUTS=1`, missing either seed source, any
-initial lane or the producer-backed continuation also fails the build.
-See the [linked results](../../benchmarks/2027-01-01-matrix/README.md)
+With `REQUIRE_X86_MATRIX_INPUTS=1`, missing any initial lane fails the
+build. The eight-lane schedules also require both seed sources and
+producer-backed refills. The Clang dispatcher must account for all
+23 public word reads.
+See the [linked results](../../benchmarks/2027-01-01-product-assurance/README.md)
 for coverage and the remaining assumptions by profile.
 
 ### Matrix parser results
 
-The `v3` certificate tracks which results a call needs from
+The `v4` certificate tracks which results a call needs from
 `sample_ntt_parse_stream_avx2_ready`. The translator collects the union
 of the live registers across calls. Clang uses RAX for the coefficient
 count. The tested GCC builds also use RDX after one call. Every path
@@ -199,12 +222,30 @@ overwrites, stack adjustments and unrecognized calls stop derivation.
 The checker also accepts an immediate push followed by a register pop
 when the push is its only predecessor and the pop is not an entry.
 
-Each derived word uses a fresh bit starting at bit 64. The store defines
+Each local word uses a fresh bit starting at bit 80. The store defines
 that bit and the reload consumes it. Lean checks that the store inputs
 agree and that the word remains available along every required edge.
-A policy release cannot supply a local bit. Only machine registers may
-cross into a callee. The translator reruns inference and rejects any
-new public load or call result required by stack propagation.
+Only machine registers can have release rules. The translator reruns
+inference and rejects any new public load or call result required by
+stack propagation.
+
+Bits 64 through 79 represent the eight caller counters and output
+pointers that the Clang dispatcher borrows. The translator checks a
+unique call, array separation, one reaching store per slot, the matching
+parser result for each counter and a 512-byte BSS range for each
+pointer. It rejects reads after a possible update to the same slot.
+Each `matrix-word` entry names a load, a call, the corresponding store
+and byte offset. The 23 loads consume the bits defined at those stores.
+The Lean theorem `passed_words` derives agreement of the borrowed words
+from the caller's agreement and preservation within each execution at
+call entry. All other local bits stay private to their own frame.
+
+The Clang public-key preparation helper also saves two register arguments
+in its 24-byte private frame. Its calls to the decoder and matrix wrapper
+pass register arguments and no pointer into that allocation. The checker
+recognizes the decoder's 16 stores through RSI and requires verified
+dispatcher inputs before extending these lifetimes. This uses the ABI
+contract that callees respect unshared caller storage.
 
 Two leaf functions called by `sample_ntt8_matrix` can preserve a word
 across a call. [matrix.py](matrix.py) explores the reachable instructions
@@ -226,7 +267,10 @@ following [output ranges](../../baby-mlkem.c) at each `bounded-call`.
   32- and 8-bit population counts, the conversion to even byte offsets
   and the two scalar stores. For the Clang v4 shuffle, bounds on
   the partial population counts also cover four overlapping stores
-  of eight coefficients each. Every store must fit within 512 bytes.
+  of eight coefficients each. The GCC v3 and v4 paths track the scaled
+  output pointers, the bounds of partial population counts and the
+  unsigned end checks used in the scalar tail. Every store must fit
+  within 512 bytes.
 
 These output checks apply only to the sites marked in the policy.
 They assume valid buffers, non-wrapping addresses, private callee stack
@@ -257,7 +301,7 @@ Run `python3 -B proof/x86/test_models.py` for the translation fixtures.
   the check.
 - The trusted boundary includes GNU binutils, Python translation,
   instruction semantics, link metadata and Lean runtime evaluation.
-  The checks enforce the reported axiom lists for `traces`, `leaf_return`,
+  The checks enforce the reported axiom lists for `traces`, `leaf_return`, `passed_words`,
   `guarded_edge` and `barriers`.
 
 Equal observations give equal cost only for a cost function of those
